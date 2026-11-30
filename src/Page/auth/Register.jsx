@@ -654,7 +654,7 @@ export default function Register({
       subscriptionPlan: selectedPlanId,
       businessType,
       fnbServiceMode: effectiveFnbServiceMode,
-      paymentFlow,
+      paymentFlow: effectivePaymentFlow,
       paymentMethod,
       businessName: cleanBusiness,
       username: cleanUsername,
@@ -1278,7 +1278,7 @@ export default function Register({
                           {
                             id: 'take_away_only',
                             title: 'Khusus Take-Away (Counter / Grab & Go)',
-                            desc: 'Fokus pesanan bawa pulang / antrean tanpa meja (seperti Komar, booth minuman, dll).',
+                            desc: 'Fokus pesanan bawa pulang / antrean tanpa meja (kedai kopi grab & go, booth minuman, cloud kitchen).',
                             badge: 'Tanpa Meja • Take-Away',
                             icon: ShoppingBag
                           }

@@ -11,6 +11,8 @@ export default function ProfitabilityAiModule({
   stockMovements = [],
   seasonalEvents = [],
   businessType = 'fnb',
+  isSimulationMode = false,
+  externalTransactions = [],
   onNavigateTab
 }) {
   const [isLoading, setIsLoading] = useState(true);
@@ -20,6 +22,13 @@ export default function ProfitabilityAiModule({
 
   useEffect(() => {
     let active = true;
+    if (isSimulationMode) {
+      setTransactions(Array.isArray(externalTransactions) ? externalTransactions : []);
+      setIsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
     fetchTransactions().then((txData) => {
       if (active) {
         setTransactions(txData || []);
@@ -29,7 +38,7 @@ export default function ProfitabilityAiModule({
     return () => {
       active = false;
     };
-  }, []);
+  }, [isSimulationMode, externalTransactions]);
 
   const filteredTransactions = useMemo(() => {
     const now = new Date();

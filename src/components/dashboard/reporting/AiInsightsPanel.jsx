@@ -75,9 +75,18 @@ export default function AiInsightsPanel({
   };
 
   const mapActionTarget = (id) => {
-    if (id === 'margin' || id === 'pricing') return { tab: 'menu-management', label: 'Kelola Menu & HPP' };
+    if (id === 'margin' || id === 'pricing') {
+      return {
+        tab: 'menu-management',
+        label: businessType === 'retail' ? 'Kelola Produk & Harga' : 'Kelola Menu & HPP'
+      };
+    }
     if (id === 'upselling') return { tab: 'pos', label: 'Buka POS Kasir' };
-    if (id === 'stock') return { tab: 'inventory', label: 'Buka Stok Gudang' };
+    if (id === 'stock') {
+      return businessType === 'retail'
+        ? { tab: 'menu-management', label: 'Buka Stok Produk' }
+        : { tab: 'inventory', label: 'Buka Stok Gudang' };
+    }
     return { tab: 'pos', label: 'Lihat Katalog POS' };
   };
 

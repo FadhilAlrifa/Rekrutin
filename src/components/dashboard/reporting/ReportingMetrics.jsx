@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion';
 import { TrendingUp, TrendingDown, DollarSign, ShoppingBag, ArrowUpRight, PackageCheck, CreditCard, QrCode, Wallet } from 'lucide-react';
 
-export default function ReportingMetrics({ metrics }) {
+export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
+  const isRetail = businessType === 'retail';
   const breakdown = metrics.paymentBreakdown || { qris: 0, cash: 0, card: 0 };
   const totalPay = (breakdown.qris || 0) + (breakdown.cash || 0) + (breakdown.card || 0);
   const qrisPct = totalPay > 0 ? Math.round(((breakdown.qris || 0) / totalPay) * 100) : 0;
@@ -82,7 +83,10 @@ export default function ReportingMetrics({ metrics }) {
           </div>
           <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2">Total Item Terjual</p>
           <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tracking-tight mt-1">
-            {metrics.totalItemsSold || 0} <span className="text-sm font-bold text-[#52525B]">Porsi</span>
+            {metrics.totalItemsSold || 0}{' '}
+            <span className="text-sm font-bold text-[#52525B]">
+              {isRetail ? 'Unit' : 'Porsi'}
+            </span>
           </h3>
         </div>
         <p className="text-[11px] font-medium text-[#52525B] mt-3">

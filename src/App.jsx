@@ -58,6 +58,7 @@ import {
   fetchRetailPurchasePriceHistory,
   fetchTransactions,
   fetchDailySalesHistory,
+  fetchExpenses,
   syncDailySalesHistoryEntries,
   syncIngredientBatchesToDb
 } from './services/stockoService';
@@ -113,6 +114,7 @@ function AppContent() {
   const [stockMovements, setStockMovements] = useState([]);
   const [seasonalEvents, setSeasonalEvents] = useState(DEFAULT_SEASONAL_EVENTS);
   const [transactions, setTransactions] = useState([]);
+  const [expenses, setExpenses] = useState([]);
   const [dailySalesRows, setDailySalesRows] = useState([]);
   const [staffProfiles, setStaffProfiles] = useState([]);
   const [isRefreshingAudit, setIsRefreshingAudit] = useState(false);
@@ -172,6 +174,7 @@ function AppContent() {
     setStockMovements([]);
     setStockLogs([]);
     setTransactions([]);
+    setExpenses([]);
     setDailySalesRows([]);
     setStaffProfiles([]);
   };
@@ -529,9 +532,15 @@ function AppContent() {
     const resolvedFnbServiceMode =
       workspace?.fnbServiceMode || user.user_metadata?.fnb_service_mode || 'dine_in_take_away';
     const resolvedPaymentFlow =
-      workspace?.paymentFlow || user.user_metadata?.payment_flow || 'pay_first';
+      resolvedBusinessType === 'retail'
+        ? 'pay_first'
+        : workspace?.paymentFlow || user.user_metadata?.payment_flow || 'pay_first';
     const resolvedDefaultOrderChannel =
-      resolvedBusinessType === 'fnb' && resolvedFnbServiceMode === 'take_away_only'
+      resolvedBusinessType === 'retail'
+        ? workspace?.defaultOrderChannel && workspace.defaultOrderChannel !== 'dine_in'
+          ? workspace.defaultOrderChannel
+          : 'take_away'
+        : resolvedBusinessType === 'fnb' && resolvedFnbServiceMode === 'take_away_only'
         ? 'take_away'
         : workspace?.defaultOrderChannel || 'dine_in';
     setMerchantSettings((prev) => ({
@@ -552,7 +561,8 @@ function AppContent() {
       staffRes,
       retailHistoryRes,
       dbTransactions,
-      dbDailySales
+      dbDailySales,
+      dbExpenses
     ] = await Promise.all([
       fetchProducts(),
       fetchIngredients(),
@@ -563,7 +573,8 @@ function AppContent() {
       fetchStaffProfiles(),
       fetchRetailPurchasePriceHistory(),
       fetchTransactions(),
-      fetchDailySalesHistory()
+      fetchDailySalesHistory(),
+      fetchExpenses()
     ]);
 
     const safeProducts = Array.isArray(dbProducts) ? dbProducts : [];
@@ -582,6 +593,7 @@ function AppContent() {
     setStockMovements(Array.isArray(dbMovements) ? dbMovements : []);
     setStaffProfiles(staffRes?.success && Array.isArray(staffRes.data) ? staffRes.data : []);
     setTransactions(Array.isArray(dbTransactions) ? dbTransactions : []);
+    setExpenses(Array.isArray(dbExpenses) ? dbExpenses : []);
     setDailySalesRows(Array.isArray(dbDailySales) ? dbDailySales : []);
     setStockLogs([]);
     setCurrentOperator({
@@ -607,7 +619,7 @@ function AppContent() {
     }
 
     if (profile.role === 'stocker') {
-      setActiveTab('inventory');
+      setActiveTab(resolvedBusinessType === 'retail' ? 'menu-management' : 'inventory');
     } else {
       setActiveTab('pos');
     }
@@ -627,7 +639,8 @@ function AppContent() {
         staffRes,
         retailHistoryRes,
         dbTransactions,
-        dbDailySales
+        dbDailySales,
+        dbExpenses
       ] = await Promise.all([
         fetchProducts(),
         fetchIngredients(),
@@ -640,7 +653,8 @@ function AppContent() {
         fetchStaffProfiles(),
         fetchRetailPurchasePriceHistory(),
         fetchTransactions(),
-        fetchDailySalesHistory()
+        fetchDailySalesHistory(),
+        fetchExpenses()
       ]);
 
       const safeProducts = Array.isArray(dbProducts) ? dbProducts : [];
@@ -663,6 +677,7 @@ function AppContent() {
       if (Array.isArray(dbEvents) && dbEvents.length > 0) setSeasonalEvents(dbEvents);
       if (staffRes?.success && Array.isArray(staffRes.data)) setStaffProfiles(staffRes.data);
       if (Array.isArray(dbTransactions)) setTransactions(dbTransactions);
+      if (Array.isArray(dbExpenses)) setExpenses(dbExpenses);
       if (Array.isArray(dbDailySales)) setDailySalesRows(dbDailySales);
     }
     loadBackendData();
@@ -894,6 +909,7 @@ function AppContent() {
       nextBusinessType === 'retail' ? 'pay_first' : nextPaymentFlow || 'pay_first';
     const simAnalytics = createSimulationAnalyticsData(nextBusinessType);
     setTransactions(simAnalytics.transactions);
+    setExpenses(simAnalytics.expenses || []);
     setStockMovements(simAnalytics.stockMovements);
     setPriceHistory(simAnalytics.priceHistory);
     setRetailPriceHistory(simAnalytics.retailPriceHistory);
@@ -1129,6 +1145,7 @@ function AppContent() {
       }
       const simAnalytics = createSimulationAnalyticsData(saved.businessType);
       setTransactions(simAnalytics.transactions);
+      setExpenses(simAnalytics.expenses || []);
       setStockMovements(simAnalytics.stockMovements);
       setPriceHistory(simAnalytics.priceHistory);
       setRetailPriceHistory(simAnalytics.retailPriceHistory);
@@ -1735,19 +1752,20 @@ function AppContent() {
                 setIsSimulationMode(false);
                 starterShowcaseAppliedRef.current = false;
                 if (chosenPlan) setSubscriptionPlan(chosenPlan);
-                const resolvedFnbMode =
-                  (chosenBusinessType || 'fnb') === 'fnb'
-                    ? chosenFnbServiceMode || 'dine_in_take_away'
-                    : 'dine_in_take_away';
+                const isRetailChoice = (chosenBusinessType || 'fnb') === 'retail';
+                const resolvedFnbMode = !isRetailChoice
+                  ? chosenFnbServiceMode || 'dine_in_take_away'
+                  : 'dine_in_take_away';
                 setMerchantSettings((prev) => ({
                   ...prev,
                   businessType: chosenBusinessType || 'fnb',
                   fnbServiceMode: resolvedFnbMode,
                   defaultOrderChannel:
-                    (chosenBusinessType || 'fnb') === 'fnb' && resolvedFnbMode === 'take_away_only'
+                    isRetailChoice ||
+                    ((chosenBusinessType || 'fnb') === 'fnb' && resolvedFnbMode === 'take_away_only')
                       ? 'take_away'
                       : 'dine_in',
-                  paymentFlow: chosenPaymentFlow || 'pay_first'
+                  paymentFlow: isRetailChoice ? 'pay_first' : chosenPaymentFlow || 'pay_first'
                 }));
                 setUserRole('superadmin');
                 setActiveTab('pos');
@@ -2307,6 +2325,9 @@ function AppContent() {
                           isSimulationMode={isSimulationMode}
                           externalTransactions={transactions}
                           externalDailyRows={dailySalesRows}
+                          externalExpenses={expenses}
+                          onExternalExpensesChange={setExpenses}
+                          currentOperator={currentOperator}
                         />
                       )}
 
@@ -2330,6 +2351,8 @@ function AppContent() {
                             seasonalEvents={seasonalEvents}
                             onNavigateTab={setActiveTab}
                             businessType={businessType}
+                            isSimulationMode={isSimulationMode}
+                            externalTransactions={transactions}
                           />
                         ))}
 
@@ -2355,6 +2378,9 @@ function AppContent() {
                             onNavigateTab={setActiveTab}
                             onOpenHolidayReminder={setSelectedReminderEvent}
                             businessType={businessType}
+                            isSimulationMode={isSimulationMode}
+                            externalTransactions={transactions}
+                            externalDailyRows={dailySalesRows}
                           />
                         ))}
 

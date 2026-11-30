@@ -1,9 +1,14 @@
-import { useState, useEffect } from 'react';
-import { Loader2, Lock, CalendarDays, Layers } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText } from 'lucide-react';
 import {
   fetchTransactions,
   fetchDailySalesHistory,
-  syncDailySalesHistoryEntries
+  syncDailySalesHistoryEntries,
+  fetchExpenses,
+  createExpense,
+  updateExpense,
+  deleteExpense
 } from '../../../services/stockoService';
 import { buildDailySalesHistory } from '../../../utils/dailySalesHistory';
 import { useNotify } from '../../common/NotificationContext';
@@ -15,6 +20,44 @@ import BestSellersTable from './BestSellersTable';
 import TransactionHistory from './TransactionHistory';
 import ReceiptModal from './ReceiptModal';
 import DailySalesHistoryPanel from './DailySalesHistoryPanel';
+import CashflowComparisonPanel from './CashflowComparisonPanel';
+import ExpenseManagerPanel from './ExpenseManagerPanel';
+
+const toLocalIsoDate = (dateObj) =>
+  new Date(dateObj.getTime() - dateObj.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+
+function matchesReportingPeriod(dateValue, activeFilter, customDate) {
+  if (!dateValue) return activeFilter === 'all';
+  const rawStr = String(dateValue);
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(rawStr)
+    ? new Date(`${rawStr}T12:00:00`)
+    : new Date(rawStr);
+  if (Number.isNaN(parsed.getTime())) return false;
+
+  const now = new Date();
+  const itemLocalIso = toLocalIsoDate(parsed);
+  const todayIso = toLocalIsoDate(now);
+
+  if (activeFilter === 'today') return itemLocalIso === todayIso;
+  if (activeFilter === 'yesterday') {
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return itemLocalIso === toLocalIsoDate(yesterday);
+  }
+  if (activeFilter === 'week') {
+    const weekAgo = new Date(now);
+    weekAgo.setDate(weekAgo.getDate() - 6);
+    const weekAgoIso = toLocalIsoDate(weekAgo);
+    return itemLocalIso >= weekAgoIso && itemLocalIso <= todayIso;
+  }
+  if (activeFilter === 'month') {
+    return parsed.getMonth() === now.getMonth() && parsed.getFullYear() === now.getFullYear();
+  }
+  if (activeFilter === 'custom' && customDate) {
+    return itemLocalIso === customDate;
+  }
+  return true;
+}
 
 export default function ReportingModule({
   subscriptionPlan = 'pro',
@@ -26,12 +69,17 @@ export default function ReportingModule({
   businessType = 'fnb',
   isSimulationMode = false,
   externalTransactions = [],
-  externalDailyRows = []
+  externalDailyRows = [],
+  externalExpenses = [],
+  onExternalExpensesChange,
+  currentOperator
 }) {
-  const { showAlert, showToast } = useNotify();
+  const { showAlert, showConfirm, showToast } = useNotify();
   const [isLoading, setIsLoading] = useState(true);
   const [transactions, setTransactions] = useState([]);
+  const [expenses, setExpenses] = useState([]);
   const [persistedDailyRows, setPersistedDailyRows] = useState([]);
+  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'expenses'
   const [metrics, setMetrics] = useState({
     totalRevenue: 0,
     todayRevenue: 0,
@@ -51,16 +99,20 @@ export default function ReportingModule({
       setIsLoading(true);
       let txData = [];
       let dailyRows = [];
+      let expenseRows = [];
       if (isSimulationMode) {
         txData = Array.isArray(externalTransactions) ? externalTransactions : [];
         dailyRows = Array.isArray(externalDailyRows) ? externalDailyRows : [];
+        expenseRows = Array.isArray(externalExpenses) ? externalExpenses : [];
       } else {
-        [txData, dailyRows] = await Promise.all([
+        [txData, dailyRows, expenseRows] = await Promise.all([
           fetchTransactions(),
-          fetchDailySalesHistory()
+          fetchDailySalesHistory(),
+          fetchExpenses()
         ]);
       }
       setPersistedDailyRows(Array.isArray(dailyRows) ? dailyRows : []);
+      setExpenses(Array.isArray(expenseRows) ? expenseRows : []);
       
       let totalAllTime = 0;
       let count = txData.length;
@@ -140,40 +192,140 @@ export default function ReportingModule({
     }
 
     loadReportData();
-  }, [activeOutlet, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows]);
+  }, [activeOutlet, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows, externalExpenses]);
 
   const isStarter = subscriptionPlan === 'starter';
   const activeFilter = isStarter && filter === 'custom' ? 'all' : filter;
 
-  const filteredTransactions = transactions.filter(tx => {
-    const txDate = new Date(tx.created_at);
-    const now = new Date();
+  const filteredTransactions = useMemo(
+    () => transactions.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate)),
+    [transactions, activeFilter, customDate]
+  );
 
-    if (activeFilter === 'today') {
-      return txDate.toDateString() === now.toDateString();
-    }
-    if (activeFilter === 'yesterday') {
-      const yesterday = new Date(now);
-      yesterday.setDate(yesterday.getDate() - 1);
-      return txDate.toDateString() === yesterday.toDateString();
-    }
-    if (activeFilter === 'month') {
-      return txDate.getMonth() === now.getMonth() && txDate.getFullYear() === now.getFullYear();
-    }
-    if (activeFilter === 'custom' && customDate) {
-      const localISODate = new Date(txDate.getTime() - (txDate.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
-      return localISODate === customDate;
-    }
-    return true;
-  });
+  const filteredExpenses = useMemo(
+    () =>
+      expenses.filter((exp) =>
+        matchesReportingPeriod(exp.tanggal || exp.created_at, activeFilter, customDate)
+      ),
+    [expenses, activeFilter, customDate]
+  );
 
   let fLabel = 'Semua Waktu';
   if (activeFilter === 'today') fLabel = 'Hari Ini';
   else if (activeFilter === 'yesterday') fLabel = 'Kemarin';
+  else if (activeFilter === 'week') fLabel = 'Minggu Ini';
   else if (activeFilter === 'month') fLabel = 'Bulan Ini';
   else if (activeFilter === 'custom' && customDate) {
     fLabel = new Date(customDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   }
+
+  const totalFilteredExpense = useMemo(
+    () => filteredExpenses.reduce((sum, exp) => sum + (Number(exp.nominal) || 0), 0),
+    [filteredExpenses]
+  );
+
+  const handleAddExpense = async (payload) => {
+    const operatorName = currentOperator?.name || 'Admin';
+    const created = isSimulationMode
+      ? {
+          id: `SIM-EXP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          ...payload,
+          outlet: activeOutlet === 'Semua Cabang (Terpusat)' ? 'Utama' : activeOutlet,
+          created_by: operatorName,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }
+      : await createExpense(
+          {
+            ...payload,
+            outlet: activeOutlet === 'Semua Cabang (Terpusat)' ? 'Utama' : activeOutlet
+          },
+          operatorName
+        );
+
+    const nextList = [created, ...expenses];
+    setExpenses(nextList);
+    onExternalExpensesChange?.(nextList);
+    showToast({
+      title: 'Pengeluaran tercatat',
+      message: `${created.judul_pengeluaran} (Rp ${Number(created.nominal).toLocaleString('id-ID')}) berhasil disimpan.`,
+      variant: 'success'
+    });
+  };
+
+  const handleUpdateExpense = async (id, payload) => {
+    const updated = isSimulationMode
+      ? {
+          ...(expenses.find((e) => String(e.id) === String(id)) || {}),
+          ...payload,
+          id,
+          updated_at: new Date().toISOString()
+        }
+      : await updateExpense(id, payload);
+
+    const nextList = expenses.map((e) => (String(e.id) === String(id) ? updated : e));
+    setExpenses(nextList);
+    onExternalExpensesChange?.(nextList);
+    showToast({
+      title: 'Pengeluaran diperbarui',
+      message: `${updated.judul_pengeluaran} berhasil diperbarui.`,
+      variant: 'success'
+    });
+  };
+
+  const handleDeleteExpense = async (id) => {
+    const target = expenses.find((e) => String(e.id) === String(id));
+    const confirmed = await showConfirm({
+      title: 'Hapus Catatan Pengeluaran?',
+      message: `Catatan "${target?.judul_pengeluaran || 'Pengeluaran'}" sebesar Rp ${Number(
+        target?.nominal || 0
+      ).toLocaleString('id-ID')} akan dihapus dari rekap periode.`,
+      confirmText: 'Hapus',
+      cancelText: 'Batal',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
+
+    if (!isSimulationMode) {
+      await deleteExpense(id);
+    }
+    const nextList = expenses.filter((e) => String(e.id) !== String(id));
+    setExpenses(nextList);
+    onExternalExpensesChange?.(nextList);
+    showToast({
+      title: 'Pengeluaran dihapus',
+      message: `${target?.judul_pengeluaran || 'Catatan'} dihapus dari daftar.`,
+      variant: 'info'
+    });
+  };
+
+  const handleDownloadExpensesCsv = () => {
+    if (filteredExpenses.length === 0) {
+      showAlert({
+        title: 'Belum Ada Pengeluaran',
+        message: 'Belum ada data pengeluaran pada periode ini untuk diunduh sebagai CSV.',
+        variant: 'info'
+      });
+      return;
+    }
+    let csvContent = 'Tanggal,Judul Pengeluaran,Kategori,Nominal,Catatan,Dicatat Oleh\n';
+    filteredExpenses.forEach((exp) => {
+      const safeTitle = String(exp.judul_pengeluaran || '').replace(/"/g, '""');
+      const safeNote = String(exp.catatan || '').replace(/"/g, '""');
+      csvContent += `${exp.tanggal},"${safeTitle}",${exp.kategori},${exp.nominal},"${safeNote}","${exp.created_by || 'Admin'}"\n`;
+    });
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Pengeluaran_Stocko_${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+    showToast({
+      title: 'CSV Pengeluaran diunduh',
+      message: `${filteredExpenses.length} catatan pengeluaran diekspor.`,
+      variant: 'success'
+    });
+  };
 
   const displayMetrics = {
     ...metrics,
@@ -239,7 +391,7 @@ export default function ReportingModule({
   }
 
   return (
-    <div className="space-y-8 pb-16 relative">
+    <div className="space-y-6 pb-16 relative">
       <ReportingHeader 
         onDownload={handleDownloadReport} 
         currentFilter={activeFilter} 
@@ -250,57 +402,147 @@ export default function ReportingModule({
         activeOutlet={activeOutlet}
         onUpgradePlan={onUpgradePlan}
       />
-      
-      <ReportingMetrics metrics={displayMetrics} />
-      
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <BestSellersTable bestSellers={bestSellers} />
-        <TransactionHistory 
-          transactions={filteredTransactions} 
-          formatDateTime={formatDateTime} 
-          onSelectTx={setSelectedTx} 
-        />
+
+      {/* Tab Switcher dengan Animasi Shared Layout (layoutId) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center p-1 bg-zinc-200/75 rounded-2xl border border-zinc-200">
+          {[
+            { id: 'overview', label: 'Ringkasan & Perbandingan', icon: BarChart3 },
+            {
+              id: 'expenses',
+              label: 'Catat Pengeluaran',
+              icon: ReceiptText,
+              count: filteredExpenses.length
+            }
+          ].map((tab) => {
+            const active = activeSubTab === tab.id;
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`relative px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                  active ? 'text-[#F59E0B]' : 'text-[#52525B] hover:text-[#141414]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="reportingMainTabIndicator"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 bg-[#141414] rounded-xl shadow-sm"
+                  />
+                )}
+                <Icon size={14} className="relative z-10 shrink-0" />
+                <span className="relative z-10">{tab.label}</span>
+                {typeof tab.count === 'number' && (
+                  <span
+                    className={`relative z-10 font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
+                      active
+                        ? 'bg-[#F59E0B] text-[#141414]'
+                        : 'bg-white text-[#141414] border border-zinc-200'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {isStarter ? (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
-              <CalendarDays size={22} />
-            </div>
-            <div className="space-y-1.5">
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#141414] text-[#F59E0B]">
-                <Lock size={10} /> Khusus Paket Pro &amp; Enterprise
-              </span>
-              <h3 className="text-lg font-extrabold text-[#141414] tracking-tight">
-                Riwayat Penjualan Harian &amp; Menu Favorit
-              </h3>
-              <p className="text-xs text-[#52525B] font-medium max-w-2xl leading-relaxed">
-                Lihat catatan penjualan lengkap per tanggal, peringkat menu paling laris harian, serta filter pilih tanggal penjualan bebas dengan upgrade ke <strong>Paket Pro</strong>.
-              </p>
-            </div>
-          </div>
+      {/* Ringkasan Arus Kas (Pemasukan vs Pengeluaran) */}
+      <CashflowComparisonPanel
+        totalIncome={displayMetrics.revenue}
+        totalExpense={totalFilteredExpense}
+        expenseCount={filteredExpenses.length}
+        transactionCount={displayMetrics.transactionCount}
+        filterLabel={fLabel}
+        showExpenseShortcut={activeSubTab === 'overview'}
+        onGoToExpenses={() => setActiveSubTab('expenses')}
+      />
 
-          {onUpgradePlan && (
-            <button
-              type="button"
-              onClick={() => onUpgradePlan('pro')}
-              className="px-5 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-sm transition-colors"
-            >
-              <Layers size={14} /> Aktifkan Paket Pro
-            </button>
-          )}
-        </div>
-      ) : (
-        <DailySalesHistoryPanel
-          transactions={transactions}
-          products={products}
-          ingredients={ingredients}
-          seasonalEvents={seasonalEvents}
-          persistedDailyRows={persistedDailyRows}
-          businessType={businessType}
-        />
-      )}
+      <AnimatePresence mode="wait">
+        {activeSubTab === 'overview' ? (
+          <motion.div
+            key="reporting-overview-tab"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-8"
+          >
+            <ReportingMetrics metrics={displayMetrics} businessType={businessType} />
+            
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+              <BestSellersTable bestSellers={bestSellers} />
+              <TransactionHistory 
+                transactions={filteredTransactions} 
+                formatDateTime={formatDateTime} 
+                onSelectTx={setSelectedTx} 
+              />
+            </div>
+
+            {isStarter ? (
+              <div className="bg-white border border-zinc-200 rounded-2xl p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+                    <CalendarDays size={22} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#141414] text-[#F59E0B]">
+                      <Lock size={10} /> Khusus Paket Pro &amp; Enterprise
+                    </span>
+                    <h3 className="text-lg font-extrabold text-[#141414] tracking-tight">
+                      Riwayat Penjualan Harian &amp; Menu Favorit
+                    </h3>
+                    <p className="text-xs text-[#52525B] font-medium max-w-2xl leading-relaxed">
+                      Lihat catatan penjualan lengkap per tanggal, peringkat menu paling laris harian, serta filter pilih tanggal penjualan bebas dengan upgrade ke <strong>Paket Pro</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                {onUpgradePlan && (
+                  <button
+                    type="button"
+                    onClick={() => onUpgradePlan('pro')}
+                    className="px-5 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-sm transition-colors"
+                  >
+                    <Layers size={14} /> Aktifkan Paket Pro
+                  </button>
+                )}
+              </div>
+            ) : (
+              <DailySalesHistoryPanel
+                transactions={transactions}
+                products={products}
+                ingredients={ingredients}
+                seasonalEvents={seasonalEvents}
+                persistedDailyRows={persistedDailyRows}
+                businessType={businessType}
+              />
+            )}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="reporting-expenses-tab"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ExpenseManagerPanel
+              expenses={filteredExpenses}
+              filterLabel={fLabel}
+              onAddExpense={handleAddExpense}
+              onUpdateExpense={handleUpdateExpense}
+              onDeleteExpense={handleDeleteExpense}
+              onExportCsv={handleDownloadExpensesCsv}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ReceiptModal
         selectedTx={selectedTx} 

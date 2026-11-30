@@ -29,6 +29,7 @@ export default function ReportingHeader({ onDownload, currentFilter, setFilter, 
           {[
             { id: 'today', label: 'Hari Ini' },
             { id: 'yesterday', label: 'Kemarin' },
+            { id: 'week', label: 'Minggu Ini' },
             { id: 'month', label: 'Bulan Ini' },
             { id: 'all', label: 'Semua' }
           ].map(f => (

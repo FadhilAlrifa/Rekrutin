@@ -268,7 +268,7 @@ export default function SimulationSetupModal({
                             {
                               id: 'take_away_only',
                               title: 'Khusus Take-Away',
-                              desc: 'Counter tanpa meja (seperti Komar)'
+                              desc: 'Counter tanpa meja (kedai kopi grab & go, booth minuman, cloud kitchen)'
                             }
                           ].map((svc) => {
                             const active = fnbServiceMode === svc.id;

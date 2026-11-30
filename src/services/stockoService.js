@@ -14,6 +14,7 @@ const TX_META_STORAGE_KEY = 'stocko_tx_metadata_v1';
 const RETAIL_PRODUCTS_META_KEY = 'stocko_retail_products_meta_v1';
 const RETAIL_PRICE_HISTORY_KEY = 'stocko_retail_price_history_v1';
 const DAILY_SALES_HISTORY_KEY = 'stocko_daily_sales_history_v1';
+const EXPENSES_STORAGE_KEY = 'stocko_expenses_v1';
 const INGREDIENT_BATCHES_KEY = 'stocko_ingredient_batches_v1';
 const ACTIVE_COMPANY_STORAGE_KEY = 'stocko_active_company_id_v1';
 const WORKSPACE_MANIFEST_PREFIX = 'stocko_workspace_manifest_v1:';
@@ -1888,4 +1889,117 @@ export async function syncDailySalesHistoryEntries(entries = [], outlet = 'Semua
       onConflict: 'sales_date,menu_id'
     })
   );
+}
+
+// --- PENGELUARAN (EXPENSES CRUD & CASHFLOW) ---
+function normalizeExpenseRow(row = {}) {
+  return {
+    id: row.id ? String(row.id) : `EXP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    company_id: row.company_id || getActiveCompanyId() || null,
+    tanggal: String(row.tanggal || new Date().toISOString().split('T')[0]).slice(0, 10),
+    judul_pengeluaran: String(row.judul_pengeluaran || '').trim(),
+    kategori: row.kategori || 'Operasional',
+    nominal: Math.max(0, Number(row.nominal) || 0),
+    catatan: String(row.catatan || '').trim(),
+    outlet: row.outlet || 'Utama',
+    created_by: row.created_by || 'Admin',
+    created_at: row.created_at || new Date().toISOString(),
+    updated_at: row.updated_at || new Date().toISOString()
+  };
+}
+
+export async function fetchExpenses() {
+  const companyId = getActiveCompanyId();
+  const res = await runOptionalTableRead('expenses', () => {
+    let query = supabase
+      .from('expenses')
+      .select('*')
+      .order('tanggal', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (companyId) {
+      query = query.eq('company_id', String(companyId));
+    }
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const mapped = res.data.map(normalizeExpenseRow);
+    writeLocalJson(EXPENSES_STORAGE_KEY, mapped);
+    return mapped;
+  }
+
+  return readLocalJson(EXPENSES_STORAGE_KEY, []).map(normalizeExpenseRow);
+}
+
+export async function createExpense(expensePayload, operatorName = 'Admin') {
+  const companyId = getActiveCompanyId();
+  const nowIso = new Date().toISOString();
+  const dbInsertPayload = {
+    company_id: companyId ? String(companyId) : null,
+    tanggal: String(expensePayload?.tanggal || nowIso.slice(0, 10)).slice(0, 10),
+    judul_pengeluaran: String(expensePayload?.judul_pengeluaran || '').trim(),
+    kategori: expensePayload?.kategori || 'Operasional',
+    nominal: Math.max(0, Math.round(Number(expensePayload?.nominal) || 0)),
+    catatan: String(expensePayload?.catatan || '').trim(),
+    outlet: expensePayload?.outlet || 'Utama',
+    created_by: operatorName || 'Admin',
+    created_at: nowIso,
+    updated_at: nowIso
+  };
+
+  let savedRow = normalizeExpenseRow(dbInsertPayload);
+  const res = await runOptionalTableWrite('expenses', () =>
+    supabase.from('expenses').insert([dbInsertPayload]).select()
+  );
+
+  if (res && !res.error && Array.isArray(res.data) && res.data[0]) {
+    savedRow = normalizeExpenseRow(res.data[0]);
+  }
+
+  const current = readLocalJson(EXPENSES_STORAGE_KEY, []);
+  const next = [savedRow, ...current.filter((e) => String(e.id) !== String(savedRow.id))];
+  writeLocalJson(EXPENSES_STORAGE_KEY, next);
+  return savedRow;
+}
+
+export async function updateExpense(id, expensePayload) {
+  const nowIso = new Date().toISOString();
+  const patch = {
+    tanggal: String(expensePayload?.tanggal || nowIso.slice(0, 10)).slice(0, 10),
+    judul_pengeluaran: String(expensePayload?.judul_pengeluaran || '').trim(),
+    kategori: expensePayload?.kategori || 'Operasional',
+    nominal: Math.max(0, Math.round(Number(expensePayload?.nominal) || 0)),
+    catatan: String(expensePayload?.catatan || '').trim(),
+    updated_at: nowIso
+  };
+
+  const res = await runOptionalTableWrite('expenses', () =>
+    supabase.from('expenses').update(patch).eq('id', id).select()
+  );
+
+  const current = readLocalJson(EXPENSES_STORAGE_KEY, []);
+  let updatedItem = null;
+  if (res && !res.error && Array.isArray(res.data) && res.data[0]) {
+    updatedItem = normalizeExpenseRow(res.data[0]);
+  }
+
+  const next = current.map((e) => {
+    if (String(e.id) !== String(id)) return e;
+    const merged = updatedItem || normalizeExpenseRow({ ...e, ...patch, id });
+    updatedItem = merged;
+    return merged;
+  });
+  writeLocalJson(EXPENSES_STORAGE_KEY, next);
+  return updatedItem || normalizeExpenseRow({ ...patch, id });
+}
+
+export async function deleteExpense(id) {
+  const current = readLocalJson(EXPENSES_STORAGE_KEY, []);
+  const next = current.filter((e) => String(e.id) !== String(id));
+  writeLocalJson(EXPENSES_STORAGE_KEY, next);
+
+  await runOptionalTableWrite('expenses', () =>
+    supabase.from('expenses').delete().eq('id', id)
+  );
+  return next;
 }

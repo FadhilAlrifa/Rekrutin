@@ -142,7 +142,7 @@ export default function MerchantWorkflowModal({
                       {
                         id: 'take_away_only',
                         title: 'Khusus Take-Away',
-                        desc: 'Counter / grab & go tanpa meja makan (seperti Komar, booth minuman, dll).'
+                        desc: 'Counter / grab & go tanpa meja makan (kedai kopi grab & go, booth minuman, cloud kitchen).'
                       }
                     ].map((svc) => {
                       const active = (draft.fnbServiceMode || 'dine_in_take_away') === svc.id;

@@ -37,7 +37,10 @@ export default function SeasonalAnalyticsModule({
   currentOperator,
   onNavigateTab,
   onOpenHolidayReminder,
-  businessType = 'fnb'
+  businessType = 'fnb',
+  isSimulationMode = false,
+  externalTransactions = [],
+  externalDailyRows = []
 }) {
   const [isLoading, setIsLoading] = useState(true);
   const [transactions, setTransactions] = useState([]);
@@ -59,6 +62,14 @@ export default function SeasonalAnalyticsModule({
 
   useEffect(() => {
     let active = true;
+    if (isSimulationMode) {
+      setTransactions(Array.isArray(externalTransactions) ? externalTransactions : []);
+      setPersistedDailyRows(Array.isArray(externalDailyRows) ? externalDailyRows : []);
+      setIsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
     Promise.all([fetchTransactions(), fetchDailySalesHistory()]).then(([txData, dailyRows]) => {
       if (active) {
         setTransactions(txData || []);
@@ -69,7 +80,7 @@ export default function SeasonalAnalyticsModule({
     return () => {
       active = false;
     };
-  }, []);
+  }, [isSimulationMode, externalTransactions, externalDailyRows]);
 
   const periodData = useMemo(
     () => aggregatePeriodAnalytics(transactions, stockMovements, granularity, products, ingredients),
@@ -122,7 +133,18 @@ export default function SeasonalAnalyticsModule({
   const handleAddEvent = async (e) => {
     e.preventDefault();
     if (!newEvent.name.trim() || !newEvent.startDate || !newEvent.endDate) return;
-    const created = await createSeasonalEvent(newEvent, currentOperator?.name || 'Owner');
+    const created = isSimulationMode
+      ? {
+          id: `SIM-EVT-${Date.now()}`,
+          name: newEvent.name.trim(),
+          category: newEvent.category || 'holiday',
+          startDate: newEvent.startDate,
+          endDate: newEvent.endDate,
+          expectedLiftPct: Number(newEvent.expectedLiftPct) || 0,
+          notes: newEvent.notes || '',
+          createdBy: currentOperator?.name || 'Simulasi'
+        }
+      : await createSeasonalEvent(newEvent, currentOperator?.name || 'Owner');
     setSeasonalEvents((prev) => [...prev, created]);
     setSelectedEventId(created.id);
     setShowAddEvent(false);
@@ -137,6 +159,14 @@ export default function SeasonalAnalyticsModule({
   };
 
   const handleRemoveEvent = async (id) => {
+    if (isSimulationMode) {
+      const next = seasonalEvents.filter((ev) => String(ev.id) !== String(id));
+      setSeasonalEvents(next);
+      if (selectedEventId === id && next.length > 0) {
+        setSelectedEventId(next[0].id);
+      }
+      return;
+    }
     const next = await deleteSeasonalEvent(id);
     setSeasonalEvents(next);
     if (selectedEventId === id && next.length > 0) {

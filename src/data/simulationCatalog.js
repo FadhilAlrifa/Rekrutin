@@ -332,6 +332,11 @@ function hoursAgoIso(hours) {
   return new Date(Date.now() - hours * 3600 * 1000).toISOString();
 }
 
+const dateStrFromHoursAgo = (hours) => {
+  const d = new Date(Date.now() - hours * 3600 * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+};
+
 export function createSimulationAnalyticsData(businessType = 'fnb') {
   const isRetail = businessType === 'retail';
 
@@ -874,12 +879,118 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
         }
       ];
 
+  const expenses = isRetail
+    ? [
+        {
+          id: 'SIM-EXP-RTL-1',
+          tanggal: dateStrFromHoursAgo(2),
+          judul_pengeluaran: 'Restock Minyak Goreng Pouch 1L (5 pack)',
+          kategori: 'Bahan Baku',
+          nominal: 76000,
+          catatan: 'Pembelian 5 pack @ Rp 15.200 (SKU: SMB-001)',
+          outlet: 'Utama',
+          created_by: 'Admin',
+          created_at: hoursAgoIso(2)
+        },
+        {
+          id: 'SIM-EXP-RTL-2',
+          tanggal: dateStrFromHoursAgo(4),
+          judul_pengeluaran: 'Token Listrik Chiller Minuman Kemasan',
+          kategori: 'Utilitas',
+          nominal: 35000,
+          catatan: 'Listrik harian pendingin Teh Melati Botol & Kopi Susu Kaleng',
+          outlet: 'Utama',
+          created_by: 'Admin',
+          created_at: hoursAgoIso(4)
+        },
+        {
+          id: 'SIM-EXP-RTL-3',
+          tanggal: dateStrFromHoursAgo(24),
+          judul_pengeluaran: 'Restock 1 Karton Air Mineral Botol 600ml (24 botol)',
+          kategori: 'Bahan Baku',
+          nominal: 52800,
+          catatan: 'Sesuai stok masuk SKU MNM-001 @ Rp 2.200/botol dari distributor',
+          outlet: 'Utama',
+          created_by: 'Petugas Gudang',
+          created_at: hoursAgoIso(24)
+        },
+        {
+          id: 'SIM-EXP-RTL-4',
+          tanggal: dateStrFromHoursAgo(60),
+          judul_pengeluaran: 'Restock Roti Tawar Kupas 400g (4 pack)',
+          kategori: 'Bahan Baku',
+          nominal: 46000,
+          catatan: 'Sesuai faktur pengiriman pagi SKU SNK-002 @ Rp 11.500/pack',
+          outlet: 'Utama',
+          created_by: 'Petugas Gudang',
+          created_at: hoursAgoIso(60)
+        },
+        {
+          id: 'SIM-EXP-RTL-5',
+          tanggal: dateStrFromHoursAgo(72),
+          judul_pengeluaran: 'Kantong Belanja & Kertas Struk Thermal Kasir',
+          kategori: 'Operasional',
+          nominal: 22000,
+          catatan: 'Kertas struk 58mm & plastik belanja kasir minimarket',
+          outlet: 'Utama',
+          created_by: 'Kasir Simulasi',
+          created_at: hoursAgoIso(72)
+        }
+      ]
+    : [
+        {
+          id: 'SIM-EXP-FNB-1',
+          tanggal: dateStrFromHoursAgo(2),
+          judul_pengeluaran: 'Restock Croissant Butter Beku Batch #BKR-01 (6 pcs)',
+          kategori: 'Bahan Baku',
+          nominal: 57000,
+          catatan: 'Pengisian stok pastry beku @ Rp 9.500/pcs',
+          outlet: 'Utama',
+          created_by: 'Petugas Gudang',
+          created_at: hoursAgoIso(2)
+        },
+        {
+          id: 'SIM-EXP-FNB-2',
+          tanggal: dateStrFromHoursAgo(4),
+          judul_pengeluaran: 'Beli Gas LPG 3kg Area Dapur & Oven',
+          kategori: 'Utilitas',
+          nominal: 22000,
+          catatan: 'Kebutuhan operasional pemanasan Butter Croissant & bar kopi',
+          outlet: 'Utama',
+          created_by: 'Admin',
+          created_at: hoursAgoIso(4)
+        },
+        {
+          id: 'SIM-EXP-FNB-3',
+          tanggal: dateStrFromHoursAgo(28),
+          judul_pengeluaran: 'Restock Biji Kopi Arabika Batch #KP-02 (2 kg)',
+          kategori: 'Bahan Baku',
+          nominal: 370000,
+          catatan: 'Sesuai mutasi stok masuk #KP-02 (2 kg x Rp 185.000/kg)',
+          outlet: 'Utama',
+          created_by: 'Petugas Gudang',
+          created_at: hoursAgoIso(28)
+        },
+        {
+          id: 'SIM-EXP-FNB-4',
+          tanggal: dateStrFromHoursAgo(120),
+          judul_pengeluaran: 'Restock Cup Plastik 12oz Kemasan (40 pcs)',
+          kategori: 'Operasional',
+          nominal: 38000,
+          catatan: 'Pembelian cup kemasan take-away @ Rp 950/pcs',
+          outlet: 'Utama',
+          created_by: 'Petugas Gudang',
+          created_at: hoursAgoIso(120)
+        }
+      ];
+
   return {
     transactions,
     stockMovements,
     priceHistory,
     retailPriceHistory,
     auditLogs,
-    stockLogs
+    stockLogs,
+    expenses
   };
 }
