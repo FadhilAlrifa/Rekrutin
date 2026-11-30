@@ -1814,7 +1814,7 @@ function AppContent() {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="w-full"
           >
-            <div className="min-h-screen bg-[#FAFAFA] text-[#141414] font-sans flex flex-col lg:flex-row relative selection:bg-[#F59E0B] selection:text-[#141414]">
+            <div className="min-h-screen w-full overflow-x-clip bg-[#FAFAFA] text-[#141414] font-sans flex flex-col lg:flex-row relative selection:bg-[#F59E0B] selection:text-[#141414]">
               {/* Navbar Samping */}
               <DashboardNavbar
                 activeTab={activeTab}
@@ -1851,13 +1851,13 @@ function AppContent() {
 
               {/* Konten Utama */}
               <main
-                className={`flex-1 w-full min-h-screen transition-all duration-300 ${
+                className={`flex-1 min-w-0 w-full min-h-screen transition-all duration-300 ${
                   activeTab === 'self-order' && subscriptionPlan !== 'starter'
                     ? 'p-0 ml-0'
-                    : 'p-5 sm:p-6 md:p-10 pt-20 lg:pt-8 lg:ml-72'
+                    : 'p-4 sm:p-6 md:p-10 pt-20 lg:pt-8 lg:ml-72'
                 }`}
               >
-                <div className="max-w-7xl mx-auto space-y-6">
+                <div className="max-w-7xl mx-auto w-full min-w-0 space-y-6">
                   {/* BAR KHUSUS PAKET ENTERPRISE: MANAJEMEN MULTI-OUTLET & CENTRAL KITCHEN */}
                   {subscriptionPlan === 'enterprise' && !(activeTab === 'self-order') && (
                     <motion.div

@@ -149,21 +149,27 @@ export default function DashboardNavbar({
   return (
     <>
       {/* Top Mobile Bar & Hamburger Button */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-zinc-200 px-4 flex items-center justify-between z-30 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <img src="/logo-stocko.png" alt="Stocko Logo" className="w-8 h-8 object-contain" />
-          <span className="font-extrabold text-base text-[#141414] tracking-tight">
+      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-zinc-200 px-3.5 sm:px-4 flex items-center justify-between gap-2 z-30 shadow-sm">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <img src="/logo-stocko.png" alt="Stocko Logo" className="w-8 h-8 object-contain shrink-0" />
+          <span className="font-extrabold text-base text-[#141414] tracking-tight shrink-0">
             Stocko<span className="text-[#F59E0B]">.</span>
           </span>
-          <span className="font-mono text-[10px] font-bold uppercase bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-2 py-0.5 rounded-full">
-            {planLabels[subscriptionPlan]?.name}
-          </span>
+          {userRole === 'stocker' ? (
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider bg-[#141414] text-[#F59E0B] px-2.5 py-0.5 rounded-full truncate">
+              ROLE: INVENTORY
+            </span>
+          ) : (
+            <span className="font-mono text-[10px] font-bold uppercase bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-2 py-0.5 rounded-full truncate">
+              {planLabels[subscriptionPlan]?.name}
+            </span>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="w-11 h-11 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 rounded-xl flex items-center justify-center text-[#141414] cursor-pointer active:scale-95 transition-all"
+          className="w-11 h-11 shrink-0 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 rounded-xl flex items-center justify-center text-[#141414] cursor-pointer active:scale-95 transition-all"
           aria-label="Toggle Menu"
         >
           {isOpen ? <X size={20} /> : <Menu size={20} />}

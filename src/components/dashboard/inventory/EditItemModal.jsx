@@ -13,6 +13,8 @@ import {
 import { computeIngredientPriceComparison } from '../../../utils/cogsCalculator';
 import { summarizeIngredientBatches } from '../../../utils/fefoBatchEngine';
 
+const UNIT_PRESETS = ['gram', 'ml', 'pcs', 'kg', 'liter', 'pack'];
+
 export default function EditItemModal({
   isOpen,
   onClose,
@@ -31,77 +33,89 @@ export default function EditItemModal({
   const firstUsableBatchId = batchSummary.usableBatches[0]?.id;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.25 }}
+        transition={{ duration: 0.22 }}
         onClick={onClose}
         className="fixed inset-0 bg-zinc-950/50 backdrop-blur-sm cursor-pointer"
       />
 
-      {/* Container Modal Utama */}
+      {/* Container Modal Utama (Bottom Sheet di mobile) */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 15 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative w-full max-w-lg bg-white sm:rounded-3xl rounded-t-3xl shadow-2xl border border-zinc-200 z-10 flex flex-col max-h-[90vh] overflow-hidden"
+        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 24, scale: 0.98 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="relative w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E5E5E5] z-10 flex flex-col max-h-[92dvh] overflow-hidden"
       >
+        {/* Drag Handle Mobile */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-white shrink-0">
+          <div className="w-10 h-1 rounded-full bg-zinc-300" />
+        </div>
+
         {/* Header Modal */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-zinc-100 bg-white shrink-0">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shadow-sm">
-              <Edit3 size={20} />
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-5 border-b border-zinc-100 bg-white shrink-0 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+              <Edit3 size={19} />
             </div>
-            <div>
-              <h3 className="font-extrabold text-[#141414] text-lg tracking-tight">Edit Barang Gudang</h3>
-              <p className="text-xs font-medium text-[#52525B] mt-0.5">
-                Perbarui persediaan, buffer minimum, harga beli, dan tanggal FEFO.
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-[#141414] text-base sm:text-lg tracking-tight truncate">
+                Edit &amp; Detail Batch
+              </h3>
+              <p className="text-[11px] sm:text-xs font-medium text-[#52525B] mt-0.5 truncate">
+                Perbarui stok, buffer minimum, harga beli, dan batch FEFO.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[#FAFAFA] hover:bg-zinc-200 border border-zinc-200 text-[#52525B] hover:text-[#141414] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Tutup modal edit barang"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-[#FAFAFA] hover:bg-zinc-200 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
-        <form id="editItemForm" onSubmit={onSubmit} className="flex flex-col flex-1 overflow-hidden">
-          <div className="overflow-y-auto p-6 space-y-6 flex-1">
+        <form id="editItemForm" onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="overflow-y-auto px-4 sm:px-6 pt-4 pb-8 space-y-5 flex-1">
             {/* Bagian 1: Informasi Bahan Baku */}
             <div className="space-y-4">
               <div className="flex items-center gap-2">
-                <Package size={14} className="text-[#D97706]" />
+                <Package size={14} className="text-[#D97706] shrink-0" />
                 <span className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider">
-                  Informasi Bahan Baku & Harga
+                  Informasi Bahan Baku &amp; Harga
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Nama Barang Gudang</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Nama Barang Gudang
+                  </label>
                   <input
                     type="text"
                     value={editingItem.nameOnly}
                     onChange={(e) => setEditingItem({ ...editingItem, nameOnly: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
                     required
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Kategori Bahan</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Kategori Bahan
+                  </label>
                   <select
                     value={editingItem.category}
                     onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
                   >
                     <option value="Bahan Minuman">Bahan Minuman</option>
                     <option value="Bahan Makanan">Bahan Makanan</option>
@@ -112,27 +126,59 @@ export default function EditItemModal({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Total Stok Saat Ini</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Total Stok Saat Ini
+                  </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="any"
+                    min="0"
                     value={editingItem.stock}
                     onChange={(e) => setEditingItem({ ...editingItem, stock: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Satuan</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Satuan
+                  </label>
                   <input
                     type="text"
-                    placeholder="kg / liter / pcs / gram"
+                    placeholder="gram / ml / pcs / kg"
                     value={editingItem.unit}
                     onChange={(e) => setEditingItem({ ...editingItem, unit: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
                     required
                   />
+                </div>
+
+                {/* Quick-Select Chips Satuan */}
+                <div className="sm:col-span-2">
+                  <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] mb-1.5">
+                    Pilih Cepat Satuan
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {UNIT_PRESETS.map((u) => {
+                      const active = String(editingItem.unit || '').trim().toLowerCase() === u;
+                      return (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => setEditingItem({ ...editingItem, unit: u })}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                              : 'bg-[#FAFAFA] text-[#52525B] border-[#E5E5E5] hover:border-zinc-300 hover:text-[#141414]'
+                          }`}
+                        >
+                          {u}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div>
@@ -141,13 +187,14 @@ export default function EditItemModal({
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     step="any"
                     min="0"
                     value={editingItem.initialPurchasePrice ?? 0}
                     onChange={(e) =>
                       setEditingItem({ ...editingItem, initialPurchasePrice: e.target.value })
                     }
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                   />
                 </div>
 
@@ -157,6 +204,7 @@ export default function EditItemModal({
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     step="any"
                     min="0"
                     value={editingItem.currentMarketPrice ?? editingItem.unitPrice ?? 0}
@@ -167,7 +215,7 @@ export default function EditItemModal({
                         unitPrice: e.target.value
                       })
                     }
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                   />
                 </div>
 
@@ -176,11 +224,11 @@ export default function EditItemModal({
                     Selisih Harga Pasar vs Awal
                   </span>
                   {priceComparison.trend === 'up' ? (
-                    <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-red-600">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-red-600 tabular-nums">
                       <TrendingUp size={13} /> {priceComparison.formattedDiff}
                     </span>
                   ) : priceComparison.trend === 'down' ? (
-                    <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-emerald-700">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-emerald-700 tabular-nums">
                       <TrendingDown size={13} /> {priceComparison.formattedDiff}
                     </span>
                   ) : (
@@ -191,45 +239,53 @@ export default function EditItemModal({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Buffer Minimum (Alert)</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Buffer Minimum (Alert)
+                  </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="any"
+                    min="0"
                     value={editingItem.minLimit}
                     onChange={(e) => setEditingItem({ ...editingItem, minLimit: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                   />
                 </div>
               </div>
             </div>
 
             {/* Bagian 2: Tanggal & Kedaluwarsa (FEFO) */}
-            <div className="space-y-4 pt-2 border-t border-zinc-100">
+            <div className="space-y-4 pt-3 border-t border-zinc-100">
               <div className="flex items-center gap-2">
-                <Calendar size={14} className="text-[#D97706]" />
+                <Calendar size={14} className="text-[#D97706] shrink-0" />
                 <span className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider">
-                  Tanggal & Kedaluwarsa (FEFO)
+                  Tanggal &amp; Kedaluwarsa (FEFO)
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Tanggal Masuk</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Tanggal Masuk
+                  </label>
                   <input
                     type="date"
                     value={editingItem.entryDate || ''}
                     onChange={(e) => setEditingItem({ ...editingItem, entryDate: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-xs font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-xs font-bold text-[#141414] font-mono tabular-nums focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Tanggal Kedaluwarsa</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Tanggal Kedaluwarsa
+                  </label>
                   <input
                     type="date"
                     value={editingItem.expiryDate || ''}
                     onChange={(e) => setEditingItem({ ...editingItem, expiryDate: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-xs font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-xs font-bold text-[#141414] font-mono tabular-nums focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
                   />
                 </div>
               </div>
@@ -248,9 +304,9 @@ export default function EditItemModal({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, adjustmentReason: e.target.value })
                       }
-                      className="w-full bg-white border border-[#FDE68A] rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#141414] focus:outline-none focus:border-[#F59E0B]"
+                      className="w-full min-h-[42px] bg-white border border-[#FDE68A] rounded-xl px-3.5 py-2 text-xs font-semibold text-[#141414] focus:outline-none focus:border-[#F59E0B]"
                     />
-                    <p className="text-[10px] font-mono text-[#78350F]">
+                    <p className="text-[10px] font-mono text-[#78350F] tabular-nums">
                       Perubahan: {editingItem.originalStock} → {editingItem.stock} {editingItem.unit}
                     </p>
                   </div>
@@ -262,15 +318,15 @@ export default function EditItemModal({
             </div>
 
             {/* Bagian 3: Rincian Multi-Batch & Urutan FEFO */}
-            <div className="space-y-3 pt-2 border-t border-zinc-100">
-              <div className="flex items-center justify-between gap-2">
+            <div className="space-y-3 pt-3 border-t border-zinc-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Layers size={14} className="text-[#D97706]" />
+                  <Layers size={14} className="text-[#D97706] shrink-0" />
                   <span className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider">
-                    Rincian Batch Aktif — Urutan FEFO ({batchSummary.batchCount})
+                    Batch Aktif — FEFO ({batchSummary.batchCount})
                   </span>
                 </div>
-                <span className="font-mono text-[10px] font-bold text-[#141414]">
+                <span className="font-mono text-[10px] font-bold text-[#141414] tabular-nums">
                   Layak: {batchSummary.usableStock} {editingItem.unit}
                   {batchSummary.expiredStock > 0 ? ` • Exp: ${batchSummary.expiredStock}` : ''}
                 </span>
@@ -281,14 +337,14 @@ export default function EditItemModal({
                   Belum ada batch aktif (stok 0). Catat melalui menu Barang Masuk untuk membuat batch baru.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {batchSummary.activeBatches.map((batch) => {
                     const isBatchExpired = batchSummary.expiredBatches.some((eb) => eb.id === batch.id);
                     const isFirstFefo = !isBatchExpired && batch.id === firstUsableBatchId;
                     return (
                       <div
                         key={batch.id}
-                        className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        className={`rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                           isBatchExpired
                             ? 'bg-red-50/60 border-red-200'
                             : isFirstFefo
@@ -296,9 +352,9 @@ export default function EditItemModal({
                             : 'bg-[#FAFAFA] border-[#E5E5E5]'
                         }`}
                       >
-                        <div className="min-w-0 space-y-0.5">
+                        <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-extrabold text-[#141414]">
+                            <span className="font-mono text-xs font-extrabold text-[#141414] tabular-nums">
                               {batch.batchCode}
                             </span>
                             {isBatchExpired ? (
@@ -315,25 +371,28 @@ export default function EditItemModal({
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#52525B] font-medium">
-                            Exp: <strong className={isBatchExpired ? 'text-red-700' : 'text-[#141414]'}>{batch.expiryDate || 'Tidak ada'}</strong>
+                          <p className="text-[11px] text-[#52525B] font-medium tabular-nums">
+                            Exp:{' '}
+                            <strong className={isBatchExpired ? 'text-red-700' : 'text-[#141414]'}>
+                              {batch.expiryDate || 'Tidak ada'}
+                            </strong>
                             {batch.entryDate ? ` • Masuk: ${batch.entryDate}` : ''}
                             {batch.stockerName ? ` • Input: ${batch.stockerName}` : ''}
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono text-xs font-extrabold text-[#141414] bg-white border border-[#E5E5E5] px-2.5 py-1 rounded-lg">
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                          <span className="font-mono text-xs font-extrabold text-[#141414] bg-white border border-[#E5E5E5] px-2.5 py-1.5 rounded-lg tabular-nums">
                             {batch.qty} {editingItem.unit}
                           </span>
                           {isBatchExpired && onDisposeExpiredBatch && (
                             <button
                               type="button"
                               onClick={() => onDisposeExpiredBatch(editingItem, batch)}
-                              className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
                               title="Tarik stok batch kedaluwarsa & catat sebagai Waste"
                             >
-                              <Trash2 size={11} /> Buang ke Waste
+                              <Trash2 size={12} /> Buang ke Waste
                             </button>
                           )}
                         </div>
@@ -345,18 +404,18 @@ export default function EditItemModal({
             </div>
           </div>
 
-          {/* Footer Modal */}
-          <div className="px-6 py-4 bg-[#FAFAFA] border-t border-zinc-200 flex items-center justify-end gap-3 shrink-0">
+          {/* Footer Modal Sticky */}
+          <div className="px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-4 bg-[#FAFAFA] border-t border-[#E5E5E5] flex items-center justify-end gap-2.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-3 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-xs font-bold text-[#52525B] transition-colors cursor-pointer"
+              className="flex-1 sm:flex-none min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#E5E5E5] hover:bg-zinc-100 text-xs font-bold text-[#52525B] transition-colors cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold shadow-sm inline-flex items-center gap-2 transition-all cursor-pointer active:scale-95"
+              className="flex-[1.5] sm:flex-none min-h-[44px] px-6 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold shadow-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
             >
               <Check size={16} /> Simpan Perubahan
             </button>

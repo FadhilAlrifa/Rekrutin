@@ -1,83 +1,106 @@
 import { motion } from 'framer-motion';
 import { X, ArrowDownToLine, Calendar, Package, Check } from 'lucide-react';
 
-export default function StockInModal({ isOpen, onClose, onSubmit, stockInData, setStockInData }) {
+const UNIT_PRESETS = ['gram', 'ml', 'pcs', 'kg', 'liter', 'pack'];
+
+export default function StockInModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  stockInData,
+  setStockInData,
+  isExistingTarget = false
+}) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.25 }}
+        transition={{ duration: 0.22 }}
         onClick={onClose}
         className="fixed inset-0 bg-zinc-950/50 backdrop-blur-sm cursor-pointer"
       />
 
-      {/* Modal Container */}
+      {/* Modal Container (Bottom Sheet di mobile, centered dialog di desktop) */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 15 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative w-full max-w-lg bg-white sm:rounded-3xl rounded-t-3xl shadow-2xl border border-zinc-200 z-10 flex flex-col max-h-[90vh] overflow-hidden"
+        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 24, scale: 0.98 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="relative w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E5E5E5] z-10 flex flex-col max-h-[92dvh] overflow-hidden"
       >
-        {/* Header Modal */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-zinc-100 bg-white shrink-0">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shadow-sm">
-              <ArrowDownToLine size={20} />
+        {/* Drag Handle Mobile */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-white shrink-0">
+          <div className="w-10 h-1 rounded-full bg-zinc-300" />
+        </div>
+
+        {/* Header Modal Tetap */}
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-5 border-b border-zinc-100 bg-white shrink-0 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+              <ArrowDownToLine size={19} />
             </div>
-            <div>
-              <h3 className="font-extrabold text-[#141414] text-lg tracking-tight">Catat Barang Masuk</h3>
-              <p className="text-xs font-medium text-[#52525B] mt-0.5">
-                Tambahkan bahan baku baru atau tambah stok & harga beli gudang.
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-[#141414] text-base sm:text-lg tracking-tight truncate">
+                {isExistingTarget ? 'Tambah Batch Barang Masuk' : 'Catat Barang Masuk'}
+              </h3>
+              <p className="text-[11px] sm:text-xs font-medium text-[#52525B] mt-0.5 truncate">
+                {isExistingTarget
+                  ? 'Catat restock batch baru untuk bahan gudang terpilih.'
+                  : 'Tambahkan bahan baku baru atau catat stok & harga beli gudang.'}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[#FAFAFA] hover:bg-zinc-200 border border-zinc-200 text-[#52525B] hover:text-[#141414] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Tutup modal barang masuk"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-[#FAFAFA] hover:bg-zinc-200 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
-        <form id="stockInForm" onSubmit={onSubmit} className="flex flex-col flex-1 overflow-hidden">
-          <div className="overflow-y-auto p-6 space-y-6 flex-1">
+        <form id="stockInForm" onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="overflow-y-auto px-4 sm:px-6 pt-4 pb-8 space-y-5 flex-1">
             {/* Bagian 1: Informasi Bahan Baku */}
             <div className="space-y-4">
               <div className="flex items-center gap-2">
-                <Package size={14} className="text-[#D97706]" />
+                <Package size={14} className="text-[#D97706] shrink-0" />
                 <span className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider">
-                  Informasi Bahan Baku & Harga Beli
+                  Informasi Bahan Baku &amp; Harga Beli
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Nama Barang Gudang</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Nama Barang Gudang
+                  </label>
                   <input
                     type="text"
                     placeholder="Contoh: Biji Kopi Arabika"
                     value={stockInData.name}
                     onChange={(e) => setStockInData({ ...stockInData, name: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
                     required
-                    autoFocus
+                    autoFocus={!isExistingTarget}
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Kategori Bahan</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Kategori Bahan
+                  </label>
                   <select
                     value={stockInData.category || 'Bahan Minuman'}
                     onChange={(e) => setStockInData({ ...stockInData, category: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
                   >
                     <option value="Bahan Minuman">Bahan Minuman</option>
                     <option value="Bahan Makanan">Bahan Makanan</option>
@@ -88,28 +111,61 @@ export default function StockInModal({ isOpen, onClose, onSubmit, stockInData, s
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Jumlah Masuk</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Jumlah Masuk
+                  </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="any"
+                    min="0"
                     placeholder="0"
                     value={stockInData.addedQty}
                     onChange={(e) => setStockInData({ ...stockInData, addedQty: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                     required
+                    autoFocus={isExistingTarget}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Satuan</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Satuan
+                  </label>
                   <input
                     type="text"
-                    placeholder="kg / liter / pcs / gram"
+                    placeholder="gram / ml / pcs / kg"
                     value={stockInData.unit}
                     onChange={(e) => setStockInData({ ...stockInData, unit: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
                     required
                   />
+                </div>
+
+                {/* Quick-Select Chips Satuan */}
+                <div className="sm:col-span-2">
+                  <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] mb-1.5">
+                    Pilih Cepat Satuan
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {UNIT_PRESETS.map((u) => {
+                      const active = String(stockInData.unit || '').trim().toLowerCase() === u;
+                      return (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => setStockInData({ ...stockInData, unit: u })}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                              : 'bg-[#FAFAFA] text-[#52525B] border-[#E5E5E5] hover:border-zinc-300 hover:text-[#141414]'
+                          }`}
+                        >
+                          {u}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div>
@@ -118,12 +174,13 @@ export default function StockInModal({ isOpen, onClose, onSubmit, stockInData, s
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     step="any"
                     min="0"
                     placeholder="Contoh: 185000"
                     value={stockInData.unitPrice ?? ''}
                     onChange={(e) => setStockInData({ ...stockInData, unitPrice: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                   />
                 </div>
 
@@ -133,79 +190,88 @@ export default function StockInModal({ isOpen, onClose, onSubmit, stockInData, s
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     step="any"
                     min="0"
                     placeholder="Default = Harga Beli Awal"
                     value={stockInData.marketPrice ?? ''}
                     onChange={(e) => setStockInData({ ...stockInData, marketPrice: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Buffer Minimum (Alert)</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Buffer Minimum (Alert)
+                  </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="any"
+                    min="0"
                     placeholder="5"
                     value={stockInData.minLimit}
                     onChange={(e) => setStockInData({ ...stockInData, minLimit: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-sm font-bold text-[#141414] placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-mono tabular-nums"
                   />
                 </div>
               </div>
             </div>
 
             {/* Bagian 2: Tanggal & Kedaluwarsa (FEFO) */}
-            <div className="space-y-4 pt-2 border-t border-zinc-100">
+            <div className="space-y-4 pt-3 border-t border-zinc-100">
               <div className="flex items-center gap-2">
-                <Calendar size={14} className="text-[#D97706]" />
+                <Calendar size={14} className="text-[#D97706] shrink-0" />
                 <span className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider">
-                  Tanggal & Kedaluwarsa (FEFO)
+                  Tanggal &amp; Kedaluwarsa (Batch FEFO)
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Tanggal Masuk</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Tanggal Masuk
+                  </label>
                   <input
                     type="date"
                     value={stockInData.entryDate}
                     onChange={(e) => setStockInData({ ...stockInData, entryDate: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-xs font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-xs font-bold text-[#141414] font-mono tabular-nums focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">Tanggal Kedaluwarsa</label>
+                  <label className="block text-[11px] font-bold text-[#52525B] mb-1.5">
+                    Tanggal Kedaluwarsa
+                  </label>
                   <input
                     type="date"
                     value={stockInData.newExpiryDate}
                     onChange={(e) => setStockInData({ ...stockInData, newExpiryDate: e.target.value })}
-                    className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-4 py-3 text-xs font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 text-xs font-bold text-[#141414] font-mono tabular-nums focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all cursor-pointer"
                   />
                 </div>
               </div>
 
-              <p className="text-[11px] font-medium text-[#52525B] leading-relaxed">
-                * Untuk item baru, Harga Pasar Terbaru default mengikuti Harga Beli Awal bila dikosongkan dan dipakai menghitung HPP (COGS). Untuk restock barang lama, Harga Beli Awal tetap tersimpan.
+              <p className="text-[11px] font-medium text-[#52525B] leading-relaxed bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3">
+                Untuk item baru, Harga Pasar Terbaru default mengikuti Harga Beli Awal bila dikosongkan. Untuk restock barang lama dengan tanggal kedaluwarsa berbeda, sistem otomatis membuat batch FEFO baru.
               </p>
             </div>
           </div>
 
-          {/* Footer Modal */}
-          <div className="px-6 py-4 bg-[#FAFAFA] border-t border-zinc-200 flex items-center justify-end gap-3 shrink-0">
+          {/* Footer Modal Sticky */}
+          <div className="px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-4 bg-[#FAFAFA] border-t border-[#E5E5E5] flex items-center justify-end gap-2.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-3 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-xs font-bold text-[#52525B] transition-colors cursor-pointer"
+              className="flex-1 sm:flex-none min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#E5E5E5] hover:bg-zinc-100 text-xs font-bold text-[#52525B] transition-colors cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold shadow-sm inline-flex items-center gap-2 transition-all cursor-pointer active:scale-95"
+              className="flex-[1.5] sm:flex-none min-h-[44px] px-6 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold shadow-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
             >
               <Check size={16} /> Simpan Barang Masuk
             </button>
