@@ -35,8 +35,9 @@ export default function MenuManagementModule({
   const [editingProduct, setEditingProduct] = useState(null);
   const isRetail = businessType === 'retail';
   const isStarter = subscriptionPlan === 'starter';
-  const canEditMenu = userRole !== 'kasir';
-  const canQuickRestock = canEditMenu || (isStarter && userRole === 'kasir');
+  const canEditMenu =
+    userRole === 'superadmin' || userRole === 'kasir' || (isRetail && userRole === 'stocker');
+  const canQuickRestock = canEditMenu;
 
   const normalizeMenuCategory = (cat) => {
     if (isStarter && !isRetail && (cat === 'Bakery' || cat === 'Dessert')) {
@@ -226,7 +227,7 @@ export default function MenuManagementModule({
         editingProduct,
         cleanRecipe,
         businessType,
-        operatorName: currentOperator?.name || 'Admin'
+        operatorName: currentOperator?.name || (userRole === 'kasir' ? 'Kasir' : 'Admin')
       });
 
       if (!res.success) {
