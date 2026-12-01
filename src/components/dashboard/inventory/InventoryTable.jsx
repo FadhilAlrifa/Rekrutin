@@ -1,3 +1,4 @@
+import { Fragment, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Clock,
@@ -13,7 +14,9 @@ import {
   TrendingDown,
   Plus,
   ArrowUpRight,
-  Layers
+  Layers,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import {
   evaluateIngredientStatus,
@@ -21,6 +24,7 @@ import {
   checkExpiryStatus as defaultCheckExpiryStatus
 } from '../../../utils/inventoryStatus';
 import { computeIngredientPriceComparison } from '../../../utils/cogsCalculator';
+import { summarizeIngredientBatches } from '../../../utils/fefoBatchEngine';
 
 export default function InventoryTable({
   activeSub,
@@ -31,8 +35,15 @@ export default function InventoryTable({
   handleDeleteIngredient,
   handleOpenPriceModal,
   handleQuickStockIn,
-  handleOpenStockOut
+  handleOpenStockOut,
+  onDisposeExpiredBatch
 }) {
+  const [expandedIds, setExpandedIds] = useState({});
+
+  const toggleExpand = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const formatTanggal = (dateString) => {
     if (!dateString) return '-';
     const parsed = parseLocalDate(dateString);
@@ -42,6 +53,93 @@ export default function InventoryTable({
       month: 'short',
       year: 'numeric'
     });
+  };
+
+  const renderBatchAccordionCards = (ing, batchSummary) => {
+    const firstUsableBatchId = batchSummary.usableBatches[0]?.id;
+    const expiredIdSet = new Set(batchSummary.expiredBatches.map((b) => String(b.id)));
+
+    if (!batchSummary.activeBatches.length) {
+      return (
+        <p className="text-[11px] font-medium text-[#52525B]">
+          Belum ada batch aktif (stok 0). Catat melalui tombol Barang Masuk untuk membuat batch FEFO baru.
+        </p>
+      );
+    }
+
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+        {batchSummary.activeBatches.map((batch) => {
+          const isBatchExpired = expiredIdSet.has(String(batch.id));
+          const isFirstFefo = !isBatchExpired && batch.id === firstUsableBatchId;
+
+          return (
+            <div
+              key={batch.id}
+              className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                isBatchExpired
+                  ? 'bg-red-50/75 border-red-200'
+                  : isFirstFefo
+                  ? 'bg-[#FEF3C7]/65 border-[#F59E0B]'
+                  : 'bg-white border-[#E5E5E5]'
+              }`}
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[11px] font-extrabold text-[#141414] tabular-nums">
+                    {batch.batchCode}
+                  </span>
+                  {isBatchExpired ? (
+                    <span className="font-mono text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-red-600 text-white">
+                      Expired • Jangan Dipakai
+                    </span>
+                  ) : isFirstFefo ? (
+                    <span className="font-mono text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-[#F59E0B] text-[#141414]">
+                      Prioritas FEFO #1 • Aktif POS
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[9px] font-bold uppercase px-2 py-0.5 rounded bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B]">
+                      Antrean FEFO
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#52525B] font-medium tabular-nums">
+                  <span>
+                    Exp:{' '}
+                    <strong className={isBatchExpired ? 'text-red-700' : 'text-[#141414]'}>
+                      {formatTanggal(batch.expiryDate)}
+                    </strong>
+                  </span>
+                  {batch.entryDate && <span>Masuk: {formatTanggal(batch.entryDate)}</span>}
+                  {Number(batch.purchasePrice) > 0 && (
+                    <span className="font-mono text-[10px] font-bold text-[#141414]">
+                      Beli: Rp {Number(batch.purchasePrice).toLocaleString('id-ID')}/{ing.unit}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                <span className="font-mono text-xs font-extrabold text-[#141414] bg-white border border-[#E5E5E5] px-2.5 py-1 rounded-lg tabular-nums">
+                  {batch.qty} {ing.unit}
+                </span>
+                {isBatchExpired && onDisposeExpiredBatch && (
+                  <button
+                    type="button"
+                    onClick={() => onDisposeExpiredBatch(ing, batch)}
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    title="Tarik stok batch kedaluwarsa & catat sebagai Waste Loss"
+                  >
+                    <Trash2 size={11} /> Tarik ke Waste
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
   };
 
   if (activeSub === 'products') {
@@ -139,8 +237,13 @@ export default function InventoryTable({
             isBelowMin,
             isHealthy
           } = evaluateIngredientStatus(ing);
-          const ratioCap = Math.max(Number(ing.minLimit) * 3 || 10, Number(ing.stock) || 1);
-          const stockPct = Math.min(100, Math.max(6, Math.round((Number(ing.stock) / ratioCap) * 100)));
+          const batchSummary = summarizeIngredientBatches(ing);
+          const isExpanded = Boolean(expandedIds[ing.id]);
+          const ratioCap = Math.max(Number(ing.minLimit) * 3 || 10, Number(usableStock) || 1);
+          const stockPct =
+            usableStock <= 0
+              ? 0
+              : Math.min(100, Math.max(6, Math.round((Number(usableStock) / ratioCap) * 100)));
           const priceInfo = computeIngredientPriceComparison(ing);
 
           let cardTone = 'bg-white border-[#E5E5E5]';
@@ -164,17 +267,18 @@ export default function InventoryTable({
                     </h4>
                     <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                       <span className="text-[11px] font-semibold text-[#52525B]">{ingCategory}</span>
-                      {(batchCount > 1 || expiredBatchCount > 0) && (
+                      {(batchCount > 0 || expiredBatchCount > 0) && (
                         <button
                           type="button"
-                          onClick={() => handleOpenEdit(ing)}
+                          onClick={() => toggleExpand(ing.id)}
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-md border inline-flex items-center gap-1 cursor-pointer tabular-nums ${
                             expiredBatchCount > 0
                               ? 'bg-red-50 text-red-700 border-red-200'
                               : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
                           }`}
                         >
-                          <Layers size={10} /> {batchCount} Batch
+                          <Layers size={10} /> {batchCount} Batch FEFO
+                          {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
                         </button>
                       )}
                     </div>
@@ -210,16 +314,23 @@ export default function InventoryTable({
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3 space-y-1.5">
                   <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                    Sisa Stok
+                    Stok Siap Pakai
                   </span>
                   <div className={`font-mono text-base font-extrabold leading-tight tabular-nums ${isBelowMin ? 'text-red-600' : 'text-[#141414]'}`}>
-                    {ing.stock}{' '}
+                    {usableStock}{' '}
                     <span className="text-xs font-semibold text-[#52525B]">{ing.unit}</span>
+                    {expiredStock > 0 && (
+                      <span className="ml-1 text-[10px] font-bold text-emerald-700">Layak</span>
+                    )}
                   </div>
                   {expiredStock > 0 && (
-                    <span className="block font-mono text-[10px] font-bold text-red-600 tabular-nums">
-                      Layak {usableStock} • Exp {expiredStock}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(ing.id)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 border border-red-200 font-mono text-[9px] font-extrabold text-red-700 cursor-pointer tabular-nums"
+                    >
+                      + {expiredStock} {ing.unit} Expired (Perlu Ditarik)
+                    </button>
                   )}
                   <div className="flex items-center gap-1.5 pt-0.5">
                     <div className="flex-1 h-1.5 bg-zinc-200 rounded-full overflow-hidden">
@@ -242,11 +353,11 @@ export default function InventoryTable({
 
                 <button
                   type="button"
-                  onClick={() => handleOpenEdit(ing)}
+                  onClick={() => toggleExpand(ing.id)}
                   className="bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] rounded-xl p-3 text-left space-y-1 cursor-pointer transition-colors"
                 >
                   <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                    FEFO Terdekat
+                    Kedaluwarsa (FEFO)
                   </span>
                   <div className="flex items-center gap-1 flex-wrap">
                     <span
@@ -271,11 +382,35 @@ export default function InventoryTable({
                       </span>
                     )}
                   </div>
+                  {expiredStock > 0 && usableStock > 0 && batchSummary.earliestUsableExpiryDate && (
+                    <span className="block font-mono text-[10px] font-bold text-emerald-700 tabular-nums">
+                      Stok baru aman s/d {formatTanggal(batchSummary.earliestUsableExpiryDate)}
+                    </span>
+                  )}
                   <span className="block font-mono text-[10px] font-medium text-[#52525B] tabular-nums truncate">
                     Masuk: {formatTanggal(ing.entryDate)}
                   </span>
                 </button>
               </div>
+
+              {isExpanded && (
+                <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] inline-flex items-center gap-1.5">
+                      <Layers size={12} className="text-[#D97706]" />
+                      Rincian {batchSummary.batchCount} Batch FEFO
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(ing.id)}
+                      className="text-[10px] font-bold text-[#52525B] hover:text-[#141414] cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  {renderBatchAccordionCards(ing, batchSummary)}
+                </div>
+              )}
 
               {/* Strip Harga Pasar & Selisih */}
               <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
@@ -383,9 +518,9 @@ export default function InventoryTable({
           <thead>
             <tr className="border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
               <th className="pb-3 px-2.5">Bahan Gudang</th>
-              <th className="pb-3 px-2.5">Stok</th>
+              <th className="pb-3 px-2.5">Stok Siap Pakai &amp; Buffer</th>
               <th className="pb-3 px-2.5">Harga Bahan</th>
-              <th className="pb-3 px-2.5">Masuk &amp; Exp</th>
+              <th className="pb-3 px-2.5">Kedaluwarsa (FEFO)</th>
               <th className="pb-3 px-2.5">Status</th>
               <th className="pb-3 px-2.5 text-right">Aksi</th>
             </tr>
@@ -408,19 +543,24 @@ export default function InventoryTable({
                 isBelowMin,
                 isHealthy
               } = evaluateIngredientStatus(ing);
-              const ratioCap = Math.max(Number(ing.minLimit) * 3 || 10, Number(ing.stock) || 1);
-              const stockPct = Math.min(100, Math.max(6, Math.round((Number(ing.stock) / ratioCap) * 100)));
+              const batchSummary = summarizeIngredientBatches(ing);
+              const isExpanded = Boolean(expandedIds[ing.id]);
+              const ratioCap = Math.max(Number(ing.minLimit) * 3 || 10, Number(usableStock) || 1);
+              const stockPct =
+                usableStock <= 0
+                  ? 0
+                  : Math.min(100, Math.max(6, Math.round((Number(usableStock) / ratioCap) * 100)));
 
               let rowColor = 'hover:bg-[#FAFAFA]';
               if (isExpired || isBelowMin) rowColor = 'bg-red-50/40 hover:bg-red-50/70';
               else if (isNearExpiry) rowColor = 'bg-[#FEF3C7]/35 hover:bg-[#FEF3C7]/60';
 
               return (
+                <Fragment key={ing.id}>
                 <motion.tr
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.03 }}
-                  key={ing.id}
                   className={`${rowColor} transition-colors`}
                 >
                   <td className="py-3 px-2.5 font-bold text-[#141414] text-[13px]">
@@ -432,18 +572,18 @@ export default function InventoryTable({
                         <span className="truncate max-w-[140px] xl:max-w-[200px]">{ingName}</span>
                         <div className="flex flex-wrap items-center gap-1 mt-0.5">
                           <span className="text-[11px] font-medium text-[#52525B] truncate">{ingCategory}</span>
-                          {(batchCount > 1 || expiredBatchCount > 0) && (
+                          {(batchCount > 0 || expiredBatchCount > 0) && (
                             <button
                               type="button"
-                              onClick={() => handleOpenEdit(ing)}
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border cursor-pointer transition-colors tabular-nums ${
+                              onClick={() => toggleExpand(ing.id)}
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border inline-flex items-center gap-0.5 cursor-pointer transition-colors tabular-nums ${
                                 expiredBatchCount > 0
                                   ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
                                   : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A] hover:bg-[#FDE68A]'
                               }`}
-                              title="Klik untuk melihat rincian batch"
+                              title="Klik untuk membuka rincian batch FEFO"
                             >
-                              {batchCount} Batch
+                              {batchCount} Batch FEFO {isExpanded ? '▴' : '▾'}
                             </button>
                           )}
                         </div>
@@ -453,12 +593,20 @@ export default function InventoryTable({
 
                   <td className="py-3 px-2.5 whitespace-nowrap">
                     <div className={`font-mono font-bold text-[13px] tabular-nums ${isBelowMin ? 'text-red-600' : 'text-[#141414]'}`}>
-                      {ing.stock} <span className="text-[11px] text-[#52525B] font-medium">{ing.unit}</span>
+                      {usableStock} <span className="text-[11px] text-[#52525B] font-medium">{ing.unit}</span>
+                      {expiredStock > 0 && (
+                        <span className="ml-1 text-[10px] font-bold text-emerald-700">Layak</span>
+                      )}
                     </div>
                     {expiredStock > 0 && (
-                      <span className="block font-mono text-[10px] font-bold text-red-600 tabular-nums">
-                        Layak: {usableStock} • Exp: {expiredStock}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(ing.id)}
+                        className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 hover:bg-red-100 border border-red-200 font-mono text-[9px] font-extrabold text-red-700 cursor-pointer transition-colors tabular-nums"
+                        title="Klik untuk melihat dan menarik batch expired ke Waste"
+                      >
+                        + {expiredStock} {ing.unit} Expired (Perlu Ditarik)
+                      </button>
                     )}
                     <div className="flex items-center gap-1.5 mt-1">
                       <div className="w-12 h-1.5 bg-zinc-200 rounded-full overflow-hidden">
@@ -554,13 +702,19 @@ export default function InventoryTable({
                       <CalendarDays size={11} className="text-zinc-400 shrink-0" />
                       <span>Masuk: {formatTanggal(ing.entryDate)}</span>
                     </div>
-                    {batchCount > 1 && (
+                    {expiredStock > 0 && usableStock > 0 && batchSummary.earliestUsableExpiryDate && (
+                      <span className="block mt-0.5 font-mono text-[10px] font-bold text-emerald-700 tabular-nums">
+                        Stok baru aman s/d {formatTanggal(batchSummary.earliestUsableExpiryDate)}
+                      </span>
+                    )}
+                    {(batchCount > 1 || expiredBatchCount > 0) && (
                       <button
                         type="button"
-                        onClick={() => handleOpenEdit(ing)}
-                        className="mt-0.5 text-[10px] font-semibold text-[#B45309] hover:underline cursor-pointer block tabular-nums"
+                        onClick={() => toggleExpand(ing.id)}
+                        className="mt-0.5 text-[10px] font-bold text-[#B45309] hover:underline cursor-pointer inline-flex items-center gap-0.5 tabular-nums"
                       >
-                        +{batchCount - 1} batch lain
+                        {isExpanded ? 'Tutup rincian batch' : `Lihat ${batchCount} batch FEFO`}
+                        {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
                       </button>
                     )}
                   </td>
@@ -644,6 +798,30 @@ export default function InventoryTable({
                     </div>
                   </td>
                 </motion.tr>
+                {isExpanded && (
+                  <tr className="bg-[#FAFAFA]/90">
+                    <td colSpan={6} className="px-3 py-3.5 border-t border-zinc-200/80">
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] inline-flex items-center gap-1.5">
+                            <Layers size={12} className="text-[#D97706]" />
+                            Rincian Batch FEFO — {ingName} ({batchSummary.batchCount} batch aktif • Layak: {usableStock} {ing.unit}
+                            {expiredStock > 0 ? ` • Expired: ${expiredStock} ${ing.unit}` : ''})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(ing.id)}
+                            className="text-[11px] font-bold text-[#52525B] hover:text-[#141414] cursor-pointer"
+                          >
+                            Tutup ▴
+                          </button>
+                        </div>
+                        {renderBatchAccordionCards(ing, batchSummary)}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>

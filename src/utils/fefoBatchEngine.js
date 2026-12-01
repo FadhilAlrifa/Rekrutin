@@ -32,6 +32,15 @@ export function sortBatchesFefo(batches = []) {
  * Membuat 1 batch fallback yang aman apabila bahan baku lama belum memiliki array batches.
  */
 export function ensureBatchesForIngredient(ingredient) {
+  const fallbackPrice = Math.max(
+    0,
+    Number(
+      ingredient?.initialPurchasePrice ??
+        ingredient?.unitPrice ??
+        ingredient?.currentMarketPrice ??
+        0
+    )
+  );
   const existing = Array.isArray(ingredient?.batches) ? ingredient.batches : [];
   if (existing.length > 0) {
     return sortBatchesFefo(
@@ -39,7 +48,11 @@ export function ensureBatchesForIngredient(ingredient) {
         ...b,
         ingredientId: String(b.ingredientId ?? ingredient?.id ?? ''),
         qty: roundStock(b.qty),
-        initialQty: roundStock(b.initialQty ?? b.qty)
+        initialQty: roundStock(b.initialQty ?? b.qty),
+        purchasePrice:
+          b.purchasePrice !== undefined && b.purchasePrice !== null
+            ? Math.max(0, Number(b.purchasePrice) || 0)
+            : fallbackPrice
       }))
     );
   }
@@ -55,6 +68,7 @@ export function ensureBatchesForIngredient(ingredient) {
       qty: stock,
       initialQty: stock,
       unit: ingredient?.unit || 'pcs',
+      purchasePrice: fallbackPrice,
       entryDate: ingredient?.entryDate || '',
       expiryDate: ingredient?.expiryDate || '',
       stockerName: 'Stok Awal',
@@ -137,6 +151,7 @@ export function addStockInBatch(
     addedQty,
     entryDate = '',
     expiryDate = '',
+    purchasePrice = null,
     stockerName = 'Petugas Gudang',
     notes = 'Penerimaan barang masuk gudang'
   },
@@ -144,6 +159,18 @@ export function addStockInBatch(
 ) {
   const qtyToAdd = roundStock(addedQty);
   const baseBatches = ensureBatchesForIngredient(ingredient);
+  const resolvedBatchPrice =
+    purchasePrice !== null && purchasePrice !== undefined && purchasePrice !== ''
+      ? Math.max(0, Number(purchasePrice) || 0)
+      : Math.max(
+          0,
+          Number(
+            ingredient?.currentMarketPrice ??
+              ingredient?.unitPrice ??
+              ingredient?.initialPurchasePrice ??
+              0
+          )
+        );
 
   const newBatch = {
     id: `BATCH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
@@ -152,6 +179,7 @@ export function addStockInBatch(
     qty: qtyToAdd,
     initialQty: qtyToAdd,
     unit: ingredient?.unit || 'pcs',
+    purchasePrice: resolvedBatchPrice,
     entryDate: entryDate || new Date().toISOString().slice(0, 10),
     expiryDate: expiryDate || '',
     stockerName: stockerName || 'Petugas Gudang',
@@ -327,6 +355,20 @@ export function disposeExpiredBatchAsWaste(ingredient, batchId, referenceDate = 
 
   const sortedNext = sortBatchesFefo(nextBatches);
   const summary = summarizeIngredientBatches({ ...ingredient, batches: sortedNext }, referenceDate);
+  const fallbackUnitPrice = Math.max(
+    0,
+    Number(
+      ingredient?.currentMarketPrice ??
+        ingredient?.unitPrice ??
+        ingredient?.initialPurchasePrice ??
+        0
+    )
+  );
+  const batchUnitPrice =
+    disposedBatch && Number(disposedBatch.purchasePrice) > 0
+      ? Number(disposedBatch.purchasePrice)
+      : fallbackUnitPrice;
+  const wasteCost = Math.round(disposedQty * batchUnitPrice);
 
   return {
     updatedIngredient: {
@@ -337,6 +379,70 @@ export function disposeExpiredBatchAsWaste(ingredient, batchId, referenceDate = 
     },
     disposedQty,
     disposedBatch,
+    batchUnitPrice,
+    wasteCost,
+    summary
+  };
+}
+
+/**
+ * Menarik sekaligus seluruh batch yang sudah kedaluwarsa (digunakan saat Smart Restock).
+ */
+export function disposeAllExpiredBatchesAsWaste(ingredient, referenceDate = new Date()) {
+  const baseBatches = ensureBatchesForIngredient(ingredient);
+  const fallbackUnitPrice = Math.max(
+    0,
+    Number(
+      ingredient?.currentMarketPrice ??
+        ingredient?.unitPrice ??
+        ingredient?.initialPurchasePrice ??
+        0
+    )
+  );
+
+  const disposedBatches = [];
+  let totalDisposedQty = 0;
+  let totalWasteCost = 0;
+
+  const nextBatches = baseBatches.map((b) => {
+    const qty = roundStock(b.qty);
+    const diffDays = getExpiryDays(b.expiryDate, referenceDate);
+    const isExpired = diffDays !== null && diffDays < 0;
+
+    if (qty > 0 && !b.disposedAsWaste && isExpired) {
+      const unitPrice = Number(b.purchasePrice) > 0 ? Number(b.purchasePrice) : fallbackUnitPrice;
+      const cost = Math.round(qty * unitPrice);
+      totalDisposedQty = roundStock(totalDisposedQty + qty);
+      totalWasteCost += cost;
+      disposedBatches.push({
+        ...b,
+        disposedQty: qty,
+        batchUnitPrice: unitPrice,
+        wasteCost: cost
+      });
+      return {
+        ...b,
+        qty: 0,
+        disposedAsWaste: true,
+        updatedAt: new Date().toISOString()
+      };
+    }
+    return b;
+  });
+
+  const sortedNext = sortBatchesFefo(nextBatches);
+  const summary = summarizeIngredientBatches({ ...ingredient, batches: sortedNext }, referenceDate);
+
+  return {
+    updatedIngredient: {
+      ...ingredient,
+      stock: summary.totalStock,
+      expiryDate: summary.earliestActiveExpiryDate,
+      batches: sortedNext
+    },
+    disposedBatches,
+    totalDisposedQty,
+    totalWasteCost,
     summary
   };
 }

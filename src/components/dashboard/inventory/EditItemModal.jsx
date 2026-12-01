@@ -377,6 +377,9 @@ export default function EditItemModal({
                               {batch.expiryDate || 'Tidak ada'}
                             </strong>
                             {batch.entryDate ? ` • Masuk: ${batch.entryDate}` : ''}
+                            {Number(batch.purchasePrice) > 0
+                              ? ` • Beli: Rp ${Number(batch.purchasePrice).toLocaleString('id-ID')}/${editingItem.unit}`
+                              : ''}
                             {batch.stockerName ? ` • Input: ${batch.stockerName}` : ''}
                           </p>
                         </div>

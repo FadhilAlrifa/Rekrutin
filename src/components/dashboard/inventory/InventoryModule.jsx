@@ -32,7 +32,8 @@ import { checkExpiryStatus, evaluateIngredientStatus } from '../../../utils/inve
 import {
   addStockInBatch,
   deductBatchesFefo,
-  disposeExpiredBatchAsWaste
+  disposeExpiredBatchAsWaste,
+  disposeAllExpiredBatchesAsWaste
 } from '../../../utils/fefoBatchEngine';
 import { useNotify } from '../../common/NotificationContext';
 
@@ -82,7 +83,8 @@ export default function InventoryModule({
     marketPrice: '',
     minLimit: '5',
     newExpiryDate: '',
-    entryDate: todayDate
+    entryDate: todayDate,
+    disposeExpiredOnRestock: false
   });
 
   const [ckTransfer, setCkTransfer] = useState({
@@ -107,7 +109,8 @@ export default function InventoryModule({
       marketPrice: '',
       minLimit: '5',
       newExpiryDate: '',
-      entryDate: todayDate
+      entryDate: todayDate,
+      disposeExpiredOnRestock: false
     });
     setIsQuickRestockTarget(false);
     setIsStockInModalOpen(true);
@@ -125,7 +128,8 @@ export default function InventoryModule({
       marketPrice: currentMarket > 0 ? String(currentMarket) : '',
       minLimit: String(item?.minLimit ?? 5),
       newExpiryDate: '',
-      entryDate: todayDate
+      entryDate: todayDate,
+      disposeExpiredOnRestock: false
     });
     setIsQuickRestockTarget(true);
     setIsStockInModalOpen(true);
@@ -155,17 +159,32 @@ export default function InventoryModule({
         ? Math.max(0, Number(stockInData.marketPrice))
         : null;
 
+    const typedCleanLower = stockInData.name.trim().toLowerCase();
     const existingIndex = ingredients.findIndex(
-      (ing) => ing.name.toLowerCase().trim() === trimmedName
+      (ing) =>
+        ing.name.toLowerCase().trim() === trimmedName ||
+        cleanIngredientName(ing.name).toLowerCase().trim() === typedCleanLower
     );
 
     if (existingIndex >= 0) {
       const targetItem = ingredients[existingIndex];
       const stockerName = currentOperator?.name || 'Petugas Gudang';
-      const batchResult = addStockInBatch(targetItem, {
+      let baseForRestock = targetItem;
+      let smartDisposedSummary = null;
+
+      if (stockInData.disposeExpiredOnRestock) {
+        const bulkWaste = disposeAllExpiredBatchesAsWaste(targetItem);
+        if (bulkWaste.totalDisposedQty > 0) {
+          baseForRestock = bulkWaste.updatedIngredient;
+          smartDisposedSummary = bulkWaste;
+        }
+      }
+
+      const batchResult = addStockInBatch(baseForRestock, {
         addedQty: qtyToAdd,
         entryDate: incomingEntryDate,
         expiryDate: stockInData.newExpiryDate || '',
+        purchasePrice: incomingBatchPrice,
         stockerName,
         notes: 'Restock barang masuk gudang'
       });
@@ -232,6 +251,40 @@ export default function InventoryModule({
         });
       }
 
+      if (smartDisposedSummary && smartDisposedSummary.totalDisposedQty > 0) {
+        const disposedCodes = smartDisposedSummary.disposedBatches
+          .map((b) => b.batchCode)
+          .join(', ');
+        onAddStockLog?.({
+          id: 'WST-SMART-' + Date.now(),
+          ingredientId: targetItem.id,
+          timestamp: new Date().toISOString(),
+          itemName: cleanIngredientName(targetItem.name),
+          type: 'WASTE (Smart Restock - Batch Expired)',
+          qty: `-${smartDisposedSummary.totalDisposedQty} ${targetItem.unit}`,
+          outlet: activeOutlet === 'Semua Cabang (Terpusat)' ? 'Cabang Utama - Makassar' : activeOutlet,
+          note: `Tarik ${smartDisposedSummary.disposedBatches.length} batch expired (${disposedCodes}) saat restock • Kerugian Rp ${smartDisposedSummary.totalWasteCost.toLocaleString('id-ID')}`
+        });
+
+        onRecordAudit?.({
+          actionType: 'Waste Loss',
+          entityType: 'ingredient',
+          entityId: targetItem.id,
+          entityName: cleanIngredientName(targetItem.name),
+          beforeValue: `${targetItem.stock} ${targetItem.unit}`,
+          afterValue: `${smartDisposedSummary.updatedIngredient.stock} ${targetItem.unit}`,
+          deltaLabel: `-${smartDisposedSummary.totalDisposedQty} ${targetItem.unit}`,
+          reason: `Smart Restock: pembuangan ${smartDisposedSummary.disposedBatches.length} batch expired (${disposedCodes})`,
+          movementType: 'WASTE_LOSS',
+          qtyChange: -smartDisposedSummary.totalDisposedQty,
+          beforeStock: targetItem.stock,
+          afterStock: smartDisposedSummary.updatedIngredient.stock,
+          unit: targetItem.unit,
+          costImpact: smartDisposedSummary.totalWasteCost,
+          stockerName
+        });
+      }
+
       const batchNote = `${batchResult.newBatch.batchCode} (Exp: ${
         batchResult.newBatch.expiryDate || 'Tanpa Exp'
       })`;
@@ -252,13 +305,13 @@ export default function InventoryModule({
         entityType: 'ingredient',
         entityId: targetItem.id,
         entityName: cleanIngredientName(targetItem.name),
-        beforeValue: `${targetItem.stock} ${targetItem.unit}`,
+        beforeValue: `${baseForRestock.stock} ${targetItem.unit}`,
         afterValue: `${newTotalStock} ${targetItem.unit}`,
         deltaLabel: `+${qtyToAdd} ${targetItem.unit}`,
         reason: `Restock batch ${batchNote}`,
         movementType: 'STOCK_IN',
         qtyChange: qtyToAdd,
-        beforeStock: targetItem.stock,
+        beforeStock: baseForRestock.stock,
         afterStock: newTotalStock,
         unit: targetItem.unit,
         stockerName
@@ -342,11 +395,14 @@ export default function InventoryModule({
           addedQty: qtyToAdd,
           entryDate: incomingEntryDate,
           expiryDate: stockInData.newExpiryDate || '',
+          purchasePrice: resolvedInitialPrice,
           stockerName,
           notes: 'Registrasi bahan baku baru'
         });
 
-        await syncIngredientBatchesToDb(insertedItem.id, insertedItem.batches || []);
+        if (!isSimulationMode && !String(insertedItem.id).startsWith('SIM-')) {
+          await syncIngredientBatchesToDb(insertedItem.id, insertedItem.batches || []);
+        }
         setIngredients([insertedItem, ...ingredients]);
 
         if (resolvedMarketPrice > 0 && onUpdateIngredientPrice) {
@@ -407,7 +463,8 @@ export default function InventoryModule({
       marketPrice: '',
       minLimit: '5',
       newExpiryDate: '',
-      entryDate: todayDate
+      entryDate: todayDate,
+      disposeExpiredOnRestock: false
     });
   };
 
@@ -663,14 +720,17 @@ export default function InventoryModule({
     if (!confirmed) return;
 
     const currentItem = ingredients.find((i) => String(i.id) === String(item.id)) || item;
-    const { updatedIngredient, disposedQty } = disposeExpiredBatchAsWaste(currentItem, batch.id);
+    const { updatedIngredient, disposedQty, wasteCost, batchUnitPrice } =
+      disposeExpiredBatchAsWaste(currentItem, batch.id);
 
-    await updateIngredientStock(
-      currentItem.id,
-      updatedIngredient.stock,
-      updatedIngredient.expiryDate || null
-    );
-    await syncIngredientBatchesToDb(currentItem.id, updatedIngredient.batches || []);
+    if (!isSimulationMode && !String(currentItem.id).startsWith('SIM-')) {
+      await updateIngredientStock(
+        currentItem.id,
+        updatedIngredient.stock,
+        updatedIngredient.expiryDate || null
+      );
+      await syncIngredientBatchesToDb(currentItem.id, updatedIngredient.batches || []);
+    }
 
     setIngredients((prev) =>
       prev.map((ing) => (String(ing.id) === String(currentItem.id) ? updatedIngredient : ing))
@@ -688,8 +748,9 @@ export default function InventoryModule({
     );
 
     const stockerName = currentOperator?.name || 'Petugas Gudang';
-    const unitMarket = Number(currentItem.currentMarketPrice ?? currentItem.unitPrice ?? 0);
-    const wasteCostImpact = Math.round(disposedQty * unitMarket);
+    const fallbackMarket = Number(currentItem.currentMarketPrice ?? currentItem.unitPrice ?? 0);
+    const wasteCostImpact =
+      Number(wasteCost) > 0 ? Number(wasteCost) : Math.round(disposedQty * fallbackMarket);
 
     onAddStockLog?.({
       id: 'WST-BATCH-' + Date.now(),
@@ -699,7 +760,9 @@ export default function InventoryModule({
       type: 'WASTE (Batch Kedaluwarsa)',
       qty: `-${disposedQty} ${currentItem.unit}`,
       outlet: activeOutlet === 'Semua Cabang (Terpusat)' ? 'Cabang Utama - Makassar' : activeOutlet,
-      note: `Penarikan batch expired ${batch.batchCode} (Exp ${batch.expiryDate}) oleh ${stockerName}`
+      note: `Penarikan batch expired ${batch.batchCode} (Exp ${batch.expiryDate}${
+        batchUnitPrice > 0 ? ` • Beli Rp ${Number(batchUnitPrice).toLocaleString('id-ID')}/${currentItem.unit}` : ''
+      }) oleh ${stockerName}`
     });
 
     onRecordAudit?.({
@@ -1111,6 +1174,7 @@ export default function InventoryModule({
           handleOpenPriceModal={(ing) => setPriceModalItem(ing)}
           handleQuickStockIn={handleOpenQuickStockIn}
           handleOpenStockOut={(ing) => setStockOutItem(ing)}
+          onDisposeExpiredBatch={handleDisposeExpiredBatch}
         />
       </div>
 
@@ -1429,6 +1493,7 @@ export default function InventoryModule({
           onSubmit={handleStockInSubmit}
           stockInData={stockInData}
           setStockInData={setStockInData}
+          ingredients={ingredients}
           isExistingTarget={isQuickRestockTarget}
         />
       </AnimatePresence>

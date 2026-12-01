@@ -1471,16 +1471,18 @@ export default function Register({
                             }`}
                           >
                             <div className="space-y-2.5">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span
-                                  className={`font-mono text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
-                                    selected || plan.highlight
-                                      ? 'bg-[#F59E0B] text-[#141414] border-[#F59E0B]'
-                                      : 'bg-white text-[#52525B] border-[#E5E5E5]'
-                                  }`}
-                                >
-                                  {plan.badge}
-                                </span>
+                              <div className={`flex items-center gap-1.5 ${plan.badge ? 'justify-between' : 'justify-end'}`}>
+                                {plan.badge && (
+                                  <span
+                                    className={`font-mono text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
+                                      selected || plan.highlight
+                                        ? 'bg-[#F59E0B] text-[#141414] border-[#F59E0B]'
+                                        : 'bg-white text-[#52525B] border-[#E5E5E5]'
+                                    }`}
+                                  >
+                                    {plan.badge}
+                                  </span>
+                                )}
                                 <span
                                   className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 ${
                                     selected

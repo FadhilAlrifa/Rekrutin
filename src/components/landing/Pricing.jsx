@@ -143,15 +143,17 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
                   {/* Top Header */}
                   <div className="flex items-start justify-between gap-4 pt-1">
                     <div>
-                      <span
-                        className={`inline-block font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2.5 border ${
-                          plan.highlight
-                            ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
-                            : 'bg-white text-[#52525B] border-zinc-200'
-                        }`}
-                      >
-                        {plan.badge}
-                      </span>
+                      {plan.badge && (
+                        <span
+                          className={`inline-block font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2.5 border ${
+                            plan.highlight
+                              ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
+                              : 'bg-white text-[#52525B] border-zinc-200'
+                          }`}
+                        >
+                          {plan.badge}
+                        </span>
+                      )}
                       <h3 className="text-2xl font-extrabold tracking-tight text-[#141414]">{plan.name}</h3>
                       <p className="text-xs font-bold mt-0.5 text-[#D97706]">{plan.subtitle}</p>
                     </div>
