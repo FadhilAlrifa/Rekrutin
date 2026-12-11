@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { evaluateMenuStockStatus, getSmartUpsellRecommendations } from '../../utils/cogsCalculator';
 import { ORDER_CHANNEL_LABELS } from '../../utils/orderStateMachine';
+import { TABLE_STATUS_META } from '../../utils/tableQueueEngine';
 import { getProductFallbackImage } from '../../data/simulationCatalog';
 import MerchantWorkflowModal from './pos/MerchantWorkflowModal';
 import KitchenOrdersDrawer from './pos/KitchenOrdersDrawer';
 import { OrderModificationModal, OrderCancelModal, CashierShiftModal } from './pos/OrderActionModals';
+import SettleBillModal from './pos/SettleBillModal';
+import ChangePaymentMethodModal from './reporting/ChangePaymentMethodModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShoppingCart, CheckCircle2, MessageSquare, 
@@ -27,7 +30,12 @@ export default function PosModule({
   onModifyOrder,
   onCancelOrder,
   onSettleOpenBill,
+  onChangePaymentMethod,
   onReceiveClosedKitchenDemo,
+  tables = [],
+  externalTableLabel = '',
+  onExternalTableLabelChange,
+  onOpenTableMap,
   isSimulationMode = false
 }) {
   const [cart, setCart] = useState([]);
@@ -41,13 +49,22 @@ export default function PosModule({
   const [cashReceived, setCashReceived] = useState('');
   const [receiptData, setReceiptData] = useState(null);
   const [posView, setPosView] = useState('catalog');
-  const [orderChannel, setOrderChannel] = useState(merchantSettings?.defaultOrderChannel || 'dine_in');
-  const [tableLabel, setTableLabel] = useState('');
+  const [orderChannel, setOrderChannel] = useState(
+    externalTableLabel ? 'dine_in' : merchantSettings?.defaultOrderChannel || 'dine_in'
+  );
+  const [internalTableLabel, setInternalTableLabel] = useState('');
+  const tableLabel =
+    typeof onExternalTableLabelChange === 'function' ? externalTableLabel : internalTableLabel;
+  const setTableLabel =
+    typeof onExternalTableLabelChange === 'function'
+      ? onExternalTableLabelChange
+      : setInternalTableLabel;
   const [workflowModalOpen, setWorkflowModalOpen] = useState(false);
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [modifyingOrder, setModifyingOrder] = useState(null);
   const [cancellingOrder, setCancellingOrder] = useState(null);
   const [settlingBillOrder, setSettlingBillOrder] = useState(null);
+  const [changingPaymentOrder, setChangingPaymentOrder] = useState(null);
 
   const isStarter = subscriptionPlan === 'starter';
   const businessType = merchantSettings?.businessType || 'fnb';
@@ -375,17 +392,40 @@ export default function PosModule({
       return;
     }
     setSettlingBillOrder(order);
-    setCashModalOpen(true);
-    setCashReceived('');
   };
 
-  const finalizeCheckout = (received = 0, overrideMethod = null) => {
+  const handleConfirmSettleOpenBill = async ({ order, method, receivedAmount }) => {
+    if (!order) return;
+    const billTotal = Number(order.totalAmount || 0);
+    const cashierName = currentOperator?.name || 'Kasir Aktif';
+    await onSettleOpenBill?.(order, method);
+    const kembalian = method === 'cash' ? Math.max(0, Number(receivedAmount || 0) - billTotal) : 0;
+
+    setReceiptData({
+      orderNumber: order.orderNumber,
+      cart: [...(order.items || [])],
+      total: billTotal,
+      paymentMethod: method,
+      cashierName,
+      orderChannelLabel: ORDER_CHANNEL_LABELS[order.orderChannel] || 'Dine-In',
+      outlet: order.tableNumber || 'Open Bill',
+      received: method === 'cash' ? Number(receivedAmount || billTotal) : billTotal,
+      change: kembalian,
+      date: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+    });
+
+    setSettlingBillOrder(null);
+    setSuccessMsg(true);
+    setTimeout(() => setSuccessMsg(false), 3000);
+  };
+
+  const finalizeCheckout = async (received = 0, overrideMethod = null) => {
     const usedMethod = overrideMethod || paymentMethod;
     const cashierName = currentOperator?.name || 'Kasir Aktif';
 
     if (settlingBillOrder) {
       const billTotal = Number(settlingBillOrder.totalAmount || 0);
-      onSettleOpenBill?.(settlingBillOrder, usedMethod);
+      await onSettleOpenBill?.(settlingBillOrder, usedMethod);
       const kembalian = usedMethod === 'cash' ? Math.max(0, received - billTotal) : 0;
 
       setReceiptData({
@@ -419,7 +459,7 @@ export default function PosModule({
     const sourceLabel = tableLabel.trim() ? `${tableLabel.trim()} • ${baseOutlet}` : baseOutlet;
 
     const placedOrder = onPlaceWorkflowOrder
-      ? onPlaceWorkflowOrder({
+      ? await onPlaceWorkflowOrder({
           items: cart,
           orderChannel: effectiveOrderChannel,
           paymentFlow: 'pay_first',
@@ -575,6 +615,7 @@ export default function PosModule({
           onOpenModify={(order) => setModifyingOrder(order)}
           onOpenCancel={(order) => setCancellingOrder(order)}
           onSettleOpenBill={handleTriggerSettleOpenBill}
+          onOpenChangePayment={onChangePaymentMethod ? setChangingPaymentOrder : undefined}
           onReceiveClosedKitchenDemo={isSimulationMode ? onReceiveClosedKitchenDemo : undefined}
           onViewReceipt={(order) =>
             setReceiptData({
@@ -964,6 +1005,50 @@ export default function PosModule({
                     </button>
                   ))}
                 </div>
+                {/* Quick Table Picker terhubung ke Denah Meja (khusus Dine-In) */}
+                {effectiveOrderChannel === 'dine_in' && !isRetailBusiness && !isTakeAwayOnlyFnb && tables.length > 0 && (
+                  <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#52525B]">
+                        Pilih Meja Denah
+                      </span>
+                      {onOpenTableMap && (
+                        <button
+                          type="button"
+                          onClick={onOpenTableMap}
+                          className="text-[10px] font-extrabold text-[#B45309] hover:text-[#141414] cursor-pointer transition-colors"
+                        >
+                          Buka Denah →
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto hide-scrollbar">
+                      {tables.map((tbl) => {
+                        const isPicked =
+                          String(tableLabel || '').trim().toLowerCase() ===
+                          String(tbl.name || '').trim().toLowerCase();
+                        const stMeta = TABLE_STATUS_META[tbl.status] || TABLE_STATUS_META.available;
+                        return (
+                          <button
+                            key={tbl.id}
+                            type="button"
+                            onClick={() => setTableLabel(tbl.name)}
+                            title={`${tbl.name} (${tbl.capacity} kursi • ${stMeta.label})`}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors tabular-nums ${
+                              isPicked
+                                ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                                : 'bg-white border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
+                            }`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stMeta.dotClass}`} />
+                            <span>{tbl.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <input
                   type="text"
                   placeholder={
@@ -1180,26 +1265,8 @@ export default function PosModule({
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-zinc-950/40 cursor-pointer" onClick={() => setCashModalOpen(false)}></motion.div>
             <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }} className="relative w-full max-w-sm bg-white rounded-2xl p-6 shadow-xl border border-zinc-200 space-y-4">
               <div className="text-center space-y-1">
-                <h3 className="font-bold text-[#141414] text-base">{settlingBillOrder ? `Bayar Open Bill (${settlingBillOrder.orderNumber})` : 'Pembayaran Tunai'}</h3>
-                {settlingBillOrder && (
-                  <div className="grid grid-cols-2 gap-2 py-2">
-                    <button
-                      type="button"
-                      onClick={() => finalizeCheckout(activeBillAmount, 'qris')}
-                      className="py-2 rounded-xl bg-[#FEF3C7] hover:bg-[#FDE68A] border border-[#FDE68A] text-[#B45309] text-xs font-extrabold cursor-pointer"
-                    >
-                      Bayar via QRIS
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => finalizeCheckout(activeBillAmount, 'card')}
-                      className="py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-xs font-extrabold cursor-pointer"
-                    >
-                      Bayar via Kartu
-                    </button>
-                  </div>
-                )}
-                <p className="text-xs text-[#52525B] font-medium">Total Tagihan: <span className="font-mono font-extrabold text-[#D97706]">Rp {activeBillAmount.toLocaleString('id-ID')}</span></p>
+                <h3 className="font-bold text-[#141414] text-base">Pembayaran Tunai</h3>
+                <p className="text-xs text-[#52525B] font-medium">Total Tagihan: <span className="font-mono font-extrabold text-[#D97706] tabular-nums">Rp {activeBillAmount.toLocaleString('id-ID')}</span></p>
               </div>
               
               <div className="space-y-2">
@@ -1442,6 +1509,35 @@ export default function PosModule({
           }}
         />
       )}
+
+      {/* MODAL BAYAR OPEN BILL (3 TAB: TUNAI / QRIS / KARTU EDC + KONFIRMASI EKSPLISIT) */}
+      <SettleBillModal
+        order={settlingBillOrder}
+        onClose={() => setSettlingBillOrder(null)}
+        onConfirm={handleConfirmSettleOpenBill}
+      />
+
+      {/* MODAL GANTI METODE PEMBAYARAN & REKONSILIASI */}
+      <ChangePaymentMethodModal
+        isOpen={Boolean(changingPaymentOrder)}
+        onClose={() => setChangingPaymentOrder(null)}
+        targetLabel={
+          changingPaymentOrder
+            ? `${changingPaymentOrder.orderNumber} • ${changingPaymentOrder.tableNumber || 'Kasir'}`
+            : 'Pesanan'
+        }
+        currentMethod={changingPaymentOrder?.paymentMethod || 'cash'}
+        amount={changingPaymentOrder?.totalAmount || 0}
+        operatorName={currentOperator?.name || 'Kasir Aktif'}
+        onConfirm={async ({ toMethod, reason }) => {
+          if (!changingPaymentOrder || !onChangePaymentMethod) return;
+          await onChangePaymentMethod({
+            order: changingPaymentOrder,
+            toMethod,
+            reason
+          });
+        }}
+      />
     </div>
   );
 }

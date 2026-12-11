@@ -26,8 +26,10 @@ import {
   Monitor,
   Clock,
   MapPin,
-  Edit3
+  Edit3,
+  Landmark
 } from 'lucide-react';
+import { ROLE_META, getRoleLabel } from '../../../utils/roleAccess';
 import {
   fetchStaffProfiles,
   createSingleEmployeeAccount,
@@ -115,6 +117,9 @@ export default function EmployeeModule({
   ).length;
   const activeStockerCount = planScopedEmployees.filter(
     (e) => e.role === 'stocker' && e.isActive !== false
+  ).length;
+  const activeFinanceCount = planScopedEmployees.filter(
+    (e) => e.role === 'finance' && e.isActive !== false
   ).length;
   const inactiveCount = planScopedEmployees.filter((e) => e.isActive === false).length;
   const starterLimitReached = isStarter && activeKasirCount >= 1;
@@ -243,7 +248,7 @@ export default function EmployeeModule({
         entityId: result.employee?.id || newEmployee.fullName,
         entityName: result.employee?.fullName || newEmployee.fullName,
         beforeValue: 'Belum Terdaftar',
-        afterValue: `Aktif (${newEmployee.role === 'kasir' ? 'Kasir' : 'Stocker'})`,
+        afterValue: `Aktif (${getRoleLabel(newEmployee.role)})`,
         deltaLabel: '1 Akun = 1 Karyawan',
         reason: `Registrasi akun karyawan ${newEmployee.fullName.trim()}`
       });
@@ -313,7 +318,7 @@ export default function EmployeeModule({
       entityName: emp.fullName || emp.email,
       beforeValue: targetActive ? 'Nonaktif' : 'Aktif',
       afterValue: targetActive ? 'Aktif' : 'Nonaktif / Resign',
-      deltaLabel: emp.role === 'kasir' ? 'Kasir' : emp.role === 'stocker' ? 'Stocker' : emp.role,
+      deltaLabel: getRoleLabel(emp.role),
       reason: result.reason
     });
 
@@ -542,12 +547,12 @@ export default function EmployeeModule({
       </div>
 
       {/* Ringkasan Kuota & Peran Staf */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="bg-white border border-zinc-200 rounded-2xl p-4">
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-            Total Akun Terdaftar
+            Total Akun
           </span>
-          <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
             {planScopedEmployees.length}
             {isStarter && <span className="text-xs font-semibold text-[#52525B] ml-1">/ 2 Maks</span>}
           </p>
@@ -556,7 +561,7 @@ export default function EmployeeModule({
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#D97706]">
             Kasir Aktif
           </span>
-          <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
             {activeKasirCount}
             {isStarter && <span className="text-xs font-semibold text-[#52525B] ml-1">/ 1 Maks</span>}
           </p>
@@ -565,7 +570,7 @@ export default function EmployeeModule({
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
             Stocker Aktif
           </span>
-          <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
             {isStarter ? (
               <span className="text-xs font-bold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2.5 py-1 rounded-full inline-flex items-center gap-1">
                 <Lock size={11} /> Khusus Pro
@@ -576,10 +581,18 @@ export default function EmployeeModule({
           </p>
         </div>
         <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-            Nonaktif / Resign (Arsip Audit)
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+            Finance Aktif
           </span>
-          <p className="text-2xl font-extrabold font-mono text-zinc-600 mt-1">{inactiveCount}</p>
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
+            {activeFinanceCount}
+          </p>
+        </div>
+        <div className="bg-white border border-zinc-200 rounded-2xl p-4 col-span-2 sm:col-span-1">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            Nonaktif / Resign
+          </span>
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-zinc-600 mt-1">{inactiveCount}</p>
         </div>
       </div>
 
@@ -605,6 +618,7 @@ export default function EmployeeModule({
             <option value="Semua">Semua Role</option>
             <option value="kasir">Kasir</option>
             {!isStarter && <option value="stocker">Stocker</option>}
+            <option value="finance">Finance</option>
             <option value="superadmin">Admin</option>
           </select>
 
@@ -746,6 +760,8 @@ export default function EmployeeModule({
                       ? 'Admin'
                       : emp.role === 'kasir'
                       ? 'Kasir'
+                      : emp.role === 'finance'
+                      ? 'Finance'
                       : 'Stocker';
 
                     return (
@@ -786,10 +802,12 @@ export default function EmployeeModule({
                                 ? 'bg-[#141414] text-[#F59E0B] border border-[#141414]'
                                 : emp.role === 'kasir'
                                 ? 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]'
+                                : emp.role === 'finance'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-[#FAFAFA] text-[#141414] border border-zinc-200'
                             }`}
                           >
-                            <Briefcase size={12} />
+                            {emp.role === 'finance' ? <Landmark size={12} /> : <Briefcase size={12} />}
                             {roleLabel}
                           </span>
                         </td>
@@ -929,6 +947,8 @@ export default function EmployeeModule({
                           className={`inline-block font-mono text-[10px] font-bold px-2 py-0.5 rounded border ${
                             ses.role === 'kasir'
                               ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
+                              : ses.role === 'finance'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : 'bg-[#FAFAFA] text-[#141414] border-zinc-200'
                           }`}
                         >
@@ -936,6 +956,8 @@ export default function EmployeeModule({
                             ? 'Kasir'
                             : ses.role === 'stocker'
                             ? 'Stocker'
+                            : ses.role === 'finance'
+                            ? 'Finance'
                             : 'Admin'}
                         </span>
                       </td>
@@ -1061,9 +1083,16 @@ export default function EmployeeModule({
                       <>
                         <option value="kasir">Kasir POS</option>
                         <option value="stocker">Stocker Gudang</option>
+                        <option value="finance">Finance &amp; Keuangan</option>
                       </>
                     )}
                   </select>
+                  {ROLE_META[editingEmp.editRole]?.accessSummary && (
+                    <p className="mt-2 text-[11px] text-[#52525B] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2 leading-relaxed">
+                      <span className="font-bold text-[#141414]">Cakupan Akses: </span>
+                      {ROLE_META[editingEmp.editRole].accessSummary}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
@@ -1370,18 +1399,18 @@ export default function EmployeeModule({
                     <label className="block text-[11px] font-bold text-zinc-600 mb-2">
                       Pilih Jabatan (Hak Akses Sistem)
                     </label>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <button
                         type="button"
                         onClick={() => setNewEmployee({ ...newEmployee, role: 'kasir' })}
-                        className={`p-4 rounded-2xl border text-xs font-extrabold transition-all flex flex-col items-center gap-2 cursor-pointer ${
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-2 cursor-pointer ${
                           newEmployee.role === 'kasir'
-                            ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309] ring-2 ring-[#F59E0B]/20'
-                            : 'bg-[#FAFAFA] border-zinc-200 text-[#52525B] hover:bg-zinc-100'
+                            ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                            : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
                         }`}
                       >
                         <Store
-                          size={22}
+                          size={20}
                           className={
                             newEmployee.role === 'kasir' ? 'text-[#D97706]' : 'text-zinc-400'
                           }
@@ -1400,26 +1429,53 @@ export default function EmployeeModule({
                           }
                           setNewEmployee({ ...newEmployee, role: 'stocker' });
                         }}
-                        className={`p-4 rounded-2xl border text-xs font-extrabold transition-all flex flex-col items-center gap-2 cursor-pointer relative ${
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-2 cursor-pointer relative ${
                           newEmployee.role === 'stocker'
-                            ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309] ring-2 ring-[#F59E0B]/20'
-                            : 'bg-[#FAFAFA] border-zinc-200 text-[#52525B] hover:bg-zinc-100'
+                            ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                            : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
                         }`}
                       >
                         {isStarter && (
-                          <span className="absolute top-2 right-2 bg-[#141414] text-[#F59E0B] text-[9px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <span className="absolute top-1.5 right-1.5 bg-[#141414] text-[#F59E0B] text-[9px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
                             <Lock size={9} /> PRO
                           </span>
                         )}
                         <Package
-                          size={22}
+                          size={20}
                           className={
                             newEmployee.role === 'stocker' ? 'text-[#D97706]' : 'text-zinc-400'
                           }
                         />
                         <span>Stocker Gudang</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setNewEmployee({ ...newEmployee, role: 'finance' })}
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-2 cursor-pointer ${
+                          newEmployee.role === 'finance'
+                            ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                            : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
+                        }`}
+                      >
+                        <Landmark
+                          size={20}
+                          className={
+                            newEmployee.role === 'finance' ? 'text-[#D97706]' : 'text-zinc-400'
+                          }
+                        />
+                        <span>Finance</span>
+                      </button>
                     </div>
+
+                    {ROLE_META[newEmployee.role]?.accessSummary && (
+                      <div className="mt-3 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 py-2.5 text-[11px] text-[#52525B] leading-relaxed">
+                        <span className="font-bold text-[#141414]">
+                          Cakupan Akses {getRoleLabel(newEmployee.role)}:{' '}
+                        </span>
+                        {ROLE_META[newEmployee.role].accessSummary}
+                      </div>
+                    )}
                   </div>
                 </div>
 

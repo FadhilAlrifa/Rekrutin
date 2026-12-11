@@ -14,7 +14,7 @@ const EMPLOYEE_SESSIONS_STORAGE_KEY = 'stocko_employee_sessions_v1';
 const unavailableTablesSet = new Set();
 
 const GENERIC_SHARED_NAME_REGEX =
-  /^(kasir|cashier|stocker|gudang|admin|superadmin|staff|karyawan|team|shared|umum|bersama|shift|akun|operator|user|demo)(\s*\d*)$/i;
+  /^(kasir|cashier|stocker|gudang|finance|keuangan|admin|superadmin|staff|karyawan|team|shared|umum|bersama|shift|akun|operator|user|demo)(\s*\d*)$/i;
 
 function getScopedEmployeeKey(key) {
   const cid = getActiveCompanyId();
@@ -450,6 +450,7 @@ export async function updateEmployeeProfile({
   localMap[emailKey] = {
     ...(localMap[emailKey] || {}),
     fullName: cleanName,
+    role: resolvedRole,
     outletName: resolvedOutlet,
     isActive: employee.isActive !== false,
     status: employee.status || (employee.isActive !== false ? 'active' : 'inactive')
@@ -539,7 +540,7 @@ export async function resolveAuthenticatedEmployeeProfile(user) {
   const hasRoleAccess =
     Boolean(dbRow?.role) ||
     Boolean(user.user_metadata?.role) ||
-    (role !== 'kasir' && role !== 'stocker');
+    (role !== 'kasir' && role !== 'stocker' && role !== 'finance');
 
   let companyId = user.user_metadata?.company_id || null;
   if (!companyId) {

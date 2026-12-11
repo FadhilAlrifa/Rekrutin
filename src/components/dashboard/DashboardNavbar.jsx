@@ -14,8 +14,10 @@ import {
   SlidersHorizontal,
   Sparkles,
   CalendarRange,
-  ClipboardList
+  ClipboardList,
+  LayoutGrid
 } from 'lucide-react';
+import { canRoleAccessTab, ROLE_META } from '../../utils/roleAccess';
 
 export default function DashboardNavbar({
   activeTab,
@@ -23,6 +25,7 @@ export default function DashboardNavbar({
   alertCount,
   lowStockCount = 0,
   retailLowStockCount = 0,
+  waitlistCount = 0,
   businessType = 'fnb',
   fnbServiceMode = 'dine_in_take_away',
   onBackToLanding,
@@ -35,7 +38,6 @@ export default function DashboardNavbar({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const isStarter = subscriptionPlan === 'starter';
-  const isTakeAwayOnlyFnb = businessType === 'fnb' && fnbServiceMode === 'take_away_only';
 
   const navSections = [
     {
@@ -45,6 +47,12 @@ export default function DashboardNavbar({
           id: 'pos',
           label: 'Kasir (POS)',
           icon: Store
+        },
+        {
+          id: 'tables',
+          label: 'Denah & Antrean Meja',
+          icon: LayoutGrid,
+          count: waitlistCount
         },
         {
           id: 'self-order',
@@ -118,19 +126,9 @@ export default function DashboardNavbar({
   const visibleSections = navSections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => {
-        if ((isTakeAwayOnlyFnb || businessType === 'retail') && item.id === 'self-order') {
-          return false;
-        }
-        if (userRole === 'superadmin') return true;
-        if (userRole === 'kasir') return ['pos', 'menu-management'].includes(item.id);
-        if (userRole === 'stocker') {
-          return businessType === 'retail'
-            ? ['menu-management', 'alerts'].includes(item.id)
-            : ['inventory', 'alerts'].includes(item.id);
-        }
-        return false;
-      })
+      items: section.items.filter((item) =>
+        canRoleAccessTab(userRole, item.id, { businessType, fnbServiceMode })
+      )
     }))
     .filter((section) => section.items.length > 0);
 
@@ -140,11 +138,7 @@ export default function DashboardNavbar({
     enterprise: { name: 'Enterprise', desc: 'Banyak Cabang' }
   };
 
-  const roleLabels = {
-    superadmin: { label: 'Admin', badge: 'Semua Akses' },
-    kasir: { label: 'Kasir', badge: 'POS & Menu' },
-    stocker: { label: 'Stocker', badge: 'Gudang' }
-  };
+  const roleLabels = ROLE_META;
 
   return (
     <>
@@ -158,6 +152,10 @@ export default function DashboardNavbar({
           {userRole === 'stocker' ? (
             <span className="font-mono text-[10px] font-bold uppercase tracking-wider bg-[#141414] text-[#F59E0B] px-2.5 py-0.5 rounded-full truncate">
               ROLE: INVENTORY
+            </span>
+          ) : userRole === 'finance' ? (
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider bg-[#141414] text-[#F59E0B] px-2.5 py-0.5 rounded-full truncate">
+              ROLE: FINANCE
             </span>
           ) : (
             <span className="font-mono text-[10px] font-bold uppercase bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-2 py-0.5 rounded-full truncate">
@@ -226,11 +224,12 @@ export default function DashboardNavbar({
                   Simulasi
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1 bg-zinc-200/70 p-1 rounded-xl">
+              <div className="grid grid-cols-2 gap-1 bg-zinc-200/70 p-1 rounded-xl">
                 {[
                   { id: 'superadmin', label: 'Admin' },
                   { id: 'kasir', label: 'Kasir' },
-                  { id: 'stocker', label: 'Stocker', lockedInStarter: isStarter }
+                  { id: 'stocker', label: 'Stocker', lockedInStarter: isStarter },
+                  { id: 'finance', label: 'Finance' }
                 ].map((r) => {
                   const active = userRole === r.id;
                   return (

@@ -20,6 +20,7 @@ const ACTION_BADGES = {
   'Price Update': 'bg-zinc-100 text-[#141414] border-zinc-200',
   'Order Void/Cancelled': 'bg-red-50 text-red-700 border-red-200',
   'Order Modified': 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
+  'Payment Method Changed': 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
   'Account Status': 'bg-[#141414] text-[#F59E0B] border-[#141414]'
 };
 

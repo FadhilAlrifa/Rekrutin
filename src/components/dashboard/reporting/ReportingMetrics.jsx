@@ -4,10 +4,22 @@ import { TrendingUp, TrendingDown, DollarSign, ShoppingBag, ArrowUpRight, Packag
 export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
   const isRetail = businessType === 'retail';
   const breakdown = metrics.paymentBreakdown || { qris: 0, cash: 0, card: 0 };
-  const totalPay = (breakdown.qris || 0) + (breakdown.cash || 0) + (breakdown.card || 0);
-  const qrisPct = totalPay > 0 ? Math.round(((breakdown.qris || 0) / totalPay) * 100) : 0;
-  const cashPct = totalPay > 0 ? Math.round(((breakdown.cash || 0) / totalPay) * 100) : 0;
-  const cardPct = totalPay > 0 ? Math.max(0, 100 - qrisPct - cashPct) : 0;
+  const totals = metrics.paymentTotals || { qris: 0, cash: 0, card: 0 };
+  const totalPayAmount = (totals.qris || 0) + (totals.cash || 0) + (totals.card || 0);
+  const totalPayCount = (breakdown.qris || 0) + (breakdown.cash || 0) + (breakdown.card || 0);
+  const qrisPct =
+    totalPayAmount > 0
+      ? Math.round(((totals.qris || 0) / totalPayAmount) * 100)
+      : totalPayCount > 0
+      ? Math.round(((breakdown.qris || 0) / totalPayCount) * 100)
+      : 0;
+  const cashPct =
+    totalPayAmount > 0
+      ? Math.round(((totals.cash || 0) / totalPayAmount) * 100)
+      : totalPayCount > 0
+      ? Math.round(((breakdown.cash || 0) / totalPayCount) * 100)
+      : 0;
+  const cardPct = totalPayAmount > 0 || totalPayCount > 0 ? Math.max(0, 100 - qrisPct - cashPct) : 0;
   
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
@@ -27,7 +39,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
             </span>
           </div>
           <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2">Pendapatan Kotor</p>
-          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tracking-tight break-all mt-1">
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tabular-nums tracking-tight break-all mt-1">
             Rp {metrics.revenue.toLocaleString('id-ID')}
           </h3>
         </div>
@@ -36,7 +48,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
         {metrics.filterLabel === 'Hari Ini' && (
           <div className={`flex items-center gap-1.5 text-[11px] font-bold mt-3 ${metrics.isUp ? 'text-emerald-600' : 'text-red-600'}`}>
             {metrics.isUp ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
-            <span>
+            <span className="tabular-nums">
               {metrics.isUp ? 'Naik' : 'Turun'} {metrics.trendPercentage}% dari kemarin
             </span>
           </div>
@@ -58,7 +70,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
             </span>
           </div>
           <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2">Transaksi Berhasil</p>
-          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tracking-tight mt-1">
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tabular-nums tracking-tight mt-1">
             {metrics.transactionCount} <span className="text-sm font-bold text-[#52525B]">Pesanan</span>
           </h3>
         </div>
@@ -82,7 +94,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
             </span>
           </div>
           <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2">Total Item Terjual</p>
-          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tracking-tight mt-1">
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tabular-nums tracking-tight mt-1">
             {metrics.totalItemsSold || 0}{' '}
             <span className="text-sm font-bold text-[#52525B]">
               {isRetail ? 'Unit' : 'Porsi'}
@@ -94,7 +106,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
         </p>
       </motion.div>
 
-      {/* 4. Distribusi Metode Pembayaran */}
+      {/* 4. Rekap Metode Pembayaran (Nominal & Jumlah Transaksi Terrekonsiliasi) */}
       <motion.div 
         initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.24 }}
         className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
@@ -108,9 +120,9 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
               {metrics.filterLabel}
             </span>
           </div>
-          <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2 mb-2">Metode Bayar</p>
+          <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2 mb-2">Rekap Metode Bayar</p>
 
-          {totalPay > 0 && (
+          {(totalPayAmount > 0 || totalPayCount > 0) && (
             <div className="w-full h-2 rounded-full bg-zinc-100 overflow-hidden flex mb-3">
               {qrisPct > 0 && <div style={{ width: `${qrisPct}%` }} className="bg-[#F59E0B] h-full" />}
               {cashPct > 0 && <div style={{ width: `${cashPct}%` }} className="bg-emerald-600 h-full" />}
@@ -119,17 +131,44 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
           )}
           
           <div className="space-y-2 mt-2">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="flex items-center gap-1.5 text-[#52525B]"><QrCode size={14} className="text-[#D97706]" /> QRIS</span>
-              <span className="font-mono bg-[#FAFAFA] border border-zinc-200 px-2 py-0.5 rounded-md text-[#141414]">{breakdown.qris || 0}</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-[#52525B] shrink-0">
+                <QrCode size={14} className="text-[#D97706]" /> QRIS
+              </span>
+              <span className="flex items-center gap-1.5 font-mono tabular-nums min-w-0">
+                <span className="text-[11px] font-extrabold text-[#141414] truncate">
+                  Rp {Number(totals.qris || 0).toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10px] bg-[#FAFAFA] border border-zinc-200 px-1.5 py-0.5 rounded-md text-[#52525B] shrink-0">
+                  {breakdown.qris || 0}x
+                </span>
+              </span>
             </div>
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="flex items-center gap-1.5 text-[#52525B]"><Wallet size={14} className="text-emerald-600" /> Tunai</span>
-              <span className="font-mono bg-[#FAFAFA] border border-zinc-200 px-2 py-0.5 rounded-md text-[#141414]">{breakdown.cash || 0}</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-[#52525B] shrink-0">
+                <Wallet size={14} className="text-emerald-600" /> Tunai
+              </span>
+              <span className="flex items-center gap-1.5 font-mono tabular-nums min-w-0">
+                <span className="text-[11px] font-extrabold text-[#141414] truncate">
+                  Rp {Number(totals.cash || 0).toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10px] bg-[#FAFAFA] border border-zinc-200 px-1.5 py-0.5 rounded-md text-[#52525B] shrink-0">
+                  {breakdown.cash || 0}x
+                </span>
+              </span>
             </div>
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="flex items-center gap-1.5 text-[#52525B]"><CreditCard size={14} className="text-[#141414]" /> Kartu</span>
-              <span className="font-mono bg-[#FAFAFA] border border-zinc-200 px-2 py-0.5 rounded-md text-[#141414]">{breakdown.card || 0}</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-[#52525B] shrink-0">
+                <CreditCard size={14} className="text-[#141414]" /> Kartu
+              </span>
+              <span className="flex items-center gap-1.5 font-mono tabular-nums min-w-0">
+                <span className="text-[11px] font-extrabold text-[#141414] truncate">
+                  Rp {Number(totals.card || 0).toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10px] bg-[#FAFAFA] border border-zinc-200 px-1.5 py-0.5 rounded-md text-[#52525B] shrink-0">
+                  {breakdown.card || 0}x
+                </span>
+              </span>
             </div>
           </div>
         </div>

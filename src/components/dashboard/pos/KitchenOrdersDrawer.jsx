@@ -10,13 +10,16 @@ import {
   Globe,
   UserCheck,
   Receipt,
-  Package
+  Package,
+  ArrowLeftRight,
+  Search
 } from 'lucide-react';
 import {
   ORDER_CHANNEL_LABELS,
   PAYMENT_FLOW_LABELS,
   getOrderStatusMeta
 } from '../../../utils/orderStateMachine';
+import { formatPaymentMethodLabel } from '../../../services/stockoService';
 
 export default function KitchenOrdersDrawer({
   orders = [],
@@ -26,11 +29,14 @@ export default function KitchenOrdersDrawer({
   onOpenModify,
   onOpenCancel,
   onSettleOpenBill,
+  onOpenChangePayment,
   onReceiveClosedKitchenDemo,
   onViewReceipt
 }) {
   const isRetail = businessType === 'retail';
   const [viewFilter, setViewFilter] = useState('active'); // 'active' | 'history'
+  const [statusPill, setStatusPill] = useState('all'); // 'all' | 'queued' | 'preparing' | 'ready' | 'unpaid'
+  const [searchQuery, setSearchQuery] = useState('');
 
   const activeOrders = orders.filter(
     (o) =>
@@ -47,7 +53,29 @@ export default function KitchenOrdersDrawer({
       o.kitchenStatus === 'cancelled_waste'
   );
 
-  const displayedOrders = viewFilter === 'active' ? activeOrders : historyOrders;
+  const baseDisplayedOrders = viewFilter === 'active' ? activeOrders : historyOrders;
+  const displayedOrders = baseDisplayedOrders.filter((o) => {
+    if (viewFilter === 'active' && statusPill !== 'all') {
+      if (statusPill === 'unpaid' && o.paymentStatus !== 'unpaid') return false;
+      if (statusPill !== 'unpaid' && o.kitchenStatus !== statusPill) return false;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const matchNumber = String(o.orderNumber || '').toLowerCase().includes(q);
+    const matchTable = String(o.tableNumber || '').toLowerCase().includes(q);
+    const matchItem = (o.items || []).some((it) =>
+      String(it.name || '').toLowerCase().includes(q)
+    );
+    return matchNumber || matchTable || matchItem;
+  });
+
+  const activeStatusCounts = {
+    all: activeOrders.length,
+    queued: activeOrders.filter((o) => o.kitchenStatus === 'queued').length,
+    preparing: activeOrders.filter((o) => o.kitchenStatus === 'preparing').length,
+    ready: activeOrders.filter((o) => o.kitchenStatus === 'ready').length,
+    unpaid: activeOrders.filter((o) => o.paymentStatus === 'unpaid').length
+  };
 
   const formatTime = (iso) => {
     if (!iso) return '-';
@@ -112,6 +140,54 @@ export default function KitchenOrdersDrawer({
               Selesai / Batal ({historyOrders.length})
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Filter Cepat Status & Pencarian Meja/Order (Membantu Kasir Saat Antrean Ramai) */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-3.5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+        {viewFilter === 'active' ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: 'Semua' },
+              { id: 'queued', label: isRetail ? 'Menunggu' : 'Antrean' },
+              { id: 'preparing', label: isRetail ? 'Disiapkan' : 'Dimasak' },
+              { id: 'ready', label: isRetail ? 'Siap Diambil' : 'Siap Saji' },
+              ...(!isRetail ? [{ id: 'unpaid', label: 'Belum Bayar' }] : [])
+            ].map((pill) => {
+              const active = statusPill === pill.id;
+              const cnt = activeStatusCounts[pill.id] || 0;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusPill(pill.id)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    active
+                      ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                      : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span className="font-mono text-[10px] tabular-nums opacity-75">{cnt}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="text-xs font-bold text-[#52525B] px-1">
+            Menampilkan riwayat pesanan selesai &amp; batal
+          </span>
+        )}
+
+        <div className="relative w-full md:w-64 shrink-0">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari meja, no. order, atau menu..."
+            className="w-full bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-9 pr-3 py-1.5 text-xs font-semibold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+          />
         </div>
       </div>
 
@@ -197,14 +273,28 @@ export default function KitchenOrdersDrawer({
                   </div>
 
                   {/* Cashier & Flow Badges */}
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#52525B]">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#52525B] flex-wrap">
                     <span className="inline-flex items-center gap-1 font-bold text-[#141414]">
                       <UserCheck size={12} className="text-[#D97706]" /> {order.cashierName || 'Kasir'}
                     </span>
-                    <span className="bg-[#FAFAFA] border border-zinc-200 px-2 py-0.5 rounded">
-                      {PAYMENT_FLOW_LABELS[order.paymentFlow] || order.paymentFlow}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {order.paymentStatus === 'paid' && (
+                        <span className="bg-white border border-zinc-200 px-2 py-0.5 rounded font-bold text-[#141414] uppercase">
+                          {formatPaymentMethodLabel(order.paymentMethod || 'cash')}
+                        </span>
+                      )}
+                      <span className="bg-[#FAFAFA] border border-zinc-200 px-2 py-0.5 rounded">
+                        {PAYMENT_FLOW_LABELS[order.paymentFlow] || order.paymentFlow}
+                      </span>
+                    </div>
                   </div>
+
+                  {Array.isArray(order.paymentMethodHistory) && order.paymentMethodHistory.length > 0 && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FEF3C7] border border-[#FDE68A] font-mono text-[10px] font-bold text-[#B45309]">
+                      <ArrowLeftRight size={11} />
+                      Diubah: {order.paymentMethodHistory[0].fromLabel} → {order.paymentMethodHistory[0].toLabel}
+                    </div>
+                  )}
 
                   {/* Item Pesanan */}
                   <div className="bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3 space-y-1.5">
@@ -263,23 +353,43 @@ export default function KitchenOrdersDrawer({
                   {!isClosedOrCancelled && (
                     <div className="flex flex-wrap gap-1.5">
                       {order.kitchenStatus === 'queued' && (
-                        <button
-                          type="button"
-                          onClick={() => onTransitionStatus(order, 'preparing')}
-                          className="flex-1 px-3 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          {isRetail ? <Package size={13} /> : <Flame size={13} />}{' '}
-                          {isRetail ? 'Siapkan Barang' : 'Mulai Masak'}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onTransitionStatus(order, 'preparing')}
+                            className="flex-1 px-3 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            {isRetail ? <Package size={13} /> : <Flame size={13} />}{' '}
+                            {isRetail ? 'Siapkan Barang' : 'Mulai Masak'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onTransitionStatus(order, 'served')}
+                            title="Langsung selesaikan pesanan dalam 1 klik"
+                            className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-600 border border-emerald-200 hover:border-emerald-600 text-emerald-700 hover:text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <CheckCircle2 size={13} /> Selesai
+                          </button>
+                        </>
                       )}
                       {order.kitchenStatus === 'preparing' && (
-                        <button
-                          type="button"
-                          onClick={() => onTransitionStatus(order, 'ready')}
-                          className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <CheckCircle2 size={13} /> {isRetail ? 'Siap Diambil' : 'Siap Saji'}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onTransitionStatus(order, 'ready')}
+                            className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 size={13} /> {isRetail ? 'Siap Diambil' : 'Siap Saji'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onTransitionStatus(order, 'served')}
+                            title="Langsung selesaikan penyajian dalam 1 klik"
+                            className="px-2.5 py-2 rounded-xl bg-[#FAFAFA] hover:bg-[#141414] border border-zinc-200 hover:border-[#141414] text-[#141414] hover:text-[#F59E0B] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <CheckCircle2 size={13} /> Selesai
+                          </button>
+                        </>
                       )}
                       {order.kitchenStatus === 'ready' && (
                         <button
@@ -308,6 +418,17 @@ export default function KitchenOrdersDrawer({
                           className="flex-1 px-3 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Receipt size={13} /> Lihat Nota
+                        </button>
+                      )}
+
+                      {order.paymentStatus === 'paid' && onOpenChangePayment && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenChangePayment(order)}
+                          className="px-2.5 py-2 rounded-xl bg-[#FFFBEB] hover:bg-[#F59E0B] border border-[#FDE68A] hover:border-[#F59E0B] text-[#B45309] hover:text-[#141414] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          title="Ganti Metode Pembayaran (QRIS / Tunai / Kartu)"
+                        >
+                          <ArrowLeftRight size={13} /> Ganti Bayar
                         </button>
                       )}
 

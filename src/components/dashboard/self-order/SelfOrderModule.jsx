@@ -8,7 +8,13 @@ import MenuCatalog from './MenuCatalog';
 import CartModal from './CartModal';
 import SuccessScreen from './SuccessScreen';
 
-export default function SelfOrderModule({ products = [], ingredients = [], onCheckout, setActiveTab }) {
+export default function SelfOrderModule({
+  products = [],
+  ingredients = [],
+  tables = [],
+  onCheckout,
+  setActiveTab
+}) {
   const [step, setStep] = useState(1);
   const [tableNumber, setTableNumber] = useState('');
   const [cart, setCart] = useState([]);
@@ -34,8 +40,14 @@ export default function SelfOrderModule({ products = [], ingredients = [], onChe
     if (cart.length === 0) return;
     setIsCartOpen(false);
 
-    // Kirim cart dan nomor meja ke App.jsx untuk dicatat ke database & potong stok BOM
-    await onCheckout(cart, `Meja ${tableNumber}`);
+    // Format nama meja rapi (hindari "Meja VIP 01" atau "Meja Meja 01")
+    const rawTable = String(tableNumber || '').trim();
+    const formattedTable = /^\d+$/.test(rawTable)
+      ? `Meja ${rawTable.padStart(2, '0')}`
+      : rawTable;
+
+    // Kirim cart dan nomor meja ke App.jsx untuk dicatat ke database & potong stok BOM + sinkron denah meja
+    await onCheckout(cart, formattedTable);
 
     setStep(3);
   };
@@ -48,6 +60,7 @@ export default function SelfOrderModule({ products = [], ingredients = [], onChe
           <WelcomeScreen
             tableNumber={tableNumber}
             setTableNumber={setTableNumber}
+            tables={tables}
             onNext={() => setStep(2)}
           />
         )}

@@ -996,6 +996,8 @@ export async function saveTransaction(
     await registerCompanyTransactionId(data[0].id);
     const metaMap = readLocalJson(TX_META_STORAGE_KEY, {});
     metaMap[String(data[0].id)] = {
+      order_id: metadata.orderId || null,
+      order_number: metadata.orderNumber || null,
       order_channel: extendedPayload.order_channel,
       payment_flow: extendedPayload.payment_flow,
       payment_status: extendedPayload.payment_status,
@@ -1011,6 +1013,105 @@ export async function saveTransaction(
   }
 
   return data;
+}
+
+export const PAYMENT_METHOD_LABELS = {
+  qris: 'QRIS',
+  cash: 'Tunai',
+  card: 'Kartu'
+};
+
+export function normalizePaymentMethodKey(method) {
+  const m = String(method || '').toLowerCase().trim();
+  if (m === 'qris') return 'qris';
+  if (m === 'cash' || m === 'tunai') return 'cash';
+  if (m === 'card' || m === 'kartu' || m === 'debit' || m === 'credit') return 'card';
+  return m || 'cash';
+}
+
+export function formatPaymentMethodLabel(method) {
+  const key = normalizePaymentMethodKey(method);
+  return PAYMENT_METHOD_LABELS[key] || (method ? String(method).toUpperCase() : 'Tunai');
+}
+
+export async function updateTransactionPaymentMethod({
+  transactionId,
+  fromMethod,
+  toMethod,
+  reason = '',
+  operatorName = 'Kasir Aktif',
+  operatorRole = 'kasir',
+  existingMeta = {}
+}) {
+  const normalizedFrom = normalizePaymentMethodKey(fromMethod);
+  const normalizedTo = normalizePaymentMethodKey(toMethod);
+  const changedAt = new Date().toISOString();
+  const cleanReason =
+    String(reason || '').trim() ||
+    `Penggantian metode pembayaran ${formatPaymentMethodLabel(normalizedFrom)} ke ${formatPaymentMethodLabel(normalizedTo)}`;
+
+  const isSimId = !transactionId || String(transactionId).startsWith('SIM-');
+  let dbSynced = false;
+
+  if (!isSimId) {
+    const { error } = await supabase
+      .from('transactions')
+      .update({ payment_method: normalizedTo })
+      .eq('id', transactionId);
+
+    if (error) {
+      console.warn('Pembaruan kolom payment_method di Supabase fallback ke metadata lokal:', error.message);
+    } else {
+      dbSynced = true;
+    }
+  }
+
+  const metaMap = readLocalJson(TX_META_STORAGE_KEY, {});
+  const prevStored = transactionId ? metaMap[String(transactionId)] || {} : {};
+  const prevHistory = Array.isArray(prevStored.payment_method_history)
+    ? prevStored.payment_method_history
+    : Array.isArray(existingMeta?.payment_method_history)
+    ? existingMeta.payment_method_history
+    : [];
+
+  const historyEntry = {
+    id: `PM-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    fromMethod: normalizedFrom,
+    toMethod: normalizedTo,
+    fromLabel: formatPaymentMethodLabel(normalizedFrom),
+    toLabel: formatPaymentMethodLabel(normalizedTo),
+    reason: cleanReason,
+    operatorName,
+    operatorRole,
+    changedAt
+  };
+
+  const originalMethod =
+    prevStored.original_payment_method ||
+    existingMeta?.original_payment_method ||
+    normalizedFrom;
+
+  const updatedMeta = {
+    ...prevStored,
+    payment_method: normalizedTo,
+    original_payment_method: originalMethod,
+    payment_method_changed_at: changedAt,
+    payment_method_changed_by: operatorName,
+    payment_method_change_reason: cleanReason,
+    payment_method_history: [historyEntry, ...prevHistory]
+  };
+
+  if (transactionId && !isSimId) {
+    metaMap[String(transactionId)] = updatedMeta;
+    writeLocalJson(TX_META_STORAGE_KEY, metaMap);
+  }
+
+  return {
+    success: true,
+    dbSynced,
+    historyEntry,
+    updatedMeta
+  };
 }
 
 // --- FUNGSI BARU UNTUK REPORTING ---

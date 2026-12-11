@@ -8,7 +8,8 @@ import {
   fetchExpenses,
   createExpense,
   updateExpense,
-  deleteExpense
+  deleteExpense,
+  normalizePaymentMethodKey
 } from '../../../services/stockoService';
 import { buildDailySalesHistory } from '../../../utils/dailySalesHistory';
 import { useNotify } from '../../common/NotificationContext';
@@ -19,6 +20,7 @@ import ReportingMetrics from './ReportingMetrics';
 import BestSellersTable from './BestSellersTable';
 import TransactionHistory from './TransactionHistory';
 import ReceiptModal from './ReceiptModal';
+import ChangePaymentMethodModal from './ChangePaymentMethodModal';
 import DailySalesHistoryPanel from './DailySalesHistoryPanel';
 import CashflowComparisonPanel from './CashflowComparisonPanel';
 import ExpenseManagerPanel from './ExpenseManagerPanel';
@@ -72,6 +74,7 @@ export default function ReportingModule({
   externalDailyRows = [],
   externalExpenses = [],
   onExternalExpensesChange,
+  onChangePaymentMethod,
   currentOperator
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
@@ -91,15 +94,16 @@ export default function ReportingModule({
   });
   const [bestSellers, setBestSellers] = useState([]);
   const [selectedTx, setSelectedTx] = useState(null);
+  const [changingPaymentTx, setChangingPaymentTx] = useState(null);
   const [filter, setFilter] = useState('all');
   const [customDate, setCustomDate] = useState('');
 
   useEffect(() => {
     async function loadReportData() {
       setIsLoading(true);
-      let txData = [];
-      let dailyRows = [];
-      let expenseRows = [];
+      let txData;
+      let dailyRows;
+      let expenseRows;
       if (isSimulationMode) {
         txData = Array.isArray(externalTransactions) ? externalTransactions : [];
         dailyRows = Array.isArray(externalDailyRows) ? externalDailyRows : [];
@@ -327,6 +331,24 @@ export default function ReportingModule({
     });
   };
 
+  const paymentStats = filteredTransactions.reduce(
+    (acc, tx) => {
+      if (tx.kitchen_status === 'cancelled_waste' || tx.payment_method === 'refund_waste') {
+        return acc;
+      }
+      const method = normalizePaymentMethodKey(tx.payment_method || 'cash');
+      if (!acc.counts[method]) acc.counts[method] = 0;
+      if (!acc.totals[method]) acc.totals[method] = 0;
+      acc.counts[method] += 1;
+      acc.totals[method] += Number(tx.total_amount) || 0;
+      return acc;
+    },
+    {
+      counts: { qris: 0, cash: 0, card: 0 },
+      totals: { qris: 0, cash: 0, card: 0 }
+    }
+  );
+
   const displayMetrics = {
     ...metrics,
     revenue: filteredTransactions.reduce((sum, tx) => sum + (Number(tx.total_amount) || 0), 0),
@@ -338,13 +360,30 @@ export default function ReportingModule({
       }
       return sum + itemSum;
     }, 0),
-    paymentBreakdown: filteredTransactions.reduce((acc, tx) => {
-      const method = tx.payment_method || 'cash';
-      if (!acc[method]) acc[method] = 0;
-      acc[method] += 1;
-      return acc;
-    }, { qris: 0, cash: 0, card: 0 }),
+    paymentBreakdown: paymentStats.counts,
+    paymentTotals: paymentStats.totals,
     filterLabel: fLabel
+  };
+
+  const handleConfirmChangePayment = async ({ toMethod, reason }) => {
+    if (!changingPaymentTx || !onChangePaymentMethod) return;
+    const res = await onChangePaymentMethod({
+      transaction: changingPaymentTx,
+      toMethod,
+      reason
+    });
+    if (res?.success && res.updatedTransaction) {
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          String(tx.id) === String(changingPaymentTx.id) ? res.updatedTransaction : tx
+        )
+      );
+      setSelectedTx((prev) =>
+        prev && String(prev.id) === String(changingPaymentTx.id)
+          ? res.updatedTransaction
+          : prev
+      );
+    }
   };
 
   const handleDownloadReport = () => {
@@ -480,7 +519,8 @@ export default function ReportingModule({
               <TransactionHistory 
                 transactions={filteredTransactions} 
                 formatDateTime={formatDateTime} 
-                onSelectTx={setSelectedTx} 
+                onSelectTx={setSelectedTx}
+                onChangePaymentTx={onChangePaymentMethod ? setChangingPaymentTx : undefined}
               />
             </div>
 
@@ -547,7 +587,28 @@ export default function ReportingModule({
       <ReceiptModal
         selectedTx={selectedTx} 
         onClose={() => setSelectedTx(null)} 
-        formatDateTime={formatDateTime} 
+        formatDateTime={formatDateTime}
+        onOpenChangePayment={
+          onChangePaymentMethod
+            ? (tx) => {
+                setChangingPaymentTx(tx);
+              }
+            : undefined
+        }
+      />
+
+      <ChangePaymentMethodModal
+        isOpen={Boolean(changingPaymentTx)}
+        onClose={() => setChangingPaymentTx(null)}
+        targetLabel={
+          changingPaymentTx
+            ? `${changingPaymentTx.table_number || 'Kasir'} • #${String(changingPaymentTx.id || '').slice(-6)}`
+            : 'Transaksi'
+        }
+        currentMethod={changingPaymentTx?.payment_method || 'cash'}
+        amount={changingPaymentTx?.total_amount || 0}
+        operatorName={currentOperator?.name || 'Admin'}
+        onConfirm={handleConfirmChangePayment}
       />
     </div>
   );

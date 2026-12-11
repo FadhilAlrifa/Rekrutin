@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   ReceiptText,
   Package,
+  Landmark,
   Eye,
   EyeOff,
   RefreshCw,
@@ -59,6 +60,16 @@ const LOGIN_ROLES = [
     placeholder: 'Contoh: andi_stocker',
     inputType: 'text',
     icon: Package
+  },
+  {
+    id: 'finance',
+    label: 'Finance',
+    desc: 'Keuangan',
+    fullDesc: 'Laporan & rekapan keuangan',
+    inputLabel: 'Username / Email Finance',
+    placeholder: 'Contoh: rina_finance',
+    inputType: 'text',
+    icon: Landmark
   }
 ];
 
@@ -246,7 +257,7 @@ export default function Login({
       </header>
 
       {/* KONTEN UTAMA (posisi top stabil agar header tidak bergeser saat state berubah) */}
-      <main className="flex-1 w-full max-w-[464px] mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-8">
+      <main className="flex-1 w-full max-w-[500px] mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-8">
         <motion.div
           initial="hidden"
           animate="show"
@@ -256,7 +267,7 @@ export default function Login({
           {/* Header Card & Badge Peran (tinggi baris terkunci agar nol layout shift) */}
           <div className="text-center space-y-2">
             <div className="flex justify-center">
-              <span className="inline-flex items-center justify-center gap-1.5 min-w-[176px] h-7 px-3 rounded-full bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] text-[11px] font-bold transition-colors duration-150">
+              <span className="inline-flex items-center justify-center gap-1.5 min-w-[184px] h-7 px-3 rounded-full bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] text-[11px] font-bold transition-colors duration-150">
                 <ActiveRoleIcon size={13} className="text-[#D97706] shrink-0" />
                 <span className="whitespace-nowrap">Masuk sebagai {activeRoleMeta.label}</span>
               </span>
@@ -290,7 +301,7 @@ export default function Login({
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 items-stretch">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch">
               {LOGIN_ROLES.map((roleItem) => {
                 const active = selectedRole === roleItem.id;
                 const Icon = roleItem.icon;
@@ -299,7 +310,7 @@ export default function Login({
                     key={roleItem.id}
                     type="button"
                     onClick={() => handleSelectRole(roleItem.id)}
-                    className={`h-[96px] p-3 rounded-2xl border-2 text-center transition-colors duration-150 cursor-pointer flex flex-col items-center justify-center gap-2 ${
+                    className={`h-[88px] sm:h-[96px] p-2.5 rounded-2xl border-2 text-center transition-colors duration-150 cursor-pointer flex flex-col items-center justify-center gap-2 ${
                       active
                         ? 'bg-[#FEF3C7]/45 border-[#F59E0B] text-[#141414] shadow-sm'
                         : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:bg-white'

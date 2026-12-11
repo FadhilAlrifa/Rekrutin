@@ -24,6 +24,7 @@ import ProfitabilityAiModule from './components/dashboard/reporting/Profitabilit
 import SeasonalAnalyticsModule from './components/dashboard/reporting/SeasonalAnalyticsModule';
 import AuditTrailModule from './components/dashboard/audit/AuditTrailModule';
 import SelfOrderModule from './components/dashboard/self-order/SelfOrderModule';
+import TableQueueModule from './components/dashboard/tables/TableQueueModule';
 import EmployeeModule from './components/dashboard/employee/EmployeeModule';
 import NotificationProvider from './components/common/NotificationProvider';
 import { useNotify } from './components/common/NotificationContext';
@@ -53,6 +54,7 @@ import {
   clearUnavailableTablesCache,
   clearOperationalLocalCaches,
   setActiveCompanyId,
+  getActiveCompanyId,
   fetchOrInitCompanyWorkspace,
   updateRetailProductStock,
   fetchRetailPurchasePriceHistory,
@@ -60,7 +62,10 @@ import {
   fetchDailySalesHistory,
   fetchExpenses,
   syncDailySalesHistoryEntries,
-  syncIngredientBatchesToDb
+  syncIngredientBatchesToDb,
+  updateTransactionPaymentMethod,
+  formatPaymentMethodLabel,
+  normalizePaymentMethodKey
 } from './services/stockoService';
 import {
   fetchStaffProfiles,
@@ -81,6 +86,22 @@ import {
   getHistoricalPurchaseReferenceForEvent
 } from './utils/seasonalForecasting';
 import { buildDailySalesHistory } from './utils/dailySalesHistory';
+import {
+  canRoleAccessTab,
+  getDefaultTabForRole,
+  getRoleLabel
+} from './utils/roleAccess';
+import {
+  createDefaultTables,
+  createSimulationTablesAndWaitlist,
+  normalizeTableMatch,
+  findBestMatchingWaitlist,
+  getNextQueueCode,
+  loadWorkspaceTables,
+  saveWorkspaceTables,
+  loadWorkspaceWaitlist,
+  saveWorkspaceWaitlist
+} from './utils/tableQueueEngine';
 import { checkExpiryStatus } from './utils/inventoryStatus';
 import { deductBatchesFefo, restoreBatchesFefo } from './utils/fefoBatchEngine';
 import {
@@ -117,6 +138,9 @@ function AppContent() {
   const [expenses, setExpenses] = useState([]);
   const [dailySalesRows, setDailySalesRows] = useState([]);
   const [staffProfiles, setStaffProfiles] = useState([]);
+  const [tables, setTables] = useState(() => createDefaultTables());
+  const [waitlist, setWaitlist] = useState([]);
+  const [posTableDraft, setPosTableDraft] = useState('');
   const [isRefreshingAudit, setIsRefreshingAudit] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const [selectedReminderEvent, setSelectedReminderEvent] = useState(null);
@@ -150,6 +174,18 @@ function AppContent() {
   };
 
   const handleChangeTab = (tabId) => {
+    const allowed = canRoleAccessTab(userRole, tabId, {
+      businessType: merchantSettings?.businessType || 'fnb',
+      fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away'
+    });
+    if (!allowed) {
+      showToast({
+        title: `Akses Dibatasi (${getRoleLabel(userRole)})`,
+        message: `Peran ${getRoleLabel(userRole)} tidak memiliki izin membuka modul tersebut.`,
+        variant: 'warning'
+      });
+      return;
+    }
     setActiveTab(tabId);
     if (tabId === 'audit-trail') {
       refreshAuditData();
@@ -177,6 +213,356 @@ function AppContent() {
     setExpenses([]);
     setDailySalesRows([]);
     setStaffProfiles([]);
+    setTables(createDefaultTables());
+    setWaitlist([]);
+    setPosTableDraft('');
+  };
+
+  const persistTablesState = (updater) => {
+    setTables((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (!isSimulationMode) {
+        saveWorkspaceTables(getActiveCompanyId(), next);
+      }
+      return next;
+    });
+  };
+
+  const persistWaitlistState = (updater) => {
+    setWaitlist((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (!isSimulationMode) {
+        saveWorkspaceWaitlist(getActiveCompanyId(), next);
+      }
+      return next;
+    });
+  };
+
+  const syncTableOnOrderCreated = ({ tableNumber, orderChannel, orderId = null, guestName = '' }) => {
+    if (orderChannel && orderChannel !== 'dine_in') return;
+    if (!tableNumber) return;
+    const nowIso = new Date().toISOString();
+    persistTablesState((prev) => {
+      const matched = normalizeTableMatch(tableNumber, prev);
+      if (!matched) return prev;
+      return prev.map((t) => {
+        if (t.id !== matched.id) return t;
+        const alreadyOccupied = t.status === 'occupied';
+        const prevOrderIds = Array.isArray(t.activeOrderIds)
+          ? t.activeOrderIds
+          : t.activeOrderId
+          ? [t.activeOrderId]
+          : [];
+        const nextOrderIds = alreadyOccupied
+          ? [...new Set([...prevOrderIds, ...(orderId ? [orderId] : [])])]
+          : orderId
+          ? [orderId]
+          : [];
+        return {
+          ...t,
+          status: 'occupied',
+          guestName:
+            alreadyOccupied && t.guestName
+              ? t.guestName
+              : guestName || (t.status === 'reserved' ? t.guestName : 'Tamu Dine-In'),
+          partySize:
+            alreadyOccupied && t.partySize > 0
+              ? t.partySize
+              : t.partySize || t.capacity,
+          occupiedSince: alreadyOccupied && t.occupiedSince ? t.occupiedSince : nowIso,
+          activeOrderId: orderId || t.activeOrderId,
+          activeOrderIds: nextOrderIds,
+          notes: ''
+        };
+      });
+    });
+  };
+
+  const syncTableOnBillSettled = (order) => {
+    if (!order?.tableNumber) return;
+    const matched = normalizeTableMatch(order.tableNumber, tables);
+    if (!matched) return;
+
+    const remainingUnpaidCount = orders.filter(
+      (o) =>
+        String(o.id) !== String(order.id) &&
+        o.paymentStatus === 'unpaid' &&
+        o.kitchenStatus !== 'cancelled' &&
+        o.kitchenStatus !== 'cancelled_waste' &&
+        Boolean(normalizeTableMatch(o.tableNumber, [matched]))
+    ).length;
+
+    if (remainingUnpaidCount > 0) {
+      showToast({
+        title: `Bill ${order.orderNumber} lunas`,
+        message: `${matched.name} masih memiliki ${remainingUnpaidCount} pesanan tambahan yang belum lunas.`,
+        variant: 'info',
+        duration: 4500
+      });
+      return;
+    }
+
+    persistTablesState((prev) =>
+      prev.map((t) =>
+        t.id === matched.id
+          ? {
+              ...t,
+              status: 'cleaning',
+              guestName: '',
+              partySize: 0,
+              occupiedSince: null,
+              sessionClearedAt: new Date().toISOString(),
+              activeOrderId: null,
+              activeOrderIds: [],
+              notes: `Bill ${order.orderNumber} lunas — siap dibersihkan`
+            }
+          : t
+      )
+    );
+    const candidate = findBestMatchingWaitlist(matched, waitlist);
+    showToast({
+      title: `${matched.name} → Perlu Dibersihkan`,
+      message: candidate
+        ? `Bill lunas! Setelah bersih, cocok untuk antrean ${candidate.queueCode} (${candidate.guestName}, ${candidate.partySize} org).`
+        : 'Bill lunas. Klik 1-tap "Selesai Bersih" di Denah Meja saat sudah rapi.',
+      variant: 'info',
+      duration: 5000
+    });
+  };
+
+  const handleAddTable = ({ name, code, area, capacity }) => {
+    const newTbl = {
+      id: `tbl-${Date.now()}`,
+      code,
+      name,
+      area,
+      capacity: Math.max(1, Number(capacity) || 2),
+      status: 'available',
+      guestName: '',
+      partySize: 0,
+      occupiedSince: null,
+      activeOrderId: null,
+      notes: ''
+    };
+    persistTablesState((prev) => [...prev, newTbl]);
+  };
+
+  const handleUpdateTable = (tableId, patch) => {
+    persistTablesState((prev) =>
+      prev.map((t) => (t.id === tableId ? { ...t, ...patch } : t))
+    );
+  };
+
+  const handleDeleteTable = (tableId) => {
+    persistTablesState((prev) => prev.filter((t) => t.id !== tableId));
+  };
+
+  const handleUpdateTableStatus = (tableId, nextStatus, details = {}) => {
+    const nowIso = new Date().toISOString();
+    persistTablesState((prev) =>
+      prev.map((t) => {
+        if (t.id !== tableId) return t;
+        if (nextStatus === 'available') {
+          return {
+            ...t,
+            status: 'available',
+            guestName: '',
+            partySize: 0,
+            occupiedSince: null,
+            sessionClearedAt: t.sessionClearedAt || nowIso,
+            activeOrderId: null,
+            activeOrderIds: [],
+            notes: ''
+          };
+        }
+        if (nextStatus === 'cleaning') {
+          return {
+            ...t,
+            status: 'cleaning',
+            guestName: '',
+            partySize: 0,
+            occupiedSince: null,
+            sessionClearedAt: nowIso,
+            activeOrderId: null,
+            activeOrderIds: [],
+            notes: details.notes || 'Tamu selesai — perlu dibersihkan'
+          };
+        }
+        if (nextStatus === 'reserved') {
+          return {
+            ...t,
+            status: 'reserved',
+            guestName: details.guestName || t.guestName || 'Reservasi',
+            partySize: Number(details.partySize) || t.capacity,
+            occupiedSince: nowIso,
+            notes: details.notes || ''
+          };
+        }
+        // occupied
+        return {
+          ...t,
+          status: 'occupied',
+          guestName: details.guestName || t.guestName || 'Tamu Walk-in',
+          partySize: Number(details.partySize) || t.partySize || t.capacity,
+          occupiedSince: t.status === 'occupied' && t.occupiedSince ? t.occupiedSince : nowIso,
+          notes: details.notes ?? t.notes ?? ''
+        };
+      })
+    );
+  };
+
+  const handleMoveTable = async (fromTableId, toTableId) => {
+    const source = tables.find((t) => t.id === fromTableId);
+    const dest = tables.find((t) => t.id === toTableId);
+    if (!source || !dest) return;
+
+    const nowIso = new Date().toISOString();
+    const trackedIds = new Set(
+      [
+        ...(Array.isArray(source.activeOrderIds) ? source.activeOrderIds : []),
+        ...(source.activeOrderId ? [source.activeOrderId] : [])
+      ].map((id) => String(id))
+    );
+    const occTime = source.occupiedSince ? new Date(source.occupiedSince).getTime() : 0;
+    const clearedTime = source.sessionClearedAt ? new Date(source.sessionClearedAt).getTime() : 0;
+    const minOrderTime = Math.max(occTime ? occTime - 5000 : 0, clearedTime);
+
+    // Kumpulkan semua order sesi aktif pada meja asal (termasuk repeat order & Pay-First served)
+    const affectedOrders = orders
+      .filter((o) => {
+        if (o.kitchenStatus === 'cancelled' || o.kitchenStatus === 'cancelled_waste') return false;
+        if (trackedIds.has(String(o.id))) return true;
+        if (!normalizeTableMatch(o.tableNumber, [source])) return false;
+        const ordTime = new Date(o.createdAt || 0).getTime();
+        return minOrderTime > 0 ? ordTime >= minOrderTime : true;
+      })
+      .map((o) => ({
+        ...o,
+        tableNumber: dest.name,
+        updatedAt: nowIso
+      }));
+
+    const movedOrderIds = [
+      ...new Set([
+        ...Array.from(trackedIds),
+        ...affectedOrders.map((o) => String(o.id))
+      ])
+    ];
+
+    persistTablesState((prev) =>
+      prev.map((t) => {
+        if (t.id === fromTableId) {
+          return {
+            ...t,
+            status: 'cleaning',
+            guestName: '',
+            partySize: 0,
+            occupiedSince: null,
+            sessionClearedAt: nowIso,
+            activeOrderId: null,
+            activeOrderIds: [],
+            notes: `Tamu pindah ke ${dest.name}`
+          };
+        }
+        if (t.id === toTableId) {
+          return {
+            ...t,
+            status: 'occupied',
+            guestName: source.guestName || 'Tamu Pindah Meja',
+            partySize: source.partySize || dest.capacity,
+            occupiedSince: source.occupiedSince || nowIso,
+            activeOrderId: affectedOrders[affectedOrders.length - 1]?.id || source.activeOrderId || null,
+            activeOrderIds: movedOrderIds,
+            notes: `Pindah dari ${source.name}`
+          };
+        }
+        return t;
+      })
+    );
+
+    if (affectedOrders.length > 0) {
+      const updatedMap = new Map(affectedOrders.map((o) => [String(o.id), o]));
+      setOrders((prev) => prev.map((o) => updatedMap.get(String(o.id)) || o));
+      if (!isSimulationMode) {
+        for (const ord of affectedOrders) {
+          await updateOrderRecord(ord);
+        }
+      }
+    }
+
+    await handleRecordAudit({
+      actionType: 'Order Modified',
+      entityType: 'table',
+      entityId: `${source.id}->${dest.id}`,
+      entityName: `Pindah Meja ${source.name} → ${dest.name}`,
+      beforeValue: source.name,
+      afterValue: dest.name,
+      deltaLabel: `${source.name} → ${dest.name}`,
+      reason: `Perpindahan meja tamu (${source.guestName || 'Walk-in'})`
+    });
+  };
+
+  const handleAddWaitlist = ({ guestName, partySize, preferredArea, phone, notes }) => {
+    persistWaitlistState((prev) => {
+      const entry = {
+        id: `wl-${Date.now()}`,
+        queueCode: getNextQueueCode(prev),
+        guestName,
+        partySize: Math.max(1, Number(partySize) || 2),
+        preferredArea: preferredArea || 'Bebas',
+        phone: phone || '',
+        notes: notes || '',
+        status: 'waiting',
+        assignedTableId: null,
+        assignedTableName: '',
+        createdAt: new Date().toISOString(),
+        seatedAt: null
+      };
+      return [...prev, entry];
+    });
+  };
+
+  const handleSeatWaitlistGuest = (waitlistId, tableId) => {
+    const guest = waitlist.find((w) => w.id === waitlistId);
+    const targetTable = tables.find((t) => t.id === tableId);
+    if (!guest || !targetTable) return;
+    const nowIso = new Date().toISOString();
+
+    persistWaitlistState((prev) =>
+      prev.map((w) =>
+        w.id === waitlistId
+          ? {
+              ...w,
+              status: 'seated',
+              assignedTableId: targetTable.id,
+              assignedTableName: targetTable.name,
+              seatedAt: nowIso
+            }
+          : w
+      )
+    );
+
+    handleUpdateTableStatus(targetTable.id, 'occupied', {
+      guestName: guest.guestName,
+      partySize: guest.partySize,
+      notes: guest.notes || `Dari antrean ${guest.queueCode}`
+    });
+  };
+
+  const handleCancelWaitlistGuest = (waitlistId) => {
+    persistWaitlistState((prev) =>
+      prev.map((w) =>
+        w.id === waitlistId
+          ? { ...w, status: 'cancelled', seatedAt: new Date().toISOString() }
+          : w
+      )
+    );
+  };
+
+  const handleOpenPosForTable = (table) => {
+    if (!table) return;
+    setPosTableDraft(table.name);
+    handleChangeTab('pos');
   };
 
   const resolvedOutletLabel =
@@ -470,7 +856,8 @@ function AppContent() {
       const roleLabels = {
         superadmin: 'Admin',
         kasir: 'Kasir',
-        stocker: 'Stocker'
+        stocker: 'Stocker',
+        finance: 'Finance'
       };
       expectedLoginRoleRef.current = null;
       setAuthNotice(
@@ -508,6 +895,11 @@ function AppContent() {
     setIsSimulationMode(false);
     starterShowcaseAppliedRef.current = false;
     setUserRole(profile.role);
+    setActiveTab(
+      getDefaultTabForRole(profile.role, {
+        businessType: user.user_metadata?.business_type || 'fnb'
+      })
+    );
 
     const resolvedCompanyId = profile.companyId || user.user_metadata?.company_id || user.id;
     const workspace = await fetchOrInitCompanyWorkspace({
@@ -595,6 +987,9 @@ function AppContent() {
     setTransactions(Array.isArray(dbTransactions) ? dbTransactions : []);
     setExpenses(Array.isArray(dbExpenses) ? dbExpenses : []);
     setDailySalesRows(Array.isArray(dbDailySales) ? dbDailySales : []);
+    setTables(loadWorkspaceTables(resolvedCompanyId));
+    setWaitlist(loadWorkspaceWaitlist(resolvedCompanyId));
+    setPosTableDraft('');
     setStockLogs([]);
     setCurrentOperator({
       id: profile.id,
@@ -603,7 +998,7 @@ function AppContent() {
       role: profile.role,
       outlet: profile.outletName,
       shiftActive: true,
-      isAuthenticatedEmployee: profile.role === 'kasir' || profile.role === 'stocker'
+      isAuthenticatedEmployee: ['kasir', 'stocker', 'finance'].includes(profile.role)
     });
 
     if (!activeSessionIdRef.current) {
@@ -618,11 +1013,9 @@ function AppContent() {
       activeSessionIdRef.current = ses?.id || null;
     }
 
-    if (profile.role === 'stocker') {
-      setActiveTab(resolvedBusinessType === 'retail' ? 'menu-management' : 'inventory');
-    } else {
-      setActiveTab('pos');
-    }
+    setActiveTab(
+      getDefaultTabForRole(profile.role, { businessType: resolvedBusinessType })
+    );
   };
 
   useEffect(() => {
@@ -917,6 +1310,15 @@ function AppContent() {
     setStockLogs(simAnalytics.stockLogs);
     setDailySalesRows([]);
     setOrders([]);
+    if (nextBusinessType === 'fnb' && resolvedFnbMode !== 'take_away_only') {
+      const simTableData = createSimulationTablesAndWaitlist();
+      setTables(simTableData.tables);
+      setWaitlist(simTableData.waitlist);
+    } else {
+      setTables(createDefaultTables());
+      setWaitlist([]);
+    }
+    setPosTableDraft('');
     const nextSettings = {
       ...merchantSettings,
       businessType: nextBusinessType,
@@ -975,7 +1377,8 @@ function AppContent() {
     const roleNames = {
       superadmin: 'Admin',
       kasir: 'Kasir',
-      stocker: 'Petugas Gudang'
+      stocker: 'Petugas Gudang',
+      finance: 'Staf Finance'
     };
 
     setUserRole(nextRole);
@@ -988,14 +1391,13 @@ function AppContent() {
       isAuthenticatedEmployee: false
     }));
 
-    if (nextRole === 'kasir' && !['pos', 'menu-management'].includes(activeTab)) {
-      setActiveTab('pos');
-    } else if (nextRole === 'stocker') {
-      const allowedStockerTabs =
-        businessType === 'retail' ? ['menu-management', 'alerts'] : ['inventory', 'alerts'];
-      if (!allowedStockerTabs.includes(activeTab)) {
-        setActiveTab(allowedStockerTabs[0]);
-      }
+    if (
+      !canRoleAccessTab(nextRole, activeTab, {
+        businessType,
+        fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away'
+      })
+    ) {
+      setActiveTab(getDefaultTabForRole(nextRole, { businessType }));
     }
   };
 
@@ -1106,6 +1508,11 @@ function AppContent() {
       }
     }
 
+    syncTableOnOrderCreated({
+      tableNumber,
+      orderChannel: resolvedDefaultChannel
+    });
+
     showToast({
       title: 'Transaksi POS tercatat',
       message: starterDeducted
@@ -1206,6 +1613,13 @@ function AppContent() {
     if (!isSimulationMode) {
       createOrderRecord(finalOrder);
     }
+    if (finalOrder.orderChannel === 'dine_in') {
+      syncTableOnOrderCreated({
+        tableNumber: finalOrder.tableNumber,
+        orderChannel: finalOrder.orderChannel,
+        orderId: finalOrder.id
+      });
+    }
 
     if (shouldDeductNow) {
       const reqs = computeBomRequirementsForItems(items, ingredients);
@@ -1233,6 +1647,8 @@ function AppContent() {
       if (isSimulationMode) {
         const simTx = {
           id: `SIM-TX-${Date.now()}`,
+          order_id: finalOrder.id,
+          order_number: finalOrder.orderNumber,
           total_amount: finalOrder.totalAmount,
           items: finalOrder.items,
           table_number: finalOrder.tableNumber,
@@ -1253,6 +1669,8 @@ function AppContent() {
           finalOrder.tableNumber,
           finalOrder.paymentMethod,
           {
+            orderId: finalOrder.id,
+            orderNumber: finalOrder.orderNumber,
             orderChannel: finalOrder.orderChannel,
             paymentFlow: finalOrder.paymentFlow,
             paymentStatus: 'paid',
@@ -1284,8 +1702,12 @@ function AppContent() {
     if (!order) return;
     let nextStockDeducted = order.stockDeducted;
 
-    // Jika masuk ke 'preparing' (misal order Closed Kitchen baru mulai dimasak), potong stok bahan sekarang
-    if (nextStatus === 'preparing' && !order.stockDeducted && subscriptionPlan !== 'starter') {
+    // Jika mulai dimasak atau langsung diselesaikan (1-klik Selesai) namun stok belum dipotong, potong stok bahan sekarang
+    if (
+      ['preparing', 'ready', 'served'].includes(nextStatus) &&
+      !order.stockDeducted &&
+      subscriptionPlan !== 'starter'
+    ) {
       const reqs = computeBomRequirementsForItems(order.items, ingredients);
       await applyStockDeltas(reqs, {
         movementType: 'BOM_SALE',
@@ -1336,6 +1758,65 @@ function AppContent() {
     setOrders((prev) => prev.map((o) => (o.id === order.id ? updatedOrder : o)));
     if (!isSimulationMode) {
       await updateOrderRecord(updatedOrder);
+    }
+
+    // Sinkronkan status meja jika pesanan dibatalkan agar meja tidak nyangkut Terisi tanpa pesanan
+    if (order?.tableNumber) {
+      const matchedTbl = normalizeTableMatch(order.tableNumber, tables);
+      if (matchedTbl && matchedTbl.status === 'occupied') {
+        const occTime = matchedTbl.occupiedSince
+          ? new Date(matchedTbl.occupiedSince).getTime()
+          : 0;
+        const clearedTime = matchedTbl.sessionClearedAt
+          ? new Date(matchedTbl.sessionClearedAt).getTime()
+          : 0;
+        const minOrderTime = Math.max(occTime ? occTime - 5000 : 0, clearedTime);
+        const remainingOrders = orders.filter((o) => {
+          if (String(o.id) === String(order.id)) return false;
+          if (o.kitchenStatus === 'cancelled' || o.kitchenStatus === 'cancelled_waste') {
+            return false;
+          }
+          if (!normalizeTableMatch(o.tableNumber, [matchedTbl])) return false;
+          const ordTime = new Date(o.createdAt || 0).getTime();
+          return minOrderTime > 0 ? ordTime >= minOrderTime : true;
+        });
+
+        const nowIso = new Date().toISOString();
+        persistTablesState((prev) =>
+          prev.map((t) => {
+            if (t.id !== matchedTbl.id) return t;
+            const nextIds = (Array.isArray(t.activeOrderIds) ? t.activeOrderIds : []).filter(
+              (id) => String(id) !== String(order.id)
+            );
+            if (remainingOrders.length > 0) {
+              return {
+                ...t,
+                activeOrderIds: nextIds,
+                activeOrderId:
+                  String(t.activeOrderId) === String(order.id)
+                    ? remainingOrders[remainingOrders.length - 1]?.id || null
+                    : t.activeOrderId
+              };
+            }
+            // Tidak ada pesanan tersisa di meja ini
+            const nextTableStatus = condition === 'after_cooking' ? 'cleaning' : 'available';
+            return {
+              ...t,
+              status: nextTableStatus,
+              guestName: '',
+              partySize: 0,
+              occupiedSince: null,
+              sessionClearedAt: nowIso,
+              activeOrderId: null,
+              activeOrderIds: [],
+              notes:
+                nextTableStatus === 'cleaning'
+                  ? `Order ${order.orderNumber} dibatalkan (pasca-proses)`
+                  : ''
+            };
+          })
+        );
+      }
     }
 
     await handleRecordAudit({
@@ -1460,6 +1941,65 @@ function AppContent() {
       await updateOrderRecord(updatedOrder);
     }
 
+    // Sinkronkan status meja jika pesanan dibatalkan agar meja tidak nyangkut Terisi tanpa pesanan
+    if (order?.tableNumber) {
+      const matchedTbl = normalizeTableMatch(order.tableNumber, tables);
+      if (matchedTbl && matchedTbl.status === 'occupied') {
+        const occTime = matchedTbl.occupiedSince
+          ? new Date(matchedTbl.occupiedSince).getTime()
+          : 0;
+        const clearedTime = matchedTbl.sessionClearedAt
+          ? new Date(matchedTbl.sessionClearedAt).getTime()
+          : 0;
+        const minOrderTime = Math.max(occTime ? occTime - 5000 : 0, clearedTime);
+        const remainingOrders = orders.filter((o) => {
+          if (String(o.id) === String(order.id)) return false;
+          if (o.kitchenStatus === 'cancelled' || o.kitchenStatus === 'cancelled_waste') {
+            return false;
+          }
+          if (!normalizeTableMatch(o.tableNumber, [matchedTbl])) return false;
+          const ordTime = new Date(o.createdAt || 0).getTime();
+          return minOrderTime > 0 ? ordTime >= minOrderTime : true;
+        });
+
+        const nowIso = new Date().toISOString();
+        persistTablesState((prev) =>
+          prev.map((t) => {
+            if (t.id !== matchedTbl.id) return t;
+            const nextIds = (Array.isArray(t.activeOrderIds) ? t.activeOrderIds : []).filter(
+              (id) => String(id) !== String(order.id)
+            );
+            if (remainingOrders.length > 0) {
+              return {
+                ...t,
+                activeOrderIds: nextIds,
+                activeOrderId:
+                  String(t.activeOrderId) === String(order.id)
+                    ? remainingOrders[remainingOrders.length - 1]?.id || null
+                    : t.activeOrderId
+              };
+            }
+            // Tidak ada pesanan tersisa di meja ini
+            const nextTableStatus = condition === 'after_cooking' ? 'cleaning' : 'available';
+            return {
+              ...t,
+              status: nextTableStatus,
+              guestName: '',
+              partySize: 0,
+              occupiedSince: null,
+              sessionClearedAt: nowIso,
+              activeOrderId: null,
+              activeOrderIds: [],
+              notes:
+                nextTableStatus === 'cleaning'
+                  ? `Order ${order.orderNumber} dibatalkan (pasca-proses)`
+                  : ''
+            };
+          })
+        );
+      }
+    }
+
     await handleRecordAudit({
       actionType: 'Order Void/Cancelled',
       entityType: 'order',
@@ -1576,6 +2116,8 @@ function AppContent() {
         updated.tableNumber,
         method,
         {
+          orderId: updated.id,
+          orderNumber: updated.orderNumber,
           orderChannel: updated.orderChannel,
           paymentFlow: 'pay_later',
           paymentStatus: 'paid',
@@ -1601,6 +2143,8 @@ function AppContent() {
     } else {
       const simTx = {
         id: `SIM-TX-BILL-${Date.now()}`,
+        order_id: updated.id,
+        order_number: updated.orderNumber,
         total_amount: updated.totalAmount,
         items: updated.items,
         table_number: updated.tableNumber,
@@ -1615,6 +2159,139 @@ function AppContent() {
       };
       setTransactions((prev) => [simTx, ...prev]);
     }
+    syncTableOnBillSettled(updated);
+  };
+
+  const handleChangePaymentMethod = async ({ transaction = null, order = null, toMethod, reason = '' }) => {
+    const normalizedTo = normalizePaymentMethodKey(toMethod);
+
+    // Cari pasangan transaksi <-> order agar keduanya tetap sinkron tanpa menggandakan nominal
+    let matchedTx = transaction;
+    let matchedOrder = order;
+
+    if (!matchedOrder && matchedTx) {
+      matchedOrder =
+        orders.find((o) => {
+          if (matchedTx.order_id && String(o.id) === String(matchedTx.order_id)) return true;
+          if (matchedTx.order_number && o.orderNumber === matchedTx.order_number) return true;
+          const txTime = new Date(matchedTx.created_at || 0).getTime();
+          const ordTime = new Date(o.createdAt || 0).getTime();
+          return (
+            Number(o.totalAmount || 0) === Number(matchedTx.total_amount || 0) &&
+            (o.tableNumber || '') === (matchedTx.table_number || '') &&
+            Math.abs(txTime - ordTime) <= 120000
+          );
+        }) || null;
+    }
+
+    if (!matchedTx && matchedOrder) {
+      matchedTx =
+        transactions.find((tx) => {
+          if (tx.order_id && String(tx.order_id) === String(matchedOrder.id)) return true;
+          if (tx.order_number && tx.order_number === matchedOrder.orderNumber) return true;
+          const txTime = new Date(tx.created_at || 0).getTime();
+          const ordTime = new Date(matchedOrder.createdAt || 0).getTime();
+          return (
+            Number(tx.total_amount || 0) === Number(matchedOrder.totalAmount || 0) &&
+            (tx.table_number || '') === (matchedOrder.tableNumber || '') &&
+            Math.abs(txTime - ordTime) <= 120000
+          );
+        }) || null;
+    }
+
+    const normalizedFrom = normalizePaymentMethodKey(
+      matchedTx?.payment_method || matchedOrder?.paymentMethod || 'cash'
+    );
+    if (normalizedFrom === normalizedTo) {
+      return { success: false };
+    }
+
+    const fromLabel = formatPaymentMethodLabel(normalizedFrom);
+    const toLabel = formatPaymentMethodLabel(normalizedTo);
+    const amount = Number(matchedTx?.total_amount ?? matchedOrder?.totalAmount ?? 0);
+    const operatorName = currentOperator?.name || 'Kasir Aktif';
+    const operatorRole = currentOperator?.role || userRole || 'kasir';
+    const cleanReason =
+      String(reason || '').trim() ||
+      `Pelanggan mengganti metode pembayaran dari ${fromLabel} ke ${toLabel}`;
+
+    const serviceRes = await updateTransactionPaymentMethod({
+      transactionId: matchedTx?.id || null,
+      fromMethod: normalizedFrom,
+      toMethod: normalizedTo,
+      reason: cleanReason,
+      operatorName,
+      operatorRole,
+      existingMeta: matchedTx || {}
+    });
+
+    let updatedTransaction = null;
+    if (matchedTx) {
+      updatedTransaction = {
+        ...matchedTx,
+        ...serviceRes.updatedMeta,
+        payment_method: normalizedTo
+      };
+      setTransactions((prev) =>
+        prev.map((tx) => (String(tx.id) === String(matchedTx.id) ? updatedTransaction : tx))
+      );
+    }
+
+    let updatedOrder = null;
+    if (matchedOrder) {
+      const prevPmHistory = Array.isArray(matchedOrder.paymentMethodHistory)
+        ? matchedOrder.paymentMethodHistory
+        : [];
+      const prevRevHistory = Array.isArray(matchedOrder.revisionHistory)
+        ? matchedOrder.revisionHistory
+        : [];
+      const revisionEntry = {
+        id: serviceRes.historyEntry.id,
+        summary: `Ganti Metode: ${fromLabel} → ${toLabel}`,
+        reason: cleanReason,
+        operatorName,
+        createdAt: serviceRes.historyEntry.changedAt
+      };
+      updatedOrder = {
+        ...matchedOrder,
+        paymentMethod: normalizedTo,
+        originalPaymentMethod: matchedOrder.originalPaymentMethod || normalizedFrom,
+        paymentMethodHistory: [serviceRes.historyEntry, ...prevPmHistory],
+        revisionHistory: [revisionEntry, ...prevRevHistory],
+        updatedAt: serviceRes.historyEntry.changedAt
+      };
+      setOrders((prev) => prev.map((o) => (o.id === matchedOrder.id ? updatedOrder : o)));
+      if (!isSimulationMode) {
+        await updateOrderRecord(updatedOrder);
+      }
+    }
+
+    const entityLabel =
+      matchedOrder?.orderNumber ||
+      (matchedTx?.id ? `#${String(matchedTx.id).slice(-6)}` : 'Transaksi');
+
+    await handleRecordAudit({
+      actionType: 'Payment Method Changed',
+      entityType: 'transaction',
+      entityId: String(matchedTx?.id || matchedOrder?.id || ''),
+      entityName: `Rekonsiliasi Bayar ${entityLabel}`,
+      beforeValue: fromLabel,
+      afterValue: toLabel,
+      deltaLabel: `${fromLabel} → ${toLabel} (Rp ${amount.toLocaleString('id-ID')})`,
+      reason: cleanReason
+    });
+
+    showToast({
+      title: `Metode bayar diperbarui ke ${toLabel}`,
+      message: `Rp ${amount.toLocaleString('id-ID')} dipindahkan dari rekap ${fromLabel} ke ${toLabel} tanpa nominal ganda.`,
+      variant: 'success'
+    });
+
+    return {
+      success: true,
+      updatedTransaction,
+      updatedOrder
+    };
   };
 
   const handleReceiveClosedKitchenDemo = () => {
@@ -1814,6 +2491,11 @@ function AppContent() {
               onLoginSuccess={() => {
                 setAuthNotice('');
                 setIsSimulationMode(false);
+                if (expectedLoginRoleRef.current) {
+                  setActiveTab(
+                    getDefaultTabForRole(expectedLoginRoleRef.current, { businessType })
+                  );
+                }
                 setCurrentView('app');
               }}
               externalError={authNotice}
@@ -1822,7 +2504,14 @@ function AppContent() {
         );
 
       case 'app':
-      default:
+      default: {
+        const effectiveActiveTab = canRoleAccessTab(userRole, activeTab, {
+          businessType,
+          fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away'
+        })
+          ? activeTab
+          : getDefaultTabForRole(userRole, { businessType });
+
         return (
           <motion.div
             key="app"
@@ -1835,11 +2524,12 @@ function AppContent() {
             <div className="min-h-screen w-full overflow-x-clip bg-[#FAFAFA] text-[#141414] font-sans flex flex-col lg:flex-row relative selection:bg-[#F59E0B] selection:text-[#141414]">
               {/* Navbar Samping */}
               <DashboardNavbar
-                activeTab={activeTab}
+                activeTab={effectiveActiveTab}
                 setActiveTab={handleChangeTab}
                 alertCount={alertCount}
                 lowStockCount={lowStockCount}
                 retailLowStockCount={retailLowStockCount}
+                waitlistCount={waitlist.filter((w) => w.status === 'waiting').length}
                 businessType={businessType}
                 fnbServiceMode={merchantSettings?.fnbServiceMode || 'dine_in_take_away'}
                 userRole={userRole}
@@ -2160,13 +2850,17 @@ function AppContent() {
 
                   <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
                     <motion.div
-                      key={`${activeTab}-${subscriptionPlan}`}
+                      key={`${effectiveActiveTab}-${subscriptionPlan}`}
                       initial={{ opacity: 0, y: 15 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -15 }}
                       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                     >
-                      {activeTab === 'pos' && (
+                      {effectiveActiveTab === 'pos' &&
+                        canRoleAccessTab(userRole, 'pos', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) && (
                         <PosModule
                           products={products}
                           ingredients={ingredients}
@@ -2183,12 +2877,53 @@ function AppContent() {
                           onModifyOrder={handleModifyOrder}
                           onCancelOrder={handleCancelOrder}
                           onSettleOpenBill={handleSettleOpenBill}
+                          onChangePaymentMethod={handleChangePaymentMethod}
                           onReceiveClosedKitchenDemo={handleReceiveClosedKitchenDemo}
+                          tables={tables}
+                          externalTableLabel={posTableDraft}
+                          onExternalTableLabelChange={setPosTableDraft}
+                          onOpenTableMap={
+                            canRoleAccessTab(userRole, 'tables', {
+                              businessType,
+                              fnbServiceMode: merchantSettings?.fnbServiceMode
+                            })
+                              ? () => handleChangeTab('tables')
+                              : undefined
+                          }
                           isSimulationMode={isSimulationMode}
                         />
                       )}
 
-                      {activeTab === 'self-order' &&
+                      {effectiveActiveTab === 'tables' &&
+                        canRoleAccessTab(userRole, 'tables', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) && (
+                          <TableQueueModule
+                            tables={tables}
+                            waitlist={waitlist}
+                            orders={orders}
+                            merchantSettings={merchantSettings}
+                            userRole={userRole}
+                            onAddTable={handleAddTable}
+                            onUpdateTable={handleUpdateTable}
+                            onDeleteTable={handleDeleteTable}
+                            onUpdateTableStatus={handleUpdateTableStatus}
+                            onMoveTable={handleMoveTable}
+                            onAddWaitlist={handleAddWaitlist}
+                            onSeatWaitlistGuest={handleSeatWaitlistGuest}
+                            onCancelWaitlistGuest={handleCancelWaitlistGuest}
+                            onOpenPosForTable={handleOpenPosForTable}
+                            onSettleOpenBill={handleSettleOpenBill}
+                            onTransitionOrderKitchenStatus={handleTransitionOrderKitchenStatus}
+                          />
+                        )}
+
+                      {effectiveActiveTab === 'self-order' &&
+                        canRoleAccessTab(userRole, 'self-order', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) &&
                         (businessType === 'retail' ||
                         (businessType === 'fnb' &&
                           merchantSettings?.fnbServiceMode === 'take_away_only') ? (
@@ -2228,12 +2963,31 @@ function AppContent() {
                           <SelfOrderModule
                             products={products}
                             ingredients={ingredients}
-                            onCheckout={handleCheckout}
+                            tables={tables}
+                            onCheckout={async (cartItems, tableLabel) => {
+                              const flow = merchantSettings?.paymentFlow || 'pay_first';
+                              await handlePlaceWorkflowOrder({
+                                items: cartItems,
+                                orderChannel: 'dine_in',
+                                paymentFlow: flow,
+                                paymentMethod: flow === 'pay_later' ? 'open_bill' : 'qris',
+                                tableNumber: tableLabel
+                              });
+                              showToast({
+                                title: `Pesanan QR ${tableLabel} masuk`,
+                                message: 'Order otomatis tercatat di Dapur & Bill serta Denah Meja.',
+                                variant: 'success'
+                              });
+                            }}
                             setActiveTab={setActiveTab}
                           />
                         ))}
 
-                      {activeTab === 'menu-management' && (userRole !== 'stocker' || businessType === 'retail') && (
+                      {effectiveActiveTab === 'menu-management' &&
+                        canRoleAccessTab(userRole, 'menu-management', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) && (
                         <MenuManagementModule
                           products={products}
                           setProducts={setProducts}
@@ -2252,7 +3006,11 @@ function AppContent() {
                         />
                       )}
 
-                      {activeTab === 'inventory' &&
+                      {effectiveActiveTab === 'inventory' &&
+                        canRoleAccessTab(userRole, 'inventory', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
                             'Stok Gudang & Potong Resep Otomatis',
@@ -2284,7 +3042,11 @@ function AppContent() {
                           />
                         ))}
 
-                      {activeTab === 'alerts' &&
+                      {effectiveActiveTab === 'alerts' &&
+                        canRoleAccessTab(userRole, 'alerts', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
                             'Peringatan Stok Habis & Bahan Hampir Basi',
@@ -2304,7 +3066,7 @@ function AppContent() {
                           />
                         ))}
 
-                      {activeTab === 'employees' && (
+                      {effectiveActiveTab === 'employees' && userRole === 'superadmin' && (
                         <EmployeeModule
                           subscriptionPlan={subscriptionPlan}
                           onUpgradePlan={isSimulationMode ? setSubscriptionPlan : undefined}
@@ -2313,7 +3075,11 @@ function AppContent() {
                         />
                       )}
 
-                      {activeTab === 'reporting' && (
+                      {effectiveActiveTab === 'reporting' &&
+                        canRoleAccessTab(userRole, 'reporting', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) && (
                         <ReportingModule
                           subscriptionPlan={subscriptionPlan}
                           activeOutlet={activeOutlet}
@@ -2327,11 +3093,16 @@ function AppContent() {
                           externalDailyRows={dailySalesRows}
                           externalExpenses={expenses}
                           onExternalExpensesChange={setExpenses}
+                          onChangePaymentMethod={handleChangePaymentMethod}
                           currentOperator={currentOperator}
                         />
                       )}
 
-                      {activeTab === 'profitability' &&
+                      {effectiveActiveTab === 'profitability' &&
+                        canRoleAccessTab(userRole, 'profitability', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
                             'Analisis Keuntungan & Saran AI',
@@ -2349,14 +3120,18 @@ function AppContent() {
                             priceHistory={priceHistory}
                             stockMovements={stockMovements}
                             seasonalEvents={seasonalEvents}
-                            onNavigateTab={setActiveTab}
+                            onNavigateTab={handleChangeTab}
                             businessType={businessType}
                             isSimulationMode={isSimulationMode}
                             externalTransactions={transactions}
                           />
                         ))}
 
-                      {activeTab === 'seasonal-analytics' &&
+                      {effectiveActiveTab === 'seasonal-analytics' &&
+                        canRoleAccessTab(userRole, 'seasonal-analytics', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
                             'Analisis Hari Besar & Perkiraan Stok',
@@ -2375,7 +3150,7 @@ function AppContent() {
                             seasonalEvents={seasonalEvents}
                             setSeasonalEvents={setSeasonalEvents}
                             currentOperator={currentOperator}
-                            onNavigateTab={setActiveTab}
+                            onNavigateTab={handleChangeTab}
                             onOpenHolidayReminder={setSelectedReminderEvent}
                             businessType={businessType}
                             isSimulationMode={isSimulationMode}
@@ -2384,7 +3159,11 @@ function AppContent() {
                           />
                         ))}
 
-                      {activeTab === 'audit-trail' &&
+                      {effectiveActiveTab === 'audit-trail' &&
+                        canRoleAccessTab(userRole, 'audit-trail', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                        }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
                             'Catatan Aktivitas & Riwayat Karyawan',
@@ -2411,6 +3190,7 @@ function AppContent() {
             </div>
           </motion.div>
         );
+      }
     }
   };
 
