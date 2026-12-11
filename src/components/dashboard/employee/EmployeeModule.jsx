@@ -30,6 +30,7 @@ import {
   Landmark
 } from 'lucide-react';
 import { ROLE_META, getRoleLabel } from '../../../utils/roleAccess';
+import EnterpriseBranchModal from '../inventory/EnterpriseBranchModal';
 import {
   fetchStaffProfiles,
   createSingleEmployeeAccount,
@@ -53,7 +54,11 @@ export default function EmployeeModule({
   subscriptionPlan = 'pro',
   onUpgradePlan,
   onRecordAudit,
-  isSimulationMode = false
+  isSimulationMode = false,
+  enterpriseLocations = [],
+  onAddOutletLocation,
+  onRenameOutletLocation,
+  onDeleteOutletLocation
 }) {
   const [employees, setEmployees] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -79,13 +84,17 @@ export default function EmployeeModule({
     email: '',
     password: '',
     role: 'kasir',
-    outletName: 'Cabang Utama - Makassar'
+    outletName: 'Utama',
+    locationId: ''
   });
 
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [deleteError, setDeleteError] = useState(null);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [quickOutletName, setQuickOutletName] = useState('');
+  const [isCreatingOutlet, setIsCreatingOutlet] = useState(false);
+  const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
 
   const RLS_DELETE_SQL = `CREATE POLICY "Allow delete user_roles" ON public.user_roles\nFOR DELETE TO anon, authenticated USING (role <> 'superadmin');`;
 
@@ -216,13 +225,21 @@ export default function EmployeeModule({
         result = { success: false, message: nameValidation.message };
       } else {
         const cleanEmail = usernameToInternalAuthEmail(nameValidation.cleanName);
+        const selectedSimLoc =
+          enterpriseLocations.find((l) => l.id === newEmployee.locationId) ||
+          (newEmployee.role === 'kasir'
+            ? enterpriseLocations.find((l) => l.type === 'outlet')
+            : null);
         const createdEmp = {
           id: `SIM-EMP-${Date.now()}`,
           email: cleanEmail,
           username: nameValidation.cleanName,
           role: newEmployee.role,
           fullName: nameValidation.cleanName,
-          outletName: 'Utama',
+          outletName: selectedSimLoc?.name || 'Utama',
+          locationId: selectedSimLoc?.id || '',
+          locationType:
+            newEmployee.role === 'kasir' ? 'outlet' : selectedSimLoc?.type || '',
           isActive: true,
           status: 'active',
           deactivatedAt: null,
@@ -232,11 +249,34 @@ export default function EmployeeModule({
         result = { success: true, employee: createdEmp };
       }
     } else {
+      const selectedLoc =
+        enterpriseLocations.find((l) => l.id === newEmployee.locationId) ||
+        enterpriseLocations.find((l) => l.type === 'outlet') ||
+        null;
+      if (
+        subscriptionPlan === 'enterprise' &&
+        enterpriseLocations.length > 0 &&
+        (newEmployee.role === 'stocker' || newEmployee.role === 'kasir') &&
+        !newEmployee.locationId
+      ) {
+        setErrorMessage(
+          newEmployee.role === 'stocker'
+            ? 'Pilih penempatan Stocker terlebih dahulu: Gudang Pusat (Warehouse) atau Cabang (Outlet).'
+            : 'Pilih lokasi Outlet untuk Kasir terlebih dahulu.'
+        );
+        setIsSubmitting(false);
+        return;
+      }
+      const resolvedLocType =
+        newEmployee.role === 'kasir' ? 'outlet' : selectedLoc?.type || 'outlet';
       result = await createSingleEmployeeAccount({
         username: newEmployee.fullName,
         password: newEmployee.password,
         role: newEmployee.role,
         fullName: newEmployee.fullName,
+        outletName: selectedLoc?.name || newEmployee.outletName || 'Utama',
+        locationId: selectedLoc?.id || '',
+        locationType: resolvedLocType,
         existingEmployees: employees
       });
     }
@@ -339,7 +379,9 @@ export default function EmployeeModule({
       ...emp,
       editFullName: emp.fullName || '',
       editRole: emp.role || 'kasir',
-      editOutlet: emp.outletName || 'Cabang Utama - Makassar'
+      editOutlet: emp.outletName || 'Utama',
+      editLocationId: emp.locationId || '',
+      editLocationType: emp.locationType || ''
     });
   };
 
@@ -353,6 +395,14 @@ export default function EmployeeModule({
       setEditError('Jabatan Stocker Gudang memerlukan Paket Pro / Enterprise.');
       return;
     }
+
+    const matchedEditLoc =
+      enterpriseLocations.find((l) => l.id === editingEmp.editLocationId) || null;
+    const resolvedEditOutlet = matchedEditLoc?.name || editingEmp.editOutlet;
+    const resolvedEditLocType =
+      editingEmp.editRole === 'kasir'
+        ? 'outlet'
+        : matchedEditLoc?.type || editingEmp.editLocationType || '';
 
     setIsSavingEdit(true);
     let result;
@@ -369,7 +419,9 @@ export default function EmployeeModule({
           ...editingEmp,
           fullName: nameValidation.cleanName,
           role: editingEmp.editRole,
-          outletName: editingEmp.editOutlet
+          outletName: resolvedEditOutlet,
+          locationId: matchedEditLoc?.id || editingEmp.editLocationId || '',
+          locationType: resolvedEditLocType
         };
         setEmployees((prev) =>
           prev.map((item) =>
@@ -383,7 +435,9 @@ export default function EmployeeModule({
         employee: editingEmp,
         fullName: editingEmp.editFullName,
         role: editingEmp.editRole,
-        outletName: editingEmp.editOutlet,
+        outletName: resolvedEditOutlet,
+        locationId: matchedEditLoc?.id || editingEmp.editLocationId || '',
+        locationType: resolvedEditLocType,
         existingEmployees: employees
       });
     }
@@ -475,6 +529,197 @@ export default function EmployeeModule({
     });
   };
 
+  const renderEnterpriseLocationPicker = ({ role, locationId, onSelectLocation }) => {
+    if (subscriptionPlan !== 'enterprise' || enterpriseLocations.length === 0) return null;
+    if (role !== 'stocker' && role !== 'kasir') return null;
+
+    const warehouseLoc = enterpriseLocations.find((l) => l.type === 'warehouse') || null;
+    const outletLocs = enterpriseLocations.filter((l) => l.type === 'outlet');
+    const selectedLoc = enterpriseLocations.find((l) => l.id === locationId) || null;
+    const isWarehouseSelected = selectedLoc?.type === 'warehouse';
+    const isOutletSelected = selectedLoc?.type === 'outlet';
+
+    const handleQuickCreateOutlet = async () => {
+      const clean = quickOutletName.trim();
+      if (!clean || !onAddOutletLocation) return;
+      setIsCreatingOutlet(true);
+      try {
+        const created = await onAddOutletLocation(clean);
+        setQuickOutletName('');
+        if (created) onSelectLocation(created);
+      } finally {
+        setIsCreatingOutlet(false);
+      }
+    };
+
+    return (
+      <div className="mt-3 space-y-2.5">
+        <label className="block text-xs font-bold text-[#141414]">
+          {role === 'stocker'
+            ? 'Pilih Tugas & Lokasi Stocker (Wajib)'
+            : 'Pilih Cabang Tugas Kasir (Enterprise)'}
+        </label>
+
+        {role === 'stocker' ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {warehouseLoc && (
+                <button
+                  type="button"
+                  onClick={() => onSelectLocation(warehouseLoc)}
+                  className={`p-3 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                    isWarehouseSelected
+                      ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414] shadow-sm'
+                      : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#141414]">
+                      <Package size={14} className="text-[#D97706]" />
+                      Stocker Gudang Pusat
+                    </span>
+                    <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#141414] text-[#F59E0B]">
+                      WAREHOUSE
+                    </span>
+                  </div>
+                  <p className="text-[10px] leading-relaxed text-[#52525B]">
+                    Atur barang masuk Gudang Pusat &amp; kirim stok ke cabang-cabang.
+                  </p>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={outletLocs.length === 0}
+                onClick={() => {
+                  if (outletLocs.length > 0) {
+                    onSelectLocation(isOutletSelected && selectedLoc ? selectedLoc : outletLocs[0]);
+                  }
+                }}
+                className={`p-3 rounded-xl border-2 text-left transition-all ${
+                  outletLocs.length === 0
+                    ? 'bg-zinc-100 border-zinc-200 text-zinc-400 cursor-not-allowed opacity-75'
+                    : isOutletSelected
+                    ? 'bg-emerald-50 border-emerald-500 text-[#141414] shadow-sm cursor-pointer'
+                    : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100 cursor-pointer'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#141414]">
+                    <Store size={14} className="text-emerald-600" />
+                    Stocker Cabang
+                  </span>
+                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-700 text-white">
+                    OUTLET
+                  </span>
+                </div>
+                <p className="text-[10px] leading-relaxed text-[#52525B]">
+                  {outletLocs.length === 0
+                    ? 'Buat cabang dulu di bawah sebelum mendaftarkan Stocker Cabang.'
+                    : 'Konfirmasi kiriman dari Gudang Pusat & kelola stok cabang.'}
+                </p>
+              </button>
+            </div>
+
+            {isOutletSelected && outletLocs.length > 0 && (
+              <div className="bg-[#FAFAFA] border border-zinc-200 rounded-xl p-2.5">
+                <p className="text-[10px] font-bold text-[#52525B] mb-1.5">
+                  Pilih Cabang Spesifik:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {outletLocs.map((loc) => (
+                    <button
+                      key={loc.id}
+                      type="button"
+                      onClick={() => onSelectLocation(loc)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                        selectedLoc?.id === loc.id
+                          ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                          : 'bg-white text-[#52525B] border-zinc-200 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <MapPin size={11} />
+                      {loc.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        ) : outletLocs.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {outletLocs.map((loc) => (
+              <button
+                key={loc.id}
+                type="button"
+                onClick={() => onSelectLocation(loc)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  selectedLoc?.id === loc.id
+                    ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                    : 'bg-[#FAFAFA] text-[#52525B] border-zinc-200 hover:bg-zinc-100'
+                }`}
+              >
+                <Store size={13} />
+                {loc.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {outletLocs.length === 0 && onAddOutletLocation && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+            <p className="text-[11px] font-bold text-amber-950">
+              Belum ada cabang outlet yang dibuat. Buat cabang pertama Anda di sini:
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Nama cabang (mis. Cabang Sudirman)"
+                value={quickOutletName}
+                onChange={(e) => setQuickOutletName(e.target.value)}
+                className="flex-1 bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-xs font-bold text-[#141414]"
+              />
+              <button
+                type="button"
+                disabled={!quickOutletName.trim() || isCreatingOutlet}
+                onClick={handleQuickCreateOutlet}
+                className="px-3 py-1.5 rounded-lg bg-[#141414] text-[#F59E0B] text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                {isCreatingOutlet ? 'Menyimpan...' : '+ Buat Cabang'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`rounded-xl px-3 py-2 text-[11px] border flex items-center gap-2 ${
+            selectedLoc
+              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <Monitor size={14} className="shrink-0" />
+          <span>
+            {selectedLoc ? (
+              <>
+                Saat login, akun ini otomatis masuk ke:{' '}
+                <strong>
+                  {selectedLoc.type === 'warehouse'
+                    ? `Dashboard Gudang Pusat (${selectedLoc.name})`
+                    : role === 'kasir'
+                    ? `POS Kasir (${selectedLoc.name})`
+                    : `Dashboard Stok Cabang (${selectedLoc.name})`}
+                </strong>
+              </>
+            ) : (
+              'Belum dipilih — klik salah satu kartu lokasi di atas sebelum menyimpan.'
+            )}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 pb-16">
       {/* HEADER */}
@@ -524,6 +769,19 @@ export default function EmployeeModule({
             <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
             <span className="hidden sm:inline">Muat Ulang</span>
           </button>
+
+          {subscriptionPlan === 'enterprise' && (
+            <button
+              type="button"
+              onClick={() => setIsBranchModalOpen(true)}
+              className="bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-sm inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Store size={15} />
+              <span>
+                Kelola Cabang ({enterpriseLocations.filter((l) => l.type === 'outlet').length})
+              </span>
+            </button>
+          )}
 
           {starterLimitReached && onUpgradePlan ? (
             <button
@@ -756,12 +1014,21 @@ export default function EmployeeModule({
                     const isRowDeleting = deletingId === (emp.id || emp.email);
                     const isSuperadmin = (emp.role || '').toLowerCase() === 'superadmin';
                     const isActive = emp.isActive !== false;
+                    const isWarehouseStocker =
+                      emp.role === 'stocker' &&
+                      (emp.locationType === 'warehouse' ||
+                        String(emp.outletName || '').toLowerCase().includes('warehouse') ||
+                        String(emp.outletName || '').toLowerCase().includes('gudang pusat'));
                     const roleLabel = isSuperadmin
                       ? 'Admin'
                       : emp.role === 'kasir'
                       ? 'Kasir'
                       : emp.role === 'finance'
                       ? 'Finance'
+                      : subscriptionPlan === 'enterprise'
+                      ? isWarehouseStocker
+                        ? 'Stocker • Gudang Pusat'
+                        : `Stocker • ${emp.outletName || 'Outlet'}`
                       : 'Stocker';
 
                     return (
@@ -1093,6 +1360,18 @@ export default function EmployeeModule({
                       {ROLE_META[editingEmp.editRole].accessSummary}
                     </p>
                   )}
+                  {(editingEmp.role || '').toLowerCase() !== 'superadmin' &&
+                    renderEnterpriseLocationPicker({
+                      role: editingEmp.editRole,
+                      locationId: editingEmp.editLocationId,
+                      onSelectLocation: (loc) =>
+                        setEditingEmp({
+                          ...editingEmp,
+                          editLocationId: loc.id,
+                          editLocationType: loc.type,
+                          editOutlet: loc.name
+                        })
+                    })}
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
@@ -1476,6 +1755,17 @@ export default function EmployeeModule({
                         {ROLE_META[newEmployee.role].accessSummary}
                       </div>
                     )}
+
+                    {renderEnterpriseLocationPicker({
+                      role: newEmployee.role,
+                      locationId: newEmployee.locationId,
+                      onSelectLocation: (loc) =>
+                        setNewEmployee({
+                          ...newEmployee,
+                          locationId: loc.id,
+                          outletName: loc.name
+                        })
+                    })}
                   </div>
                 </div>
 
@@ -1501,6 +1791,15 @@ export default function EmployeeModule({
           </div>
         )}
       </AnimatePresence>
+
+      <EnterpriseBranchModal
+        isOpen={isBranchModalOpen}
+        onClose={() => setIsBranchModalOpen(false)}
+        locations={enterpriseLocations}
+        onAddOutletLocation={onAddOutletLocation}
+        onRenameOutletLocation={onRenameOutletLocation}
+        onDeleteOutletLocation={onDeleteOutletLocation}
+      />
     </div>
   );
 }

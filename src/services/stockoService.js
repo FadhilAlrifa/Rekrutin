@@ -15,6 +15,9 @@ const RETAIL_PRODUCTS_META_KEY = 'stocko_retail_products_meta_v1';
 const RETAIL_PRICE_HISTORY_KEY = 'stocko_retail_price_history_v1';
 const DAILY_SALES_HISTORY_KEY = 'stocko_daily_sales_history_v1';
 const EXPENSES_STORAGE_KEY = 'stocko_expenses_v1';
+const LOCATIONS_STORAGE_KEY = 'stocko_enterprise_locations_v1';
+const LOCATION_STOCKS_STORAGE_KEY = 'stocko_location_stocks_v1';
+const STOCK_TRANSFERS_STORAGE_KEY = 'stocko_stock_transfers_v1';
 const INGREDIENT_BATCHES_KEY = 'stocko_ingredient_batches_v1';
 const ACTIVE_COMPANY_STORAGE_KEY = 'stocko_active_company_id_v1';
 const WORKSPACE_MANIFEST_PREFIX = 'stocko_workspace_manifest_v1:';
@@ -2103,4 +2106,292 @@ export async function deleteExpense(id) {
     supabase.from('expenses').delete().eq('id', id)
   );
   return next;
+}
+
+// --- ENTERPRISE MULTI-WAREHOUSE (LOCATIONS, LOCATION STOCKS, STOCK TRANSFERS) ---
+export async function fetchEnterpriseLocations(companyId, { preferDbTruth = false } = {}) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  const manifest = getActiveWorkspaceManifest();
+  const manifestLocs =
+    manifest && manifest.companyId === cid && Array.isArray(manifest.enterpriseLocations)
+      ? manifest.enterpriseLocations
+      : [];
+
+  const res = await runOptionalTableRead('locations', () => {
+    let query = supabase.from('locations').select('*').order('created_at', { ascending: true });
+    if (cid) query = query.eq('company_id', cid);
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const dbMapped = res.data.map((r) => ({
+      id: r.id,
+      companyId: r.company_id,
+      name: r.name,
+      type: r.type,
+      isActive: r.is_active !== false
+    }));
+
+    let finalLocs = dbMapped;
+    // Jika akun Stocker/Kasir belum mendapat akses SELECT semua outlet dari RLS locations, ambil daftar cabang dari manifest perusahaan
+    if (
+      !preferDbTruth &&
+      !dbMapped.some((l) => l.type === 'outlet') &&
+      manifestLocs.some((l) => l.type === 'outlet')
+    ) {
+      const mergedMap = new Map();
+      manifestLocs.forEach((loc) => {
+        if (loc?.id) mergedMap.set(loc.id, loc);
+      });
+      dbMapped.forEach((loc) => {
+        if (loc?.id) mergedMap.set(loc.id, loc);
+      });
+      finalLocs = Array.from(mergedMap.values());
+    }
+
+    if (preferDbTruth && manifest && manifest.companyId === cid) {
+      const hasDiff =
+        JSON.stringify(manifestLocs.map((l) => l.id)) !==
+        JSON.stringify(dbMapped.map((l) => l.id));
+      if (hasDiff) {
+        await persistWorkspaceManifestToDb({
+          ...manifest,
+          enterpriseLocations: dbMapped
+        });
+      }
+    }
+
+    writeLocalJson(`${LOCATIONS_STORAGE_KEY}:${cid}`, finalLocs);
+    return finalLocs;
+  }
+
+  if (manifestLocs.length > 0) return manifestLocs;
+  return readLocalJson(`${LOCATIONS_STORAGE_KEY}:${cid}`, []);
+}
+
+export async function upsertEnterpriseLocation(loc, { syncManifest = true } = {}) {
+  const cid = String(loc.companyId || getActiveCompanyId() || '').trim();
+  const normalized = {
+    id: loc.id,
+    companyId: cid,
+    name: loc.name,
+    type: loc.type || 'outlet',
+    isActive: loc.isActive !== false
+  };
+
+  const storageKey = `${LOCATIONS_STORAGE_KEY}:${cid}`;
+  const current = readLocalJson(storageKey, []);
+  const next = [...current.filter((l) => l.id !== normalized.id), normalized];
+  writeLocalJson(storageKey, next);
+
+  if (syncManifest && cid) {
+    const manifest = getActiveWorkspaceManifest();
+    if (manifest && manifest.companyId === cid) {
+      const existingList = Array.isArray(manifest.enterpriseLocations)
+        ? manifest.enterpriseLocations
+        : [];
+      const updatedManifest = {
+        ...manifest,
+        enterpriseLocations: [
+          ...existingList.filter((l) => l.id !== normalized.id),
+          normalized
+        ]
+      };
+      await persistWorkspaceManifestToDb(updatedManifest);
+    }
+  }
+
+  const res = await runOptionalTableWrite('locations', () =>
+    supabase.from('locations').upsert({
+      id: normalized.id,
+      company_id: normalized.companyId,
+      name: normalized.name,
+      type: normalized.type,
+      is_active: normalized.isActive
+    })
+  );
+  return { location: normalized, ok: !res?.error, error: res?.error || null };
+}
+
+export async function deleteEnterpriseLocation(locationId, companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  const storageKey = `${LOCATIONS_STORAGE_KEY}:${cid}`;
+  const current = readLocalJson(storageKey, []);
+  const next = current.filter((l) => l.id !== locationId);
+  writeLocalJson(storageKey, next);
+
+  if (cid) {
+    const manifest = getActiveWorkspaceManifest();
+    if (manifest && manifest.companyId === cid) {
+      const existingList = Array.isArray(manifest.enterpriseLocations)
+        ? manifest.enterpriseLocations
+        : [];
+      await persistWorkspaceManifestToDb({
+        ...manifest,
+        enterpriseLocations: existingList.filter((l) => l.id !== locationId)
+      });
+    }
+  }
+
+  const res = await runOptionalTableWrite('locations', () =>
+    supabase.from('locations').delete().eq('id', locationId)
+  );
+  return { ok: !res?.error, error: res?.error || null };
+}
+
+export async function fetchLocationStocks(companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  const storageKey = `${LOCATION_STOCKS_STORAGE_KEY}:${cid}`;
+  const res = await runOptionalTableRead('location_stocks', () => {
+    let query = supabase
+      .from('location_stocks')
+      .select('*')
+      .order('updated_at', { ascending: false });
+    if (cid) query = query.eq('company_id', cid);
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const mapped = res.data.map((r) => ({
+      id: r.id,
+      companyId: r.company_id,
+      locationId: r.location_id,
+      itemType: r.item_type,
+      itemId: r.item_id,
+      itemName: r.item_name,
+      unit: r.unit || 'pcs',
+      stockQty: Number(r.stock_qty) || 0,
+      minLimit: Number(r.min_limit) || 5,
+      unitCost: Number(r.unit_cost) || 0,
+      expiryDate: r.expiry_date || '',
+      batches: Array.isArray(r.batches) ? r.batches : [],
+      updatedAt: r.updated_at || new Date().toISOString()
+    }));
+    writeLocalJson(storageKey, mapped);
+    return mapped;
+  }
+
+  return readLocalJson(storageKey, []);
+}
+
+export async function syncLocationStocksToDb(stocks = [], targetLocationId = null) {
+  const cid = String(getActiveCompanyId() || stocks[0]?.companyId || '').trim();
+  if (cid) {
+    writeLocalJson(`${LOCATION_STOCKS_STORAGE_KEY}:${cid}`, stocks);
+  }
+  const rowsToWrite = targetLocationId
+    ? (stocks || []).filter((s) => s.locationId === targetLocationId)
+    : stocks || [];
+  if (!Array.isArray(rowsToWrite) || rowsToWrite.length === 0) {
+    return { ok: true, error: null };
+  }
+
+  const payload = rowsToWrite.map((s) => ({
+    id: s.id,
+    company_id: String(s.companyId || cid),
+    location_id: s.locationId,
+    item_type: s.itemType || 'ingredient',
+    item_id: String(s.itemId),
+    item_name: s.itemName,
+    unit: s.unit || 'pcs',
+    stock_qty: Math.max(0, Number(s.stockQty) || 0),
+    min_limit: Number(s.minLimit) || 5,
+    unit_cost: Number(s.unitCost) || 0,
+    expiry_date: s.expiryDate || null,
+    batches: Array.isArray(s.batches) ? s.batches : [],
+    updated_at: s.updatedAt || new Date().toISOString()
+  }));
+
+  const res = await runOptionalTableWrite('location_stocks', () =>
+    supabase.from('location_stocks').upsert(payload)
+  );
+  return { ok: !res?.error, error: res?.error || null };
+}
+
+export async function deleteLocationStockFromDb(rowId, remainingStocks = []) {
+  const cid = String(getActiveCompanyId() || '').trim();
+  if (cid) {
+    writeLocalJson(`${LOCATION_STOCKS_STORAGE_KEY}:${cid}`, remainingStocks);
+  }
+  if (!rowId) return { ok: false, error: { message: 'ID item kosong.' } };
+
+  const res = await runOptionalTableWrite('location_stocks', () =>
+    supabase.from('location_stocks').delete().eq('id', rowId)
+  );
+  return { ok: !res?.error, error: res?.error || null };
+}
+
+export async function fetchStockTransfers(companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  const storageKey = `${STOCK_TRANSFERS_STORAGE_KEY}:${cid}`;
+  const res = await runOptionalTableRead('stock_transfers', () => {
+    let query = supabase
+      .from('stock_transfers')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (cid) query = query.eq('company_id', cid);
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const mapped = res.data.map((r) => ({
+      id: r.id,
+      companyId: r.company_id,
+      transferNumber: r.transfer_number,
+      fromLocationId: r.from_location_id,
+      toLocationId: r.to_location_id,
+      fromLocationName: r.from_location_name,
+      toLocationName: r.to_location_name,
+      status: r.status,
+      requestedBy: r.requested_by || '',
+      shippedBy: r.shipped_by || '',
+      receivedBy: r.received_by || '',
+      resolvedBy: r.resolved_by || '',
+      shippedAt: r.shipped_at || null,
+      receivedAt: r.received_at || null,
+      resolvedAt: r.resolved_at || null,
+      notes: r.notes || '',
+      items: Array.isArray(r.items) ? r.items : [],
+      createdAt: r.created_at,
+      updatedAt: r.updated_at
+    }));
+    writeLocalJson(storageKey, mapped);
+    return mapped;
+  }
+
+  return readLocalJson(storageKey, []);
+}
+
+export async function upsertStockTransfer(transfer) {
+  const cid = String(transfer.companyId || getActiveCompanyId() || '').trim();
+  const storageKey = `${STOCK_TRANSFERS_STORAGE_KEY}:${cid}`;
+  const current = readLocalJson(storageKey, []);
+  const next = [transfer, ...current.filter((t) => t.id !== transfer.id)].slice(0, 100);
+  writeLocalJson(storageKey, next);
+
+  const res = await runOptionalTableWrite('stock_transfers', () =>
+    supabase.from('stock_transfers').upsert({
+      id: transfer.id,
+      company_id: cid,
+      transfer_number: transfer.transferNumber,
+      from_location_id: transfer.fromLocationId,
+      to_location_id: transfer.toLocationId,
+      from_location_name: transfer.fromLocationName,
+      to_location_name: transfer.toLocationName,
+      status: transfer.status,
+      requested_by: transfer.requestedBy || '',
+      shipped_by: transfer.shippedBy || '',
+      received_by: transfer.receivedBy || '',
+      resolved_by: transfer.resolvedBy || '',
+      shipped_at: transfer.shippedAt || null,
+      received_at: transfer.receivedAt || null,
+      resolved_at: transfer.resolvedAt || null,
+      notes: transfer.notes || '',
+      items: Array.isArray(transfer.items) ? transfer.items : [],
+      created_at: transfer.createdAt || new Date().toISOString(),
+      updated_at: transfer.updatedAt || new Date().toISOString()
+    })
+  );
+  return { transfer, ok: !res?.error, error: res?.error || null };
 }

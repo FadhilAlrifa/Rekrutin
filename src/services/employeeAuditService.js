@@ -187,6 +187,14 @@ export async function fetchStaffProfiles() {
     const resolvedStatus =
       row.status || cached.status || (resolvedIsActive ? 'active' : 'inactive');
 
+    const resolvedLocationType =
+      row.location_type ||
+      cached.locationType ||
+      (String(row.outlet_name || cached.outletName || '').toLowerCase().includes('warehouse') ||
+      String(row.outlet_name || cached.outletName || '').toLowerCase().includes('gudang pusat')
+        ? 'warehouse'
+        : 'outlet');
+
     return {
       id: row.id,
       email: row.email,
@@ -194,6 +202,8 @@ export async function fetchStaffProfiles() {
       role: isAdminRow ? 'superadmin' : row.role || cached.role || 'kasir',
       fullName: resolvedFullName,
       outletName: row.outlet_name || cached.outletName || defaultOutlet,
+      locationId: row.location_id || cached.locationId || '',
+      locationType: resolvedLocationType,
       isActive: resolvedIsActive,
       status: resolvedStatus,
       deactivatedAt: row.deactivated_at || cached.deactivatedAt || null,
@@ -235,6 +245,8 @@ export async function fetchStaffProfiles() {
           role: cached.role || 'kasir',
           fullName: staffDisplayName,
           outletName: cached.outletName || defaultOutlet,
+          locationId: cached.locationId || '',
+          locationType: cached.locationType || 'outlet',
           isActive: cached.isActive !== false,
           status: cached.status || 'active',
           deactivatedAt: cached.deactivatedAt || null,
@@ -257,6 +269,8 @@ export async function createSingleEmployeeAccount({
   role,
   fullName,
   outletName = 'Utama',
+  locationId = '',
+  locationType = 'outlet',
   existingEmployees = []
 }) {
   const rawNameOrUsername = String(username || fullName || email || '').trim();
@@ -282,6 +296,12 @@ export async function createSingleEmployeeAccount({
   }
 
   const resolvedOutlet = outletName || 'Utama';
+  const resolvedLocationType =
+    locationType ||
+    (resolvedOutlet.toLowerCase().includes('warehouse') ||
+    resolvedOutlet.toLowerCase().includes('gudang pusat')
+      ? 'warehouse'
+      : 'outlet');
   const activeCompanyId = getActiveCompanyId() || '';
   const manifest = getActiveWorkspaceManifest();
 
@@ -294,6 +314,8 @@ export async function createSingleEmployeeAccount({
         username: cleanName,
         full_name: cleanName,
         outlet_name: resolvedOutlet,
+        location_id: locationId || '',
+        location_type: resolvedLocationType,
         is_active: true,
         company_id: activeCompanyId,
         business_name: manifest?.businessName || '',
@@ -324,6 +346,8 @@ export async function createSingleEmployeeAccount({
     username: cleanName,
     fullName: cleanName,
     outletName: resolvedOutlet,
+    locationId: locationId || '',
+    locationType: resolvedLocationType,
     isActive: true,
     status: 'active',
     deactivatedAt: null,
@@ -335,8 +359,11 @@ export async function createSingleEmployeeAccount({
     const { error: updErr } = await supabase
       .from('user_roles')
       .update({
+        company_id: activeCompanyId || null,
         full_name: cleanName,
         outlet_name: resolvedOutlet,
+        location_id: locationId || null,
+        location_type: resolvedLocationType,
         is_active: true,
         status: 'active'
       })
@@ -357,6 +384,8 @@ export async function createSingleEmployeeAccount({
       role,
       fullName: cleanName,
       outletName: resolvedOutlet,
+      locationId: locationId || '',
+      locationType: resolvedLocationType,
       isActive: true,
       status: 'active'
     }
@@ -387,7 +416,7 @@ export async function setEmployeeActiveStatus(emp, isActive, reason = '') {
   localMap[emailKey] = {
     ...(localMap[emailKey] || {}),
     fullName: emp.fullName || deriveFallbackName(emp.email),
-    outletName: emp.outletName || 'Cabang Utama - Makassar',
+    outletName: emp.outletName || 'Utama',
     isActive: Boolean(isActive),
     status: nextStatus,
     deactivatedAt: isActive ? null : nowIso,
@@ -426,7 +455,9 @@ export async function updateEmployeeProfile({
   employee,
   fullName,
   role,
-  outletName = 'Cabang Utama - Makassar',
+  outletName = 'Utama',
+  locationId,
+  locationType,
   existingEmployees = []
 }) {
   if (!employee) return { success: false, message: 'Data karyawan tidak ditemukan.' };
@@ -443,7 +474,13 @@ export async function updateEmployeeProfile({
 
   const cleanName = nameValidation.cleanName;
   const resolvedRole = isSuperadmin ? 'superadmin' : role || employee.role || 'kasir';
-  const resolvedOutlet = outletName || employee.outletName || 'Cabang Utama - Makassar';
+  const resolvedOutlet = outletName || employee.outletName || 'Utama';
+  const resolvedLocationId =
+    locationId !== undefined ? locationId : employee.locationId || '';
+  const resolvedLocationType =
+    locationType !== undefined
+      ? locationType
+      : employee.locationType || (resolvedRole === 'kasir' ? 'outlet' : '');
   const emailKey = String(employee.email || '').toLowerCase();
 
   const localMap = readLocalJson(EMPLOYEE_PROFILES_STORAGE_KEY, {});
@@ -452,6 +489,8 @@ export async function updateEmployeeProfile({
     fullName: cleanName,
     role: resolvedRole,
     outletName: resolvedOutlet,
+    locationId: resolvedLocationId,
+    locationType: resolvedLocationType,
     isActive: employee.isActive !== false,
     status: employee.status || (employee.isActive !== false ? 'active' : 'inactive')
   };
@@ -462,6 +501,8 @@ export async function updateEmployeeProfile({
     const patch = {
       full_name: cleanName,
       outlet_name: resolvedOutlet,
+      ...(resolvedLocationId ? { location_id: resolvedLocationId } : {}),
+      ...(resolvedLocationType ? { location_type: resolvedLocationType } : {}),
       ...(isSuperadmin ? {} : { role: resolvedRole })
     };
 
@@ -492,7 +533,9 @@ export async function updateEmployeeProfile({
       ...employee,
       fullName: cleanName,
       role: resolvedRole,
-      outletName: resolvedOutlet
+      outletName: resolvedOutlet,
+      locationId: resolvedLocationId,
+      locationType: resolvedLocationType
     }
   };
 }
@@ -528,7 +571,17 @@ export async function resolveAuthenticatedEmployeeProfile(user) {
     dbRow?.outlet_name ||
     user.user_metadata?.outlet_name ||
     cached.outletName ||
-    'Cabang Utama - Makassar';
+    'Utama';
+  const locationId =
+    dbRow?.location_id || user.user_metadata?.location_id || cached.locationId || '';
+  const locationType =
+    dbRow?.location_type ||
+    user.user_metadata?.location_type ||
+    cached.locationType ||
+    (String(outletName).toLowerCase().includes('warehouse') ||
+    String(outletName).toLowerCase().includes('gudang pusat')
+      ? 'warehouse'
+      : 'outlet');
 
   const isActive =
     dbRow?.is_active !== undefined && dbRow?.is_active !== null
@@ -542,7 +595,7 @@ export async function resolveAuthenticatedEmployeeProfile(user) {
     Boolean(user.user_metadata?.role) ||
     (role !== 'kasir' && role !== 'stocker' && role !== 'finance');
 
-  let companyId = user.user_metadata?.company_id || null;
+  let companyId = dbRow?.company_id || user.user_metadata?.company_id || null;
   if (!companyId) {
     if (role === 'superadmin') {
       companyId = user.id;
@@ -558,6 +611,8 @@ export async function resolveAuthenticatedEmployeeProfile(user) {
     role,
     fullName,
     outletName,
+    locationId,
+    locationType,
     isActive,
     hasRoleAccess,
     companyId
@@ -618,7 +673,7 @@ export async function recordEmployeeSessionEvent({
   fullName,
   email,
   role,
-  outletName = 'Cabang Utama - Makassar',
+  outletName = 'Utama',
   eventType = 'login' // 'login' | 'logout' | 'blocked_inactive'
 }) {
   const nowIso = new Date().toISOString();

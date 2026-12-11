@@ -50,9 +50,14 @@ export function getRoleLabel(role) {
 
 export function getAllowedTabsForRole(
   role,
-  { businessType = 'fnb', fnbServiceMode = 'dine_in_take_away' } = {}
+  {
+    businessType = 'fnb',
+    fnbServiceMode = 'dine_in_take_away',
+    subscriptionPlan = 'pro'
+  } = {}
 ) {
   const isRetail = businessType === 'retail';
+  const isEnterprise = subscriptionPlan === 'enterprise';
   const isTakeAwayOnlyFnb = businessType === 'fnb' && fnbServiceMode === 'take_away_only';
   const supportsDineInTables = !isRetail && !isTakeAwayOnlyFnb;
 
@@ -61,6 +66,7 @@ export function getAllowedTabsForRole(
       'pos',
       ...(supportsDineInTables ? ['tables', 'self-order'] : []),
       'menu-management',
+      ...(isEnterprise ? ['warehouse'] : []),
       'inventory',
       'alerts',
       'seasonal-analytics',
@@ -79,6 +85,9 @@ export function getAllowedTabsForRole(
   }
 
   if (role === 'stocker') {
+    if (isEnterprise) {
+      return ['warehouse', 'alerts'];
+    }
     return isRetail ? ['menu-management', 'alerts'] : ['inventory', 'alerts'];
   }
 
@@ -93,9 +102,13 @@ export function canRoleAccessTab(role, tabId, options = {}) {
   return getAllowedTabsForRole(role, options).includes(tabId);
 }
 
-export function getDefaultTabForRole(role, { businessType = 'fnb' } = {}) {
+export function getDefaultTabForRole(
+  role,
+  { businessType = 'fnb', subscriptionPlan = 'pro' } = {}
+) {
   if (role === 'finance') return 'reporting';
   if (role === 'stocker') {
+    if (subscriptionPlan === 'enterprise') return 'warehouse';
     return businessType === 'retail' ? 'menu-management' : 'inventory';
   }
   return 'pos';

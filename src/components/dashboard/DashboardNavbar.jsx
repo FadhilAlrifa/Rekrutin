@@ -15,7 +15,8 @@ import {
   Sparkles,
   CalendarRange,
   ClipboardList,
-  LayoutGrid
+  LayoutGrid,
+  Warehouse
 } from 'lucide-react';
 import { canRoleAccessTab, ROLE_META } from '../../utils/roleAccess';
 
@@ -34,10 +35,16 @@ export default function DashboardNavbar({
   canSwitchRole = false,
   onSwitchRole,
   subscriptionPlan = 'pro',
-  setSubscriptionPlan
+  setSubscriptionPlan,
+  activeLocationType = 'warehouse',
+  enterpriseLocations = [],
+  activeLocationId = '',
+  onSelectEnterpriseLocation,
+  enterprisePendingCount = 0
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const isStarter = subscriptionPlan === 'starter';
+  const isEnterprise = subscriptionPlan === 'enterprise';
 
   const navSections = [
     {
@@ -71,6 +78,21 @@ export default function DashboardNavbar({
     {
       title: 'Gudang & Stok',
       items: [
+        ...(isEnterprise
+          ? [
+              {
+                id: 'warehouse',
+                label:
+                  userRole === 'stocker'
+                    ? activeLocationType === 'warehouse'
+                      ? 'Dashboard Gudang Pusat'
+                      : 'Stok & Kiriman Cabang'
+                    : 'Gudang Pusat & Cabang',
+                icon: Warehouse,
+                count: enterprisePendingCount
+              }
+            ]
+          : []),
         {
           id: 'inventory',
           label: businessType === 'retail' ? 'Stok Gudang Tambahan' : 'Stok Bahan Gudang',
@@ -127,7 +149,12 @@ export default function DashboardNavbar({
     .map((section) => ({
       ...section,
       items: section.items.filter((item) =>
-        canRoleAccessTab(userRole, item.id, { businessType, fnbServiceMode })
+        canRoleAccessTab(userRole, item.id, {
+          businessType,
+          fnbServiceMode,
+          subscriptionPlan,
+          locationType: activeLocationType
+        })
       )
     }))
     .filter((section) => section.items.length > 0);
@@ -264,6 +291,73 @@ export default function DashboardNavbar({
                   Paket Starter khusus <strong>Admin &amp; Kasir</strong>. Role Stocker terbuka di Paket Pro.
                 </p>
               )}
+              {isEnterprise && userRole === 'stocker' && onSelectEnterpriseLocation && (
+                <div className="pt-2 border-t border-zinc-200/80 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] px-1 block">
+                    Lokasi Stocker (Enterprise)
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 bg-zinc-200/70 p-1 rounded-xl">
+                    {[
+                      { id: 'warehouse', label: 'Warehouse' },
+                      { id: 'outlet', label: 'Outlet Cabang' }
+                    ].map((locOpt) => {
+                      const activeLoc = activeLocationType === locOpt.id;
+                      return (
+                        <button
+                          key={locOpt.id}
+                          type="button"
+                          onClick={() => {
+                            const target =
+                              enterpriseLocations.find((l) => l.type === locOpt.id) || null;
+                            if (target) onSelectEnterpriseLocation(target);
+                          }}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                            activeLoc
+                              ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
+                              : 'text-[#52525B] hover:text-[#141414]'
+                          }`}
+                        >
+                          {locOpt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {activeLocationType === 'outlet' &&
+                    enterpriseLocations.filter((l) => l.type === 'outlet').length > 1 && (
+                      <select
+                        value={activeLocationId}
+                        onChange={(e) => {
+                          const found = enterpriseLocations.find((l) => l.id === e.target.value);
+                          if (found) onSelectEnterpriseLocation(found);
+                        }}
+                        className="w-full bg-white border border-zinc-200 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-[#141414]"
+                      >
+                        {enterpriseLocations
+                          .filter((l) => l.type === 'outlet')
+                          .map((out) => (
+                            <option key={out.id} value={out.id}>
+                              {out.name}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Info Penempatan Terkunci Akun Live Stocker Enterprise */}
+          {!isSimulationMode && isEnterprise && userRole === 'stocker' && (
+            <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] block">
+                Penempatan Stocker Aktif
+              </span>
+              <p className="text-xs font-extrabold text-[#141414]">
+                {activeLocationType === 'warehouse'
+                  ? 'Gudang Pusat (Warehouse)'
+                  : enterpriseLocations.find((l) => l.id === activeLocationId)?.name ||
+                    'Cabang Outlet'}
+              </p>
             </div>
           )}
 

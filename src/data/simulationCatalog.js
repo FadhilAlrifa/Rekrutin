@@ -994,3 +994,175 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
     expenses
   };
 }
+
+export function createSimulationEnterpriseWarehouseData(businessType = 'fnb') {
+  const isRetail = businessType === 'retail';
+  const cid = 'SIM-ENT';
+  const whId = `LOC-WH-${cid}`;
+  const out1Id = `LOC-OUT-1-${cid}`;
+  const out2Id = `LOC-OUT-2-${cid}`;
+  const out3Id = `LOC-OUT-3-${cid}`;
+
+  const locations = [
+    { id: whId, companyId: cid, name: 'Central Warehouse (Gudang Pusat)', type: 'warehouse', isActive: true },
+    { id: out1Id, companyId: cid, name: 'Cabang Utama - Makassar', type: 'outlet', isActive: true },
+    { id: out2Id, companyId: cid, name: 'Cabang 2 - Bandung', type: 'outlet', isActive: true },
+    { id: out3Id, companyId: cid, name: 'Cabang 3 - Jakarta', type: 'outlet', isActive: true }
+  ];
+
+  const stockTransfers = isRetail
+    ? [
+        {
+          id: 'SIM-TRF-RTL-1',
+          companyId: cid,
+          transferNumber: 'TRF-88101',
+          fromLocationId: whId,
+          toLocationId: out1Id,
+          fromLocationName: 'Central Warehouse (Gudang Pusat)',
+          toLocationName: 'Cabang Utama - Makassar',
+          status: 'in_transit',
+          requestedBy: 'Stocker Cabang Makassar',
+          shippedBy: 'Stocker Warehouse',
+          receivedBy: '',
+          resolvedBy: '',
+          shippedAt: hoursAgoIso(1.5),
+          receivedAt: null,
+          resolvedAt: null,
+          notes: 'Pengiriman stok rak minuman & snack pagi (siap di-crosscheck Outlet)',
+          items: [
+            {
+              itemType: 'product',
+              itemId: 'SIM-RTL-2',
+              itemName: 'Teh Melati Botol 350ml',
+              unit: 'botol',
+              qtyRequested: 20,
+              qtySent: 20,
+              qtyReceived: 0,
+              discrepancyQty: 0,
+              discrepancyReason: '',
+              discrepancyResolution: 'none',
+              unitCost: 3800,
+              batchSnapshots: [
+                { batchCode: 'WH-RTL2', expiryDate: daysFromNowIso(90), unitCost: 3800, qty: 20 }
+              ]
+            }
+          ],
+          createdAt: hoursAgoIso(2),
+          updatedAt: hoursAgoIso(1.5)
+        },
+        {
+          id: 'SIM-TRF-RTL-2',
+          companyId: cid,
+          transferNumber: 'TRF-88102',
+          fromLocationId: whId,
+          toLocationId: out2Id,
+          fromLocationName: 'Central Warehouse (Gudang Pusat)',
+          toLocationName: 'Cabang 2 - Bandung',
+          status: 'requested',
+          requestedBy: 'Stocker Cabang Bandung',
+          shippedBy: '',
+          receivedBy: '',
+          resolvedBy: '',
+          shippedAt: null,
+          receivedAt: null,
+          resolvedAt: null,
+          notes: 'Permintaan restock sembako cabang Bandung',
+          items: [
+            {
+              itemType: 'product',
+              itemId: 'SIM-RTL-6',
+              itemName: 'Minyak Goreng Pouch 1L',
+              unit: 'pack',
+              qtyRequested: 10,
+              qtySent: 0,
+              qtyReceived: 0,
+              discrepancyQty: 0,
+              discrepancyReason: '',
+              discrepancyResolution: 'none',
+              unitCost: 15200,
+              batchSnapshots: []
+            }
+          ],
+          createdAt: hoursAgoIso(0.8),
+          updatedAt: hoursAgoIso(0.8)
+        }
+      ]
+    : [
+        {
+          id: 'SIM-TRF-FNB-1',
+          companyId: cid,
+          transferNumber: 'TRF-90101',
+          fromLocationId: whId,
+          toLocationId: out1Id,
+          fromLocationName: 'Central Warehouse (Gudang Pusat)',
+          toLocationName: 'Cabang Utama - Makassar',
+          status: 'in_transit',
+          requestedBy: 'Stocker Cabang Makassar',
+          shippedBy: 'Stocker Warehouse',
+          receivedBy: '',
+          resolvedBy: '',
+          shippedAt: hoursAgoIso(1.2),
+          receivedAt: null,
+          resolvedAt: null,
+          notes: 'Pengiriman bahan bar pagi (coba terima 19 dari 20 untuk simulasi selisih)',
+          items: [
+            {
+              itemType: 'ingredient',
+              itemId: 'SIM-ING-3',
+              itemName: 'Gula Aren Cair',
+              unit: 'liter',
+              qtyRequested: 20,
+              qtySent: 20,
+              qtyReceived: 0,
+              discrepancyQty: 0,
+              discrepancyReason: '',
+              discrepancyResolution: 'none',
+              unitCost: 28000,
+              batchSnapshots: [
+                { batchCode: 'AREN-01', expiryDate: daysFromNowIso(90), unitCost: 28000, qty: 20 }
+              ]
+            }
+          ],
+          createdAt: hoursAgoIso(2),
+          updatedAt: hoursAgoIso(1.2)
+        },
+        {
+          id: 'SIM-TRF-FNB-2',
+          companyId: cid,
+          transferNumber: 'TRF-90102',
+          fromLocationId: whId,
+          toLocationId: out2Id,
+          fromLocationName: 'Central Warehouse (Gudang Pusat)',
+          toLocationName: 'Cabang 2 - Bandung',
+          status: 'requested',
+          requestedBy: 'Stocker Cabang Bandung',
+          shippedBy: '',
+          receivedBy: '',
+          resolvedBy: '',
+          shippedAt: null,
+          receivedAt: null,
+          resolvedAt: null,
+          notes: 'Stok susu bar Cabang Bandung menipis, mohon kirim segera',
+          items: [
+            {
+              itemType: 'ingredient',
+              itemId: 'SIM-ING-2',
+              itemName: 'Susu Segar UHT',
+              unit: 'liter',
+              qtyRequested: 6,
+              qtySent: 0,
+              qtyReceived: 0,
+              discrepancyQty: 0,
+              discrepancyReason: '',
+              discrepancyResolution: 'none',
+              unitCost: 22000,
+              batchSnapshots: []
+            }
+          ],
+          createdAt: hoursAgoIso(0.5),
+          updatedAt: hoursAgoIso(0.5)
+        }
+      ];
+
+  return { locations, stockTransfers };
+}

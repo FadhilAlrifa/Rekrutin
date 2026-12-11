@@ -18,6 +18,7 @@ import DashboardNavbar from './components/dashboard/DashboardNavbar';
 import PosModule from './components/dashboard/PosModule';
 import MenuManagementModule from './components/dashboard/menu/MenuManagementModal';
 import InventoryModule from './components/dashboard/inventory/InventoryModule';
+import MultiWarehouseModule from './components/dashboard/inventory/MultiWarehouseModule';
 import AlertsModule from './components/dashboard/AlertsModule';
 import ReportingModule from './components/dashboard/reporting/ReportingModule';
 import ProfitabilityAiModule from './components/dashboard/reporting/ProfitabilityAiModule';
@@ -65,7 +66,15 @@ import {
   syncIngredientBatchesToDb,
   updateTransactionPaymentMethod,
   formatPaymentMethodLabel,
-  normalizePaymentMethodKey
+  normalizePaymentMethodKey,
+  fetchEnterpriseLocations,
+  upsertEnterpriseLocation,
+  deleteEnterpriseLocation,
+  fetchLocationStocks,
+  syncLocationStocksToDb,
+  deleteLocationStockFromDb,
+  fetchStockTransfers,
+  upsertStockTransfer
 } from './services/stockoService';
 import {
   fetchStaffProfiles,
@@ -108,8 +117,22 @@ import {
   createSimulationFnbProducts,
   createSimulationFnbIngredients,
   createSimulationRetailProducts,
-  createSimulationAnalyticsData
+  createSimulationAnalyticsData,
+  createSimulationEnterpriseWarehouseData
 } from './data/simulationCatalog';
+import {
+  createDefaultEnterpriseLocations,
+  seedEnterpriseLocationStocks,
+  addOrRestockLocationItem,
+  editLocationItem,
+  deleteLocationItem,
+  disposeLocationExpiredBatches,
+  createTransferDraft,
+  shipTransferFromWarehouse,
+  receiveTransferAtOutlet,
+  shipDiscrepancyFollowUp,
+  resolveTransferDiscrepancy
+} from './utils/warehouseTransferEngine';
 
 function AppContent() {
   const { showToast } = useNotify();
@@ -173,10 +196,40 @@ function AppContent() {
     setIsRefreshingAudit(false);
   };
 
+  const [enterpriseLocations, setEnterpriseLocations] = useState([]);
+  const [locationStocks, setLocationStocks] = useState([]);
+  const [stockTransfers, setStockTransfers] = useState([]);
+  const [isWarehouseSyncing, setIsWarehouseSyncing] = useState(false);
+
+  const activeLocationType =
+    currentOperator?.locationType || (userRole === 'stocker' ? 'warehouse' : 'outlet');
+  const operatorLocationId = currentOperator?.locationId || '';
+  const operatorOutletName = currentOperator?.outlet || '';
+  const activeLocationId = useMemo(() => {
+    if (
+      operatorLocationId &&
+      enterpriseLocations.some((l) => l.id === operatorLocationId)
+    ) {
+      return operatorLocationId;
+    }
+    if (operatorOutletName) {
+      const matchByName = enterpriseLocations.find(
+        (l) =>
+          l.type === activeLocationType &&
+          String(l.name || '').toLowerCase() === String(operatorOutletName).toLowerCase()
+      );
+      if (matchByName) return matchByName.id;
+    }
+    const matchByType = enterpriseLocations.find((l) => l.type === activeLocationType);
+    return matchByType?.id || operatorLocationId || '';
+  }, [operatorLocationId, operatorOutletName, enterpriseLocations, activeLocationType]);
+
   const handleChangeTab = (tabId) => {
     const allowed = canRoleAccessTab(userRole, tabId, {
       businessType: merchantSettings?.businessType || 'fnb',
-      fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away'
+      fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away',
+      subscriptionPlan,
+      locationType: activeLocationType
     });
     if (!allowed) {
       showToast({
@@ -216,6 +269,9 @@ function AppContent() {
     setTables(createDefaultTables());
     setWaitlist([]);
     setPosTableDraft('');
+    setEnterpriseLocations([]);
+    setLocationStocks([]);
+    setStockTransfers([]);
   };
 
   const persistTablesState = (updater) => {
@@ -566,7 +622,10 @@ function AppContent() {
   };
 
   const resolvedOutletLabel =
-    activeOutlet === 'Semua Cabang (Terpusat)' ? 'Cabang Utama - Makassar' : activeOutlet;
+    activeOutlet === 'Semua Cabang (Terpusat)'
+      ? enterpriseLocations.find((l) => l.type === 'outlet')?.name ||
+        (isSimulationMode ? 'Cabang Utama - Makassar' : 'Utama')
+      : activeOutlet;
 
   const handleAddStockLog = (newLog) => {
     setStockLogs((prev) => [newLog, ...prev]);
@@ -774,6 +833,35 @@ function AppContent() {
     if (newLogs.length > 0) {
       setStockLogs((prev) => [...newLogs, ...prev]);
     }
+    if (subscriptionPlan === 'enterprise' && locationStocks.length > 0) {
+      const targetOutletLoc =
+        enterpriseLocations.find(
+          (l) =>
+            l.type === 'outlet' &&
+            (l.id === currentOperator?.locationId || l.name === resolvedOutletLabel)
+        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+      if (targetOutletLoc) {
+        const deltaById = new Map();
+        deltas.forEach((d) => {
+          const signed = isAddition ? Math.abs(Number(d.amount || 0)) : -Math.abs(Number(d.amount || 0));
+          deltaById.set(String(d.ingredientId), (deltaById.get(String(d.ingredientId)) || 0) + signed);
+        });
+        const nextLocStocks = locationStocks.map((row) => {
+          if (row.locationId !== targetOutletLoc.id || row.itemType !== 'ingredient') return row;
+          const change = deltaById.get(String(row.itemId));
+          if (!change) return row;
+          return {
+            ...row,
+            stockQty: Math.max(0, Number(((Number(row.stockQty) || 0) + change).toFixed(3))),
+            updatedAt: new Date().toISOString()
+          };
+        });
+        setLocationStocks(nextLocStocks);
+        if (!isSimulationMode) {
+          syncLocationStocksToDb(nextLocStocks, targetOutletLoc.id);
+        }
+      }
+    }
   };
 
   const applyRetailStockDeltas = async (
@@ -843,6 +931,35 @@ function AppContent() {
     setProducts(updatedProducts);
     if (newLogs.length > 0) {
       setStockLogs((prev) => [...newLogs, ...prev]);
+    }
+    if (subscriptionPlan === 'enterprise' && locationStocks.length > 0) {
+      const targetOutletLoc =
+        enterpriseLocations.find(
+          (l) =>
+            l.type === 'outlet' &&
+            (l.id === currentOperator?.locationId || l.name === resolvedOutletLabel)
+        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+      if (targetOutletLoc) {
+        const deltaById = new Map();
+        deltas.forEach((d) => {
+          const signed = isAddition ? Math.abs(Number(d.amount || 0)) : -Math.abs(Number(d.amount || 0));
+          deltaById.set(String(d.productId), (deltaById.get(String(d.productId)) || 0) + signed);
+        });
+        const nextLocStocks = locationStocks.map((row) => {
+          if (row.locationId !== targetOutletLoc.id || row.itemType !== 'product') return row;
+          const change = deltaById.get(String(row.itemId));
+          if (!change) return row;
+          return {
+            ...row,
+            stockQty: Math.max(0, Number(((Number(row.stockQty) || 0) + change).toFixed(3))),
+            updatedAt: new Date().toISOString()
+          };
+        });
+        setLocationStocks(nextLocStocks);
+        if (!isSimulationMode) {
+          syncLocationStocksToDb(nextLocStocks, targetOutletLoc.id);
+        }
+      }
     }
   };
 
@@ -997,9 +1114,38 @@ function AppContent() {
       email: profile.email,
       role: profile.role,
       outlet: profile.outletName,
+      locationId: profile.locationId || '',
+      locationType: profile.locationType || 'outlet',
       shiftActive: true,
       isAuthenticatedEmployee: ['kasir', 'stocker', 'finance'].includes(profile.role)
     });
+
+    if (resolvedPlan === 'enterprise') {
+      const [dbLocs, dbLocStocks, dbTransfers] = await Promise.all([
+        fetchEnterpriseLocations(resolvedCompanyId, {
+          preferDbTruth: profile.role === 'superadmin'
+        }),
+        fetchLocationStocks(resolvedCompanyId),
+        fetchStockTransfers(resolvedCompanyId)
+      ]);
+      let finalLocs = Array.isArray(dbLocs) ? dbLocs : [];
+      if (finalLocs.length === 0) {
+        finalLocs = createDefaultEnterpriseLocations(resolvedCompanyId);
+        if (profile.role === 'superadmin') {
+          for (const l of finalLocs) {
+            await upsertEnterpriseLocation(l);
+          }
+        }
+      }
+      setEnterpriseLocations(finalLocs);
+      // Pada akun live Supabase, jangan auto-seed data dummy/global ke location_stocks agar Warehouse & Outlet terpisah murni
+      setLocationStocks(Array.isArray(dbLocStocks) ? dbLocStocks : []);
+      setStockTransfers(Array.isArray(dbTransfers) ? dbTransfers : []);
+    } else {
+      setEnterpriseLocations([]);
+      setLocationStocks([]);
+      setStockTransfers([]);
+    }
 
     if (!activeSessionIdRef.current) {
       const ses = await recordEmployeeSessionEvent({
@@ -1014,8 +1160,26 @@ function AppContent() {
     }
 
     setActiveTab(
-      getDefaultTabForRole(profile.role, { businessType: resolvedBusinessType })
+      getDefaultTabForRole(profile.role, {
+        businessType: resolvedBusinessType,
+        subscriptionPlan: resolvedPlan
+      })
     );
+  };
+
+  const buildStarterShowcaseProducts = (list = []) => {
+    if (!Array.isArray(list) || list.length === 0) return list;
+    const presetStocks = [15, 3, 0, 10];
+    return list.map((p, idx) => {
+      if (p.productMode === 'retail' || businessType === 'retail') {
+        return p;
+      }
+      return {
+        ...p,
+        stock: presetStocks[idx] !== undefined ? presetStocks[idx] : 10,
+        minLimit: 3
+      };
+    });
   };
 
   useEffect(() => {
@@ -1201,21 +1365,6 @@ function AppContent() {
       ? retailAlertIds.size + ingredientAlertCount
       : ingredientAlertCount;
 
-  const buildStarterShowcaseProducts = (list = []) => {
-    if (!Array.isArray(list) || list.length === 0) return list;
-    const presetStocks = [15, 3, 0, 10];
-    return list.map((p, idx) => {
-      if (p.productMode === 'retail' || businessType === 'retail') {
-        return p;
-      }
-      return {
-        ...p,
-        stock: presetStocks[idx] !== undefined ? presetStocks[idx] : 10,
-        minLimit: 3
-      };
-    });
-  };
-
   const ensureStarterDemoQuotas = () => {
     if (starterShowcaseAppliedRef.current) return;
     setProducts((prev) => {
@@ -1227,6 +1376,20 @@ function AppContent() {
 
   const handleChangeSubscriptionPlan = (nextPlan) => {
     setSubscriptionPlan(nextPlan);
+    if (nextPlan === 'enterprise' && isSimulationMode && enterpriseLocations.length === 0) {
+      const simWh = createSimulationEnterpriseWarehouseData(businessType);
+      setEnterpriseLocations(simWh.locations);
+      setLocationStocks(
+        seedEnterpriseLocationStocks({
+          companyId: 'SIM-ENT',
+          locations: simWh.locations,
+          ingredients,
+          products,
+          businessType
+        })
+      );
+      setStockTransfers(simWh.stockTransfers);
+    }
     if (nextPlan === 'starter') {
       if (userRole === 'stocker') {
         setUserRole('superadmin');
@@ -1289,13 +1452,30 @@ function AppContent() {
     }
     setActiveCompanyId(null);
     starterShowcaseAppliedRef.current = true;
+    let simProducts = [];
+    let simIngredients = [];
     if (nextBusinessType === 'retail') {
-      setProducts(createSimulationRetailProducts());
+      simProducts = createSimulationRetailProducts();
+      setProducts(simProducts);
       setIngredients([]);
     } else {
-      setProducts(createSimulationFnbProducts());
-      setIngredients(createSimulationFnbIngredients());
+      simProducts = createSimulationFnbProducts();
+      simIngredients = createSimulationFnbIngredients();
+      setProducts(simProducts);
+      setIngredients(simIngredients);
     }
+    const simWh = createSimulationEnterpriseWarehouseData(nextBusinessType);
+    setEnterpriseLocations(simWh.locations);
+    setLocationStocks(
+      seedEnterpriseLocationStocks({
+        companyId: 'SIM-ENT',
+        locations: simWh.locations,
+        ingredients: simIngredients,
+        products: simProducts,
+        businessType: nextBusinessType
+      })
+    );
+    setStockTransfers(simWh.stockTransfers);
     const resolvedFnbMode =
       nextBusinessType === 'fnb' ? nextFnbServiceMode || 'dine_in_take_away' : 'dine_in_take_away';
     const resolvedPaymentFlow =
@@ -1363,6 +1543,618 @@ function AppContent() {
     });
   };
 
+  const handleSelectEnterpriseLocation = (loc) => {
+    if (!loc) return;
+    setCurrentOperator((prev) => ({
+      ...prev,
+      locationId: loc.id,
+      locationType: loc.type,
+      outlet: loc.name
+    }));
+    if (loc.type === 'outlet') {
+      setActiveOutlet(loc.name);
+    }
+    if (
+      !canRoleAccessTab(userRole, activeTab, {
+        businessType,
+        fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away',
+        subscriptionPlan,
+        locationType: loc.type
+      })
+    ) {
+      setActiveTab(
+        getDefaultTabForRole(userRole, { businessType, subscriptionPlan })
+      );
+    }
+  };
+
+  const handleRefreshEnterpriseWarehouse = async () => {
+    if (isSimulationMode || subscriptionPlan !== 'enterprise') return;
+    const cid = getActiveCompanyId();
+    if (!cid) return;
+    setIsWarehouseSyncing(true);
+    try {
+      const [dbLocs, dbLocStocks, dbTransfers] = await Promise.all([
+        fetchEnterpriseLocations(cid, { preferDbTruth: userRole === 'superadmin' }),
+        fetchLocationStocks(cid),
+        fetchStockTransfers(cid)
+      ]);
+      if (Array.isArray(dbLocs) && dbLocs.length > 0) {
+        setEnterpriseLocations(dbLocs);
+      }
+      if (Array.isArray(dbLocStocks)) {
+        setLocationStocks(dbLocStocks);
+      }
+      if (Array.isArray(dbTransfers)) {
+        setStockTransfers(dbTransfers);
+      }
+    } finally {
+      setIsWarehouseSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentView !== 'app' || isSimulationMode || subscriptionPlan !== 'enterprise') {
+      return undefined;
+    }
+    const cid = getActiveCompanyId();
+    if (!cid) return undefined;
+
+    const channel = supabase
+      .channel(`stocko-ent-wh-${cid}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'stock_transfers' },
+        () => {
+          handleRefreshEnterpriseWarehouse();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'location_stocks' },
+        () => {
+          handleRefreshEnterpriseWarehouse();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'locations' },
+        () => {
+          handleRefreshEnterpriseWarehouse();
+        }
+      )
+      .subscribe();
+
+    const onWindowFocus = () => {
+      handleRefreshEnterpriseWarehouse();
+    };
+    window.addEventListener('focus', onWindowFocus);
+
+    return () => {
+      window.removeEventListener('focus', onWindowFocus);
+      supabase.removeChannel(channel);
+    };
+  }, [currentView, isSimulationMode, subscriptionPlan]);
+
+  const handleInboundOrAddLocationStock = async ({
+    location,
+    mode,
+    existingItemId,
+    newItemName,
+    unit,
+    itemType,
+    qty,
+    unitCost,
+    minLimit,
+    expiryDate
+  }) => {
+    const targetLoc =
+      location ||
+      enterpriseLocations.find((l) => l.id === activeLocationId) ||
+      enterpriseLocations.find((l) => l.type === activeLocationType) ||
+      null;
+    if (!targetLoc) {
+      return { ok: false, error: 'Lokasi tidak ditemukan.' };
+    }
+
+    const isWarehouseLoc = targetLoc.type === 'warehouse';
+    const res = addOrRestockLocationItem({
+      locationStocks,
+      companyId: targetLoc.companyId || getActiveCompanyId() || 'SIM-ENT',
+      locationId: targetLoc.id,
+      mode,
+      existingItemId,
+      newItemName,
+      unit,
+      itemType,
+      qty,
+      unitCost,
+      minLimit,
+      expiryDate,
+      sourceLabel: isWarehouseLoc ? 'Supplier Pusat' : 'Stok Lokal Cabang'
+    });
+    if (!res.ok) return res;
+
+    if (!isSimulationMode) {
+      const syncRes = await syncLocationStocksToDb(res.nextStocks, targetLoc.id);
+      if (!syncRes.ok) {
+        return {
+          ok: false,
+          error:
+            syncRes.error?.message ||
+            'Gagal menyimpan stok ke Supabase. Periksa koneksi jaringan atau hak akses lokasi.'
+        };
+      }
+    }
+
+    setLocationStocks(res.nextStocks);
+    const affected = res.affectedRow;
+    const beforeQty = Math.max(0, Number((affected.stockQty - Number(qty || 0)).toFixed(3)));
+    await handleRecordAudit({
+      actionType: 'Stock In',
+      entityType: affected.itemType,
+      entityId: affected.itemId,
+      entityName: `${affected.itemName} (${targetLoc.name})`,
+      beforeValue: `${beforeQty} ${affected.unit}`,
+      afterValue: `${affected.stockQty} ${affected.unit}`,
+      deltaLabel: `+${qty} ${affected.unit}`,
+      reason: isWarehouseLoc
+        ? 'Input barang masuk ke Gudang Pusat'
+        : `Tambah stok lokal di ${targetLoc.name}`
+    });
+    showToast({
+      title: isWarehouseLoc ? 'Barang Masuk Gudang Pusat' : 'Stok Lokal Cabang Tersimpan',
+      message: `${affected.itemName} (+${qty} ${affected.unit}) tersimpan di ${targetLoc.name}.`,
+      variant: 'success'
+    });
+    return { ok: true };
+  };
+
+  const handleEditLocationStock = async ({
+    rowId,
+    itemName,
+    unit,
+    minLimit,
+    unitCost,
+    expiryDate
+  }) => {
+    const res = editLocationItem({
+      locationStocks,
+      rowId,
+      itemName,
+      unit,
+      minLimit,
+      unitCost,
+      expiryDate
+    });
+    if (!res.ok) return res;
+
+    if (!isSimulationMode) {
+      const syncRes = await syncLocationStocksToDb(res.nextStocks, res.updatedRow.locationId);
+      if (!syncRes.ok) {
+        return {
+          ok: false,
+          error: syncRes.error?.message || 'Gagal memperbarui item di Supabase.'
+        };
+      }
+    }
+
+    setLocationStocks(res.nextStocks);
+    await handleRecordAudit({
+      actionType: 'Stock In',
+      entityType: res.updatedRow.itemType,
+      entityId: res.updatedRow.itemId,
+      entityName: res.updatedRow.itemName,
+      beforeValue: 'Detail lama',
+      afterValue: `${res.updatedRow.itemName} (${res.updatedRow.unit})`,
+      deltaLabel: 'Edit Detail Item',
+      reason: 'Pembaruan detail item di lokasi gudang/cabang'
+    });
+    showToast({
+      title: 'Item diperbarui',
+      message: `${res.updatedRow.itemName} berhasil disimpan.`,
+      variant: 'success'
+    });
+    return { ok: true };
+  };
+
+  const handleDeleteLocationStock = async (row) => {
+    const res = deleteLocationItem({ locationStocks, rowId: row.id });
+    if (!res.ok) return res;
+
+    if (!isSimulationMode) {
+      const delRes = await deleteLocationStockFromDb(row.id, res.nextStocks);
+      if (!delRes.ok) {
+        showToast({
+          title: 'Gagal menghapus item',
+          message: delRes.error?.message || 'Periksa koneksi Supabase.',
+          variant: 'danger'
+        });
+        return { ok: false };
+      }
+    }
+
+    setLocationStocks(res.nextStocks);
+    await handleRecordAudit({
+      actionType: 'Stock Out',
+      entityType: row.itemType,
+      entityId: row.itemId,
+      entityName: row.itemName,
+      beforeValue: `${row.stockQty} ${row.unit}`,
+      afterValue: '0 (Dihapus)',
+      deltaLabel: 'Hapus Item Lokasi',
+      reason: 'Penghapusan item dari daftar lokasi'
+    });
+    showToast({
+      title: 'Item dihapus',
+      message: `${row.itemName} dihapus dari lokasi ini.`,
+      variant: 'info'
+    });
+    return { ok: true };
+  };
+
+  const handleDisposeLocationExpiredBatch = async ({ row, batchId }) => {
+    const res = disposeLocationExpiredBatches({
+      locationStocks,
+      rowId: row.id,
+      batchId
+    });
+    if (!res.ok) {
+      showToast({
+        title: 'Tidak dapat membuang batch',
+        message: res.error,
+        variant: 'warning'
+      });
+      return res;
+    }
+
+    if (!isSimulationMode) {
+      const syncRes = await syncLocationStocksToDb(res.nextStocks, row.locationId);
+      if (!syncRes.ok) {
+        showToast({
+          title: 'Gagal menyimpan waste ke Supabase',
+          message: syncRes.error?.message || 'Periksa koneksi database.',
+          variant: 'danger'
+        });
+        return { ok: false };
+      }
+    }
+
+    setLocationStocks(res.nextStocks);
+    if (res.wasteCost > 0) {
+      const wasteMov = {
+        id: `MOV-EXP-${Date.now()}`,
+        ingredientId: row.itemId,
+        ingredientName: `${row.itemName} (Expired Waste)`,
+        movementType: 'WASTE_LOSS',
+        qtyChange: -res.disposedQty,
+        beforeStock: row.stockQty,
+        afterStock: res.affectedRow.stockQty,
+        unit: row.unit,
+        costImpact: res.wasteCost,
+        orderId: null,
+        userId: currentOperator?.id,
+        userName: currentOperator?.name,
+        role: currentOperator?.role,
+        reason: 'Pembuangan batch kedaluwarsa (FEFO)',
+        createdAt: new Date().toISOString()
+      };
+      setStockMovements((prev) => [wasteMov, ...prev]);
+    }
+
+    await handleRecordAudit({
+      actionType: 'Stock Out',
+      entityType: row.itemType,
+      entityId: row.itemId,
+      entityName: row.itemName,
+      beforeValue: `${row.stockQty} ${row.unit}`,
+      afterValue: `${res.affectedRow.stockQty} ${row.unit}`,
+      deltaLabel: `-${res.disposedQty} ${row.unit} (Waste Expired)`,
+      reason: 'Pembuangan batch kedaluwarsa terpisah'
+    });
+
+    showToast({
+      title: 'Batch Expired Dibuang (Waste)',
+      message: `${row.itemName} berkurang ${res.disposedQty} ${row.unit} tanpa mengganggu batch yang masih layak.`,
+      variant: 'warning'
+    });
+    return { ok: true };
+  };
+
+  const handleCreateTransfer = async ({
+    fromLocation,
+    toLocation,
+    item,
+    qty,
+    directPush = false,
+    notes = ''
+  }) => {
+    const draft = createTransferDraft({
+      companyId: fromLocation?.companyId || getActiveCompanyId() || 'SIM-ENT',
+      fromLocation,
+      toLocation,
+      items: [
+        {
+          itemType: item.itemType,
+          itemId: item.itemId,
+          itemName: item.itemName,
+          unit: item.unit,
+          qtyRequested: qty,
+          qtySent: directPush ? qty : 0,
+          unitCost: item.unitCost
+        }
+      ],
+      requestedBy: !directPush ? currentOperator?.name || 'Stocker Outlet' : '',
+      shippedBy: directPush ? currentOperator?.name || 'Stocker Warehouse' : '',
+      directPush,
+      notes
+    });
+
+    let finalTransfer = draft;
+
+    if (directPush) {
+      const shipRes = shipTransferFromWarehouse({
+        transfer: draft,
+        locationStocks,
+        shipQtyMap: { [item.itemId]: qty },
+        shippedBy: currentOperator?.name || 'Stocker Warehouse'
+      });
+      if (!shipRes.ok) return shipRes;
+      finalTransfer = shipRes.updatedTransfer;
+      if (!isSimulationMode) {
+        const stockSync = await syncLocationStocksToDb(shipRes.nextStocks, fromLocation.id);
+        if (!stockSync.ok) {
+          return {
+            ok: false,
+            error: stockSync.error?.message || 'Gagal memperbarui stok Gudang Pusat di Supabase.'
+          };
+        }
+      }
+      setLocationStocks(shipRes.nextStocks);
+    }
+
+    if (!isSimulationMode) {
+      const trfSync = await upsertStockTransfer(finalTransfer);
+      if (!trfSync.ok) {
+        return {
+          ok: false,
+          error: trfSync.error?.message || 'Gagal menyimpan pengiriman ke Supabase.'
+        };
+      }
+    }
+    setStockTransfers((prev) => [finalTransfer, ...prev]);
+    showToast({
+      title: directPush ? 'Stok Dikirim ke Cabang' : 'Permintaan Terkirim',
+      message: `${finalTransfer.transferNumber}: ${item.itemName} (${qty} ${item.unit}) dikirim ke ${toLocation.name}.`,
+      variant: 'success'
+    });
+    return { ok: true };
+  };
+
+  const handleReceiveTransfer = async (transfer, receivedQtyMap, reasonMap) => {
+    const res = receiveTransferAtOutlet({
+      transfer,
+      locationStocks,
+      receivedQtyMap,
+      reasonMap,
+      receivedBy: currentOperator?.name || 'Stocker Outlet'
+    });
+    if (!res.ok) return res;
+
+    if (!isSimulationMode) {
+      const stockSync = await syncLocationStocksToDb(res.nextStocks, transfer.toLocationId);
+      if (!stockSync.ok) {
+        return {
+          ok: false,
+          error: stockSync.error?.message || 'Gagal menambah stok cabang di Supabase.'
+        };
+      }
+      const trfSync = await upsertStockTransfer(res.updatedTransfer);
+      if (!trfSync.ok) {
+        return {
+          ok: false,
+          error: trfSync.error?.message || 'Gagal menyimpan status konfirmasi ke Supabase.'
+        };
+      }
+    }
+
+    setLocationStocks(res.nextStocks);
+    setStockTransfers((prev) =>
+      prev.map((t) => (t.id === res.updatedTransfer.id ? res.updatedTransfer : t))
+    );
+    await handleRecordAudit({
+      actionType: res.hasDiscrepancy ? 'Transfer Discrepancy' : 'Transfer Received',
+      entityType: 'transfer',
+      entityId: res.updatedTransfer.id,
+      entityName: `${res.updatedTransfer.transferNumber} (${res.updatedTransfer.toLocationName})`,
+      beforeValue: 'Sedang Dikirim',
+      afterValue: res.hasDiscrepancy ? 'Diterima Kurang (Menunggu Susulan)' : 'Diterima Penuh',
+      deltaLabel: res.hasDiscrepancy ? 'Barang Kurang' : 'Sesuai',
+      reason: res.hasDiscrepancy
+        ? 'Jumlah fisik diterima kurang, menunggu kiriman susulan dari Stocker Warehouse'
+        : 'Konfirmasi penerimaan penuh di cabang'
+    });
+    showToast({
+      title: res.hasDiscrepancy
+        ? 'Diterima Sebagian & Laporan Kurang Terkirim'
+        : 'Kiriman Masuk ke Stok Cabang',
+      message: res.hasDiscrepancy
+        ? 'Stok cabang bertambah sesuai fisik yang datang. Stocker Warehouse mendapat laporan untuk kirim susulan.'
+        : `${res.updatedTransfer.transferNumber} otomatis masuk ke stok ${res.updatedTransfer.toLocationName}.`,
+      variant: res.hasDiscrepancy ? 'warning' : 'success'
+    });
+    return { ok: true };
+  };
+
+  const handleFollowUpDiscrepancy = async (transfer) => {
+    const res = shipDiscrepancyFollowUp({
+      transfer,
+      locationStocks,
+      shippedBy: currentOperator?.name || 'Stocker Warehouse'
+    });
+    if (!res.ok) {
+      showToast({
+        title: 'Gagal Mengirim Susulan',
+        message: res.error,
+        variant: 'danger'
+      });
+      return res;
+    }
+
+    if (!isSimulationMode) {
+      const stockSync = await syncLocationStocksToDb(res.nextStocks, transfer.fromLocationId);
+      if (!stockSync.ok) {
+        showToast({
+          title: 'Gagal Memotong Stok Gudang Pusat',
+          message: stockSync.error?.message || 'Periksa koneksi database.',
+          variant: 'danger'
+        });
+        return { ok: false };
+      }
+      await upsertStockTransfer(res.updatedOriginalTransfer);
+      await upsertStockTransfer(res.followUpTransfer);
+    }
+
+    setLocationStocks(res.nextStocks);
+    setStockTransfers((prev) => [
+      res.followUpTransfer,
+      ...prev.map((t) =>
+        t.id === res.updatedOriginalTransfer.id ? res.updatedOriginalTransfer : t
+      )
+    ]);
+
+    await handleRecordAudit({
+      actionType: 'Stock Out',
+      entityType: 'transfer',
+      entityId: res.followUpTransfer.id,
+      entityName: `${res.followUpTransfer.transferNumber} (${transfer.toLocationName})`,
+      beforeValue: 'Barang Kurang',
+      afterValue: 'Kiriman Susulan Dikirim',
+      deltaLabel: res.followUpTransfer.transferNumber,
+      reason: `Kirim susulan kekurangan ${transfer.transferNumber}`
+    });
+
+    showToast({
+      title: 'Kiriman Susulan Dikirim ke Cabang',
+      message: `${res.followUpTransfer.transferNumber} dikirim ke ${transfer.toLocationName} untuk menutup kekurangan.`,
+      variant: 'success'
+    });
+    return { ok: true };
+  };
+
+  const handleResolveDiscrepancy = async (transfer, resolutionAction) => {
+    const res = resolveTransferDiscrepancy({
+      transfer,
+      locationStocks,
+      resolutionAction,
+      resolvedBy: currentOperator?.name || 'Admin'
+    });
+    if (!isSimulationMode) {
+      if (res.changedRows.length > 0) {
+        await syncLocationStocksToDb(res.nextStocks, transfer.fromLocationId);
+      }
+      await upsertStockTransfer(res.updatedTransfer);
+    }
+    setLocationStocks(res.nextStocks);
+    setStockTransfers((prev) =>
+      prev.map((t) => (t.id === res.updatedTransfer.id ? res.updatedTransfer : t))
+    );
+    if (resolutionAction === 'write_off_waste' && res.totalWasteCost > 0) {
+      const wasteMov = {
+        id: `MOV-TRF-${Date.now()}`,
+        ingredientId: null,
+        ingredientName: `Selisih Transit ${transfer.transferNumber}`,
+        movementType: 'WASTE_LOSS',
+        qtyChange: 0,
+        beforeStock: 0,
+        afterStock: 0,
+        unit: 'order',
+        costImpact: res.totalWasteCost,
+        orderId: transfer.id,
+        userId: currentOperator?.id,
+        userName: currentOperator?.name,
+        role: currentOperator?.role,
+        reason: `Kerugian transit ${transfer.transferNumber}`,
+        createdAt: new Date().toISOString()
+      };
+      setStockMovements((prev) => [wasteMov, ...prev]);
+    }
+    showToast({
+      title: 'Selisih transfer ditutup',
+      message: `Selisih dicatat sebagai susut transit (Rp ${res.totalWasteCost.toLocaleString('id-ID')}).`,
+      variant: 'warning'
+    });
+  };
+
+  const handleAddOutletLocation = async (name) => {
+    const cid = getActiveCompanyId() || 'SIM-ENT';
+    const newLoc = {
+      id: `LOC-OUT-${Date.now().toString().slice(-5)}-${cid}`,
+      companyId: cid,
+      name,
+      type: 'outlet',
+      isActive: true
+    };
+    const nextLocs = [...enterpriseLocations, newLoc];
+    setEnterpriseLocations(nextLocs);
+    if (!isSimulationMode) {
+      await upsertEnterpriseLocation(newLoc);
+    }
+    showToast({
+      title: 'Cabang baru ditambahkan',
+      message: `${name} siap menerima kiriman stok dari Gudang Pusat.`,
+      variant: 'success'
+    });
+    return newLoc;
+  };
+
+  const handleRenameOutletLocation = async (locId, newName) => {
+    const cleanName = String(newName || '').trim();
+    if (!cleanName) return { ok: false, error: 'Nama cabang wajib diisi.' };
+    const target = enterpriseLocations.find((l) => l.id === locId);
+    if (!target) return { ok: false, error: 'Cabang tidak ditemukan.' };
+    const updatedLoc = { ...target, name: cleanName };
+    if (!isSimulationMode) {
+      const res = await upsertEnterpriseLocation(updatedLoc);
+      if (!res.ok) {
+        return { ok: false, error: res.error?.message || 'Gagal mengubah nama cabang.' };
+      }
+    }
+    setEnterpriseLocations((prev) => prev.map((l) => (l.id === locId ? updatedLoc : l)));
+    showToast({
+      title: 'Nama cabang diperbarui',
+      message: `Cabang diubah menjadi "${cleanName}".`,
+      variant: 'success'
+    });
+    return { ok: true };
+  };
+
+  const handleDeleteOutletLocation = async (loc) => {
+    if (!loc || loc.type === 'warehouse') {
+      return { ok: false, error: 'Gudang Pusat tidak dapat dihapus.' };
+    }
+    const cid = loc.companyId || getActiveCompanyId() || 'SIM-ENT';
+    if (!isSimulationMode) {
+      const res = await deleteEnterpriseLocation(loc.id, cid);
+      if (!res.ok) {
+        showToast({
+          title: 'Gagal menghapus cabang',
+          message: res.error?.message || 'Cabang masih memiliki riwayat pengiriman di database.',
+          variant: 'danger'
+        });
+        return { ok: false };
+      }
+    }
+    setEnterpriseLocations((prev) => prev.filter((l) => l.id !== loc.id));
+    setLocationStocks((prev) => prev.filter((s) => s.locationId !== loc.id));
+    showToast({
+      title: 'Cabang dihapus',
+      message: `Cabang "${loc.name}" berhasil dihapus.`,
+      variant: 'info'
+    });
+    return { ok: true };
+  };
+
   const handleSwitchSimulationRole = (nextRole) => {
     if (subscriptionPlan === 'starter' && nextRole === 'stocker') {
       showToast({
@@ -1381,12 +2173,23 @@ function AppContent() {
       finance: 'Staf Finance'
     };
 
+    const targetLoc =
+      nextRole === 'stocker'
+        ? enterpriseLocations.find((l) => l.type === (currentOperator?.locationType || 'warehouse')) ||
+          enterpriseLocations[0]
+        : enterpriseLocations.find((l) => l.type === 'outlet');
+
     setUserRole(nextRole);
     setCurrentOperator((prev) => ({
       ...prev,
       id: `OP-SIM-${nextRole.toUpperCase()}`,
       name: roleNames[nextRole] || 'Petugas',
       role: nextRole,
+      locationId: targetLoc?.id || prev.locationId || '',
+      locationType:
+        nextRole === 'stocker'
+          ? targetLoc?.type || prev.locationType || 'warehouse'
+          : 'outlet',
       shiftActive: true,
       isAuthenticatedEmployee: false
     }));
@@ -1394,10 +2197,15 @@ function AppContent() {
     if (
       !canRoleAccessTab(nextRole, activeTab, {
         businessType,
-        fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away'
+        fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away',
+        subscriptionPlan,
+        locationType:
+          nextRole === 'stocker'
+            ? targetLoc?.type || currentOperator?.locationType || 'warehouse'
+            : 'outlet'
       })
     ) {
-      setActiveTab(getDefaultTabForRole(nextRole, { businessType }));
+      setActiveTab(getDefaultTabForRole(nextRole, { businessType, subscriptionPlan }));
     }
   };
 
@@ -1799,7 +2607,7 @@ function AppContent() {
               };
             }
             // Tidak ada pesanan tersisa di meja ini
-            const nextTableStatus = condition === 'after_cooking' ? 'cleaning' : 'available';
+            const nextTableStatus = treatRemovedAsWaste ? 'cleaning' : 'available';
             return {
               ...t,
               status: nextTableStatus,
@@ -2507,10 +3315,12 @@ function AppContent() {
       default: {
         const effectiveActiveTab = canRoleAccessTab(userRole, activeTab, {
           businessType,
-          fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away'
+          fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away',
+          subscriptionPlan,
+          locationType: activeLocationType
         })
           ? activeTab
-          : getDefaultTabForRole(userRole, { businessType });
+          : getDefaultTabForRole(userRole, { businessType, subscriptionPlan });
 
         return (
           <motion.div
@@ -2538,6 +3348,24 @@ function AppContent() {
                 onSwitchRole={isSimulationMode ? handleSwitchSimulationRole : undefined}
                 subscriptionPlan={subscriptionPlan}
                 setSubscriptionPlan={isSimulationMode ? handleChangeSubscriptionPlan : undefined}
+                activeLocationType={activeLocationType}
+                enterpriseLocations={enterpriseLocations}
+                activeLocationId={activeLocationId}
+                onSelectEnterpriseLocation={
+                  isSimulationMode ? handleSelectEnterpriseLocation : undefined
+                }
+                enterprisePendingCount={
+                  userRole === 'stocker'
+                    ? activeLocationType === 'outlet'
+                      ? stockTransfers.filter(
+                          (t) => t.status === 'in_transit' && t.toLocationId === activeLocationId
+                        ).length
+                      : stockTransfers.filter((t) => t.status === 'discrepancy_pending').length
+                    : stockTransfers.filter(
+                        (t) =>
+                          t.status === 'in_transit' || t.status === 'discrepancy_pending'
+                      ).length
+                }
                 onBackToLanding={async () => {
                   if (activeSessionIdRef.current) {
                     await recordEmployeeSessionEvent({
@@ -2548,6 +3376,9 @@ function AppContent() {
                   }
                   await supabase.auth.signOut();
                   setActiveCompanyId(null);
+                  setEnterpriseLocations([]);
+                  setLocationStocks([]);
+                  setStockTransfers([]);
                   setIsSimulationMode(false);
                   starterShowcaseAppliedRef.current = false;
                   resetWorkspaceState();
@@ -2597,17 +3428,20 @@ function AppContent() {
                           Cabang:
                         </span>
                         <select
-                          value={activeOutlet}
+                          value={
+                            enterpriseLocations.some((l) => l.name === activeOutlet)
+                              ? activeOutlet
+                              : 'Semua Cabang (Terpusat)'
+                          }
                           onChange={(e) => setActiveOutlet(e.target.value)}
                           className="bg-zinc-900 border border-zinc-700 text-white text-xs font-bold rounded-xl px-3.5 py-2 focus:outline-none focus:border-[#F59E0B] cursor-pointer"
                         >
                           <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
-                          <option value="Cabang Utama - Makassar">Cabang Utama - Makassar</option>
-                          <option value="Cabang 2 - Bandung">Cabang 2 - Bandung</option>
-                          <option value="Cabang 3 - Jakarta">Cabang 3 - Jakarta</option>
-                          <option value="Central Kitchen (Gudang Pusat)">
-                            Central Kitchen (Gudang Pusat)
-                          </option>
+                          {enterpriseLocations.map((loc) => (
+                            <option key={loc.id} value={loc.name}>
+                              {loc.name}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </motion.div>
@@ -2986,7 +3820,9 @@ function AppContent() {
                       {effectiveActiveTab === 'menu-management' &&
                         canRoleAccessTab(userRole, 'menu-management', {
                           businessType,
-                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan,
+                          locationType: activeLocationType
                         }) && (
                         <MenuManagementModule
                           products={products}
@@ -3006,10 +3842,46 @@ function AppContent() {
                         />
                       )}
 
+                      {effectiveActiveTab === 'warehouse' &&
+                        subscriptionPlan === 'enterprise' &&
+                        canRoleAccessTab(userRole, 'warehouse', {
+                          businessType,
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan
+                        }) && (
+                          <MultiWarehouseModule
+                            businessType={businessType}
+                            userRole={userRole}
+                            activeLocationId={activeLocationId}
+                            activeLocationType={activeLocationType}
+                            locations={enterpriseLocations}
+                            locationStocks={locationStocks}
+                            stockTransfers={stockTransfers}
+                            currentOperator={currentOperator}
+                            isSyncing={isWarehouseSyncing}
+                            onRefreshSync={
+                              !isSimulationMode ? handleRefreshEnterpriseWarehouse : undefined
+                            }
+                            onInboundOrAddStock={handleInboundOrAddLocationStock}
+                            onEditLocationStock={handleEditLocationStock}
+                            onDeleteLocationStock={handleDeleteLocationStock}
+                            onDisposeExpiredBatch={handleDisposeLocationExpiredBatch}
+                            onCreateTransfer={handleCreateTransfer}
+                            onReceiveTransfer={handleReceiveTransfer}
+                            onFollowUpDiscrepancy={handleFollowUpDiscrepancy}
+                            onResolveDiscrepancy={handleResolveDiscrepancy}
+                            onAddOutletLocation={handleAddOutletLocation}
+                            onRenameOutletLocation={handleRenameOutletLocation}
+                            onDeleteOutletLocation={handleDeleteOutletLocation}
+                          />
+                        )}
+
                       {effectiveActiveTab === 'inventory' &&
                         canRoleAccessTab(userRole, 'inventory', {
                           businessType,
-                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan,
+                          locationType: activeLocationType
                         }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
@@ -3045,7 +3917,8 @@ function AppContent() {
                       {effectiveActiveTab === 'alerts' &&
                         canRoleAccessTab(userRole, 'alerts', {
                           businessType,
-                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan
                         }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
@@ -3059,8 +3932,44 @@ function AppContent() {
                           )
                         ) : (
                           <AlertsModule
-                            ingredients={ingredients}
-                            products={products}
+                            ingredients={
+                              subscriptionPlan === 'enterprise' && userRole === 'stocker'
+                                ? locationStocks
+                                    .filter(
+                                      (s) =>
+                                        s.locationId === activeLocationId &&
+                                        s.itemType === 'ingredient'
+                                    )
+                                    .map((s) => ({
+                                      id: s.itemId,
+                                      name: s.itemName,
+                                      stock: s.stockQty,
+                                      unit: s.unit,
+                                      minLimit: s.minLimit,
+                                      expiryDate: s.expiryDate,
+                                      batches: s.batches
+                                    }))
+                                : ingredients
+                            }
+                            products={
+                              subscriptionPlan === 'enterprise' && userRole === 'stocker'
+                                ? locationStocks
+                                    .filter(
+                                      (s) =>
+                                        s.locationId === activeLocationId &&
+                                        s.itemType === 'product'
+                                    )
+                                    .map((s) => ({
+                                      id: s.itemId,
+                                      name: s.itemName,
+                                      stock: s.stockQty,
+                                      unit: s.unit,
+                                      minLimit: s.minLimit,
+                                      expiryDate: s.expiryDate,
+                                      productMode: 'retail'
+                                    }))
+                                : products
+                            }
                             businessType={businessType}
                             setActiveTab={setActiveTab}
                           />
@@ -3072,6 +3981,10 @@ function AppContent() {
                           onUpgradePlan={isSimulationMode ? setSubscriptionPlan : undefined}
                           onRecordAudit={handleRecordAudit}
                           isSimulationMode={isSimulationMode}
+                          enterpriseLocations={enterpriseLocations}
+                          onAddOutletLocation={handleAddOutletLocation}
+                          onRenameOutletLocation={handleRenameOutletLocation}
+                          onDeleteOutletLocation={handleDeleteOutletLocation}
                         />
                       )}
 
