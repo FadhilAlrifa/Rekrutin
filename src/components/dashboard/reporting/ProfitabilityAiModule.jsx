@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Loader2, Sparkles, Grid2x2 } from 'lucide-react';
+import { Loader2, Sparkles, Grid2x2, Store } from 'lucide-react';
 import { fetchTransactions } from '../../../services/stockoService';
 import { isAllBranchesScope, matchesEnterpriseLocation } from '../../../utils/enterpriseFinance';
 import MenuEngineeringMatrix from './MenuEngineeringMatrix';
@@ -7,7 +7,9 @@ import AiInsightsPanel from './AiInsightsPanel';
 
 export default function ProfitabilityAiModule({
   subscriptionPlan = 'pro',
+  userRole = 'superadmin',
   activeOutlet = 'Semua Cabang (Terpusat)',
+  onChangeActiveOutlet,
   enterpriseLocations = [],
   products = [],
   ingredients = [],
@@ -92,6 +94,31 @@ export default function ProfitabilityAiModule({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {subscriptionPlan === 'enterprise' &&
+            userRole === 'superadmin' &&
+            enterpriseLocations.length > 0 &&
+            onChangeActiveOutlet && (
+              <div className="flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm">
+                <Store size={14} className="text-[#D97706] shrink-0" />
+                <select
+                  aria-label="Pilih cabang analisis keuntungan"
+                  value={
+                    enterpriseLocations.some((l) => l.name === activeOutlet)
+                      ? activeOutlet
+                      : enterpriseLocations[0]?.name || ''
+                  }
+                  onChange={(e) => onChangeActiveOutlet(e.target.value)}
+                  className="bg-transparent text-xs font-extrabold text-[#141414] cursor-pointer focus:outline-none"
+                >
+                  {enterpriseLocations.map((loc) => (
+                    <option key={loc.id} value={loc.name}>
+                      {loc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
           {/* Period Filter */}
           <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
             {[

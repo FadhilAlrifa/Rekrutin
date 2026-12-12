@@ -77,7 +77,8 @@ export function usernameToInternalAuthEmail(usernameOrEmail) {
 export function formatDisplayUsername(emailOrUsername, fullName = '') {
   const rawEmail = String(emailOrUsername || '').trim();
   if (rawEmail.toLowerCase().endsWith('@staff.stocko.app')) {
-    return rawEmail.slice(0, -'@staff.stocko.app'.length);
+    const localPart = rawEmail.slice(0, -'@staff.stocko.app'.length);
+    return localPart.replace(/__[a-z0-9]+$/i, '');
   }
   const cleanFull = String(fullName || '').trim();
   if (cleanFull) return cleanFull;
@@ -305,26 +306,45 @@ export async function createSingleEmployeeAccount({
   const activeCompanyId = getActiveCompanyId() || '';
   const manifest = getActiveWorkspaceManifest();
 
-  const { data, error } = await supabaseAdminAuth.auth.signUp({
-    email: cleanEmail,
+  const signUpMetadata = {
+    role,
+    username: cleanName,
+    full_name: cleanName,
+    outlet_name: resolvedOutlet,
+    location_id: locationId || '',
+    location_type: resolvedLocationType,
+    is_active: true,
+    company_id: activeCompanyId,
+    business_name: manifest?.businessName || '',
+    business_type: manifest?.businessType || 'fnb',
+    payment_flow: manifest?.paymentFlow || 'pay_first',
+    subscription_plan: manifest?.subscriptionPlan || 'pro'
+  };
+
+  let finalAuthEmail = cleanEmail;
+  let { data, error } = await supabaseAdminAuth.auth.signUp({
+    email: finalAuthEmail,
     password,
-    options: {
-      data: {
-        role,
-        username: cleanName,
-        full_name: cleanName,
-        outlet_name: resolvedOutlet,
-        location_id: locationId || '',
-        location_type: resolvedLocationType,
-        is_active: true,
-        company_id: activeCompanyId,
-        business_name: manifest?.businessName || '',
-        business_type: manifest?.businessType || 'fnb',
-        payment_flow: manifest?.paymentFlow || 'pay_first',
-        subscription_plan: manifest?.subscriptionPlan || 'pro'
-      }
-    }
+    options: { data: signUpMetadata }
   });
+
+  // Jika email internal @staff.stocko.app masih tertinggal di auth.users setelah akun sebelumnya dihapus (atau dipakai perusahaan lain),
+  // buat email internal unik berakhiran __<timestamp> agar username tetap bisa dipakai kembali oleh perusahaan ini.
+  if (error && !email) {
+    const msg = String(error.message || '').toLowerCase();
+    if (msg.includes('already registered') || msg.includes('already exists')) {
+      const baseSlug = cleanEmail.split('@')[0];
+      const domain = cleanEmail.split('@')[1] || 'staff.stocko.app';
+      finalAuthEmail = `${baseSlug}__${Date.now().toString(36)}@${domain}`;
+      const retry = await supabaseAdminAuth.auth.signUp({
+        email: finalAuthEmail,
+        password,
+        options: { data: signUpMetadata }
+      });
+      data = retry.data;
+      error = retry.error;
+    }
+  }
 
   if (error) {
     const msg = String(error.message || '').toLowerCase();
@@ -337,11 +357,11 @@ export async function createSingleEmployeeAccount({
     return { success: false, message: error.message };
   }
 
-  await registerCompanyStaffEmail(cleanEmail);
+  await registerCompanyStaffEmail(finalAuthEmail);
 
   const localMap = readLocalJson(EMPLOYEE_PROFILES_STORAGE_KEY, {});
-  localMap[cleanEmail] = {
-    id: data?.user?.id || cleanEmail,
+  localMap[finalAuthEmail] = {
+    id: data?.user?.id || finalAuthEmail,
     role,
     username: cleanName,
     fullName: cleanName,
@@ -378,8 +398,8 @@ export async function createSingleEmployeeAccount({
     success: true,
     data,
     employee: {
-      id: data?.user?.id || cleanEmail,
-      email: cleanEmail,
+      id: data?.user?.id || finalAuthEmail,
+      email: finalAuthEmail,
       username: cleanName,
       role,
       fullName: cleanName,

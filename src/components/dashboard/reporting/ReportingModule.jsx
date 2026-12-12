@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText, Warehouse, Store } from 'lucide-react';
 import {
@@ -70,7 +70,9 @@ function matchesReportingPeriod(dateValue, activeFilter, customDate) {
 
 export default function ReportingModule({
   subscriptionPlan = 'pro',
+  userRole = 'superadmin',
   activeOutlet = 'Semua Cabang (Terpusat)',
+  onChangeActiveOutlet,
   enterpriseLocations = [],
   locationStocks = [],
   onUpgradePlan,
@@ -88,6 +90,8 @@ export default function ReportingModule({
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [isLoading, setIsLoading] = useState(true);
+  const hasLoadedOnceRef = useRef(false);
+  const [allTransactions, setAllTransactions] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [persistedDailyRows, setPersistedDailyRows] = useState([]);
@@ -108,8 +112,11 @@ export default function ReportingModule({
   const [customDate, setCustomDate] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     async function loadReportData() {
-      setIsLoading(true);
+      if (!hasLoadedOnceRef.current) {
+        setIsLoading(true);
+      }
       let txData;
       let dailyRows;
       let expenseRows;
@@ -118,12 +125,31 @@ export default function ReportingModule({
         dailyRows = Array.isArray(externalDailyRows) ? externalDailyRows : [];
         expenseRows = Array.isArray(externalExpenses) ? externalExpenses : [];
       } else {
-        [txData, dailyRows, expenseRows] = await Promise.all([
+        const [dbTx, dbDaily, dbExp] = await Promise.all([
           fetchTransactions(),
           fetchDailySalesHistory(),
           fetchExpenses()
         ]);
+        txData =
+          Array.isArray(dbTx) && dbTx.length > 0
+            ? dbTx
+            : Array.isArray(externalTransactions)
+            ? externalTransactions
+            : [];
+        dailyRows =
+          Array.isArray(dbDaily) && dbDaily.length > 0
+            ? dbDaily
+            : Array.isArray(externalDailyRows)
+            ? externalDailyRows
+            : [];
+        expenseRows =
+          Array.isArray(dbExp) && dbExp.length > 0
+            ? dbExp
+            : Array.isArray(externalExpenses)
+            ? externalExpenses
+            : [];
       }
+      if (cancelled) return;
       const rawTxList = Array.isArray(txData) ? txData : [];
       const rawExpList = Array.isArray(expenseRows) ? expenseRows : [];
       const isEnterpriseScoped =
@@ -134,6 +160,7 @@ export default function ReportingModule({
         : rawTxList;
 
       setPersistedDailyRows(Array.isArray(dailyRows) ? dailyRows : []);
+      setAllTransactions(rawTxList);
       setExpenses(rawExpList);
       
       let totalAllTime = 0;
@@ -209,11 +236,14 @@ export default function ReportingModule({
         .sort((a, b) => b.sold - a.sold)
         .slice(0, 5); 
       setBestSellers(sortedProducts);
-      
+      hasLoadedOnceRef.current = true;
       setIsLoading(false);
     }
 
     loadReportData();
+    return () => {
+      cancelled = true;
+    };
   }, [activeOutlet, enterpriseLocations, subscriptionPlan, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows, externalExpenses]);
 
   const isStarter = subscriptionPlan === 'starter';
@@ -249,9 +279,9 @@ export default function ReportingModule({
       ? Array.isArray(externalTransactions)
         ? externalTransactions
         : []
-      : transactions;
+      : allTransactions;
     return raw.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate));
-  }, [isSimulationMode, externalTransactions, transactions, activeFilter, customDate]);
+  }, [isSimulationMode, externalTransactions, allTransactions, activeFilter, customDate]);
 
   const periodAllExpenses = useMemo(
     () =>
@@ -262,7 +292,7 @@ export default function ReportingModule({
   );
 
   const branchComparisonRows = useMemo(() => {
-    if (!isEnterprise || !isAllBranchesScope(activeOutlet) || enterpriseLocations.length === 0) {
+    if (!isEnterprise || userRole !== 'superadmin' || enterpriseLocations.length === 0) {
       return [];
     }
     return buildEnterpriseBranchComparison({
@@ -273,7 +303,7 @@ export default function ReportingModule({
     });
   }, [
     isEnterprise,
-    activeOutlet,
+    userRole,
     enterpriseLocations,
     periodAllTransactions,
     periodAllExpenses,
@@ -560,6 +590,37 @@ export default function ReportingModule({
             );
           })}
         </div>
+
+        {isEnterprise &&
+          userRole === 'superadmin' &&
+          enterpriseLocations.length > 0 &&
+          onChangeActiveOutlet && (
+            <div className="flex items-center gap-2 bg-white border border-zinc-200 rounded-2xl px-3.5 py-2 shadow-sm">
+              <Store size={14} className="text-[#D97706] shrink-0" />
+              <label
+                htmlFor="reporting-branch-select"
+                className="text-[11px] font-bold text-[#52525B] whitespace-nowrap"
+              >
+                Cabang Analisis:
+              </label>
+              <select
+                id="reporting-branch-select"
+                value={
+                  enterpriseLocations.some((l) => l.name === activeOutlet)
+                    ? activeOutlet
+                    : enterpriseLocations[0]?.name || ''
+                }
+                onChange={(e) => onChangeActiveOutlet(e.target.value)}
+                className="bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-[#141414] cursor-pointer"
+              >
+                {enterpriseLocations.map((loc) => (
+                  <option key={loc.id} value={loc.name}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
       </div>
 
       {/* Info Khusus Scope Warehouse vs Perbandingan Cabang Enterprise */}

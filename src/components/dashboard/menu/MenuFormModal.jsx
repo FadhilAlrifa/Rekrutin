@@ -57,7 +57,8 @@ export default function MenuFormModal({
   subscriptionPlan = 'pro',
   businessType = 'fnb',
   availableCategories = [],
-  onUpgradePlan
+  onUpgradePlan,
+  enterpriseLocations = []
 }) {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -69,6 +70,7 @@ export default function MenuFormModal({
 
   const isStarter = subscriptionPlan === 'starter';
   const isRetailMode = businessType === 'retail' || formData.productMode === 'retail';
+  const outletLocations = (enterpriseLocations || []).filter((l) => l.type === 'outlet');
 
   const defaultFnbCategories = isStarter
     ? ['Minuman', 'Makanan']
@@ -394,6 +396,45 @@ export default function MenuFormModal({
               </div>
             </div>
 
+            {/* Harga Khusus per Cabang (Enterprise) */}
+            {subscriptionPlan === 'enterprise' && outletLocations.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-zinc-100">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#141414]">
+                    Harga Jual Khusus per Cabang (Opsional)
+                  </span>
+                  <span className="text-[10px] font-medium text-[#71717A]">
+                    Kosongkan jika mengikuti harga dasar
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {outletLocations.map((loc) => (
+                    <div key={loc.id}>
+                      <label className="block text-[11px] font-bold text-[#52525B] mb-1 truncate">
+                        {loc.name}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder={`Default: Rp ${Number(formData.price || 0).toLocaleString('id-ID')}`}
+                        value={formData.branchPrices?.[loc.id] ?? ''}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            branchPrices: {
+                              ...(formData.branchPrices || {}),
+                              [loc.id]: e.target.value
+                            }
+                          })
+                        }
+                        className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Bagian 2: Stok & Harga Beli (Ritel) ATAU Komposisi Resep BOM (F&B) */}
             {isRetailMode ? (
               <div className="space-y-4 pt-2 border-t border-zinc-100">
@@ -700,6 +741,9 @@ export default function MenuFormModal({
                             <option value="ml">ml</option>
                             <option value="liter">liter</option>
                             <option value="pcs">pcs</option>
+                            <option value="pack">pack</option>
+                            <option value="botol">botol</option>
+                            <option value="kaleng">kaleng</option>
                           </select>
 
                           {formData.recipe.length > 1 && (

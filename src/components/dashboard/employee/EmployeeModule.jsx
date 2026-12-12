@@ -239,7 +239,9 @@ export default function EmployeeModule({
           outletName: selectedSimLoc?.name || 'Utama',
           locationId: selectedSimLoc?.id || '',
           locationType:
-            newEmployee.role === 'kasir' ? 'outlet' : selectedSimLoc?.type || '',
+            newEmployee.role === 'kasir' || newEmployee.role === 'finance'
+              ? 'outlet'
+              : selectedSimLoc?.type || '',
           isActive: true,
           status: 'active',
           deactivatedAt: null,
@@ -256,19 +258,25 @@ export default function EmployeeModule({
       if (
         subscriptionPlan === 'enterprise' &&
         enterpriseLocations.length > 0 &&
-        (newEmployee.role === 'stocker' || newEmployee.role === 'kasir') &&
+        (newEmployee.role === 'stocker' ||
+          newEmployee.role === 'kasir' ||
+          newEmployee.role === 'finance') &&
         !newEmployee.locationId
       ) {
         setErrorMessage(
           newEmployee.role === 'stocker'
             ? 'Pilih penempatan Stocker terlebih dahulu: Gudang Pusat (Warehouse) atau Cabang (Outlet).'
-            : 'Pilih lokasi Outlet untuk Kasir terlebih dahulu.'
+            : `Pilih cabang tugas untuk ${
+                newEmployee.role === 'finance' ? 'Finance' : 'Kasir'
+              } terlebih dahulu.`
         );
         setIsSubmitting(false);
         return;
       }
       const resolvedLocType =
-        newEmployee.role === 'kasir' ? 'outlet' : selectedLoc?.type || 'outlet';
+        newEmployee.role === 'kasir' || newEmployee.role === 'finance'
+          ? 'outlet'
+          : selectedLoc?.type || 'outlet';
       result = await createSingleEmployeeAccount({
         username: newEmployee.fullName,
         password: newEmployee.password,
@@ -531,7 +539,7 @@ export default function EmployeeModule({
 
   const renderEnterpriseLocationPicker = ({ role, locationId, onSelectLocation }) => {
     if (subscriptionPlan !== 'enterprise' || enterpriseLocations.length === 0) return null;
-    if (role !== 'stocker' && role !== 'kasir') return null;
+    if (role !== 'stocker' && role !== 'kasir' && role !== 'finance') return null;
 
     const warehouseLoc = enterpriseLocations.find((l) => l.type === 'warehouse') || null;
     const outletLocs = enterpriseLocations.filter((l) => l.type === 'outlet');
@@ -557,6 +565,8 @@ export default function EmployeeModule({
         <label className="block text-xs font-bold text-[#141414]">
           {role === 'stocker'
             ? 'Pilih Tugas & Lokasi Stocker (Wajib)'
+            : role === 'finance'
+            ? 'Pilih Cabang Tugas Finance (Enterprise)'
             : 'Pilih Cabang Tugas Kasir (Enterprise)'}
         </label>
 
@@ -704,7 +714,9 @@ export default function EmployeeModule({
               <>
                 Saat login, akun ini otomatis masuk ke:{' '}
                 <strong>
-                  {selectedLoc.type === 'warehouse'
+                  {role === 'finance'
+                    ? `Laporan Keuangan & Analisis (${selectedLoc.name})`
+                    : selectedLoc.type === 'warehouse'
                     ? `Dashboard Gudang Pusat (${selectedLoc.name})`
                     : role === 'kasir'
                     ? `POS Kasir (${selectedLoc.name})`
@@ -1022,9 +1034,13 @@ export default function EmployeeModule({
                     const roleLabel = isSuperadmin
                       ? 'Admin'
                       : emp.role === 'kasir'
-                      ? 'Kasir'
+                      ? subscriptionPlan === 'enterprise' && emp.outletName
+                        ? `Kasir • ${emp.outletName}`
+                        : 'Kasir'
                       : emp.role === 'finance'
-                      ? 'Finance'
+                      ? subscriptionPlan === 'enterprise' && emp.outletName
+                        ? `Finance • ${emp.outletName}`
+                        : 'Finance'
                       : subscriptionPlan === 'enterprise'
                       ? isWarehouseStocker
                         ? 'Stocker • Gudang Pusat'

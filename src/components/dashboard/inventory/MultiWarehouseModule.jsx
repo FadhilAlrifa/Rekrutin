@@ -59,7 +59,8 @@ export default function MultiWarehouseModule({
   onResolveDiscrepancy,
   onAddOutletLocation,
   onRenameOutletLocation,
-  onDeleteOutletLocation
+  onDeleteOutletLocation,
+  onSelectLocation
 }) {
   const isAdmin = userRole === 'superadmin';
   const isRetail = businessType === 'retail';
@@ -75,8 +76,14 @@ export default function MultiWarehouseModule({
   );
 
   const [adminViewLocId, setAdminViewLocId] = useState(
-    () => warehouseLocation?.id || outletLocations[0]?.id || ''
+    () => activeLocationId || warehouseLocation?.id || outletLocations[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (isAdmin && activeLocationId && locations.some((l) => l.id === activeLocationId)) {
+      setAdminViewLocId(activeLocationId);
+    }
+  }, [isAdmin, activeLocationId, locations]);
 
   const effectiveLocationId = isAdmin
     ? adminViewLocId || warehouseLocation?.id || ''
@@ -492,33 +499,9 @@ export default function MultiWarehouseModule({
 
   return (
     <div className="space-y-6 pb-16">
-      {/* ADMIN MULTI-LOCATION SWITCHER (Admin tetap bisa melihat Warehouse & seluruh Outlet) */}
+      {/* TOMBOL KELOLA CABANG KHUSUS ADMIN */}
       {isAdmin && (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
-            {locations.map((loc) => {
-              const active = effectiveLocation?.id === loc.id;
-              return (
-                <button
-                  key={loc.id}
-                  type="button"
-                  onClick={() => setAdminViewLocId(loc.id)}
-                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#141414] text-[#F59E0B]'
-                      : 'bg-[#FAFAFA] text-[#52525B] hover:text-[#141414] border border-zinc-200'
-                  }`}
-                >
-                  {loc.type === 'warehouse' ? (
-                    <Warehouse size={14} aria-hidden="true" />
-                  ) : (
-                    <Store size={14} aria-hidden="true" />
-                  )}
-                  <span>{loc.name}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => setNewOutletOpen(true)}
@@ -612,46 +595,6 @@ export default function MultiWarehouseModule({
         </div>
       </div>
 
-      {/* BANNER KHUSUS ADMIN DI CABANG OUTLET: PINDAHKAN BAHAN DARI STOK BAHAN GUDANG ADMIN */}
-      {isAdmin &&
-        !isViewingWarehouse &&
-        effectiveLocation &&
-        missingGlobalItemsForOutlet.length > 0 &&
-        onImportGlobalItemsToLocation && (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-xs font-extrabold text-amber-950">
-                Ada {missingGlobalItemsForOutlet.length} {itemNoun.toLowerCase()} dari inputan Admin di Stok Bahan Gudang yang belum masuk ke {effectiveLocation.name}.
-              </p>
-              <p className="text-[11px] text-amber-900">
-                {missingGlobalItemsForOutlet
-                  .slice(0, 4)
-                  .map((i) => i.name)
-                  .join(', ')}
-                {missingGlobalItemsForOutlet.length > 4
-                  ? ` dan ${missingGlobalItemsForOutlet.length - 4} lainnya`
-                  : ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={isImportingGlobal}
-              onClick={async () => {
-                setIsImportingGlobal(true);
-                try {
-                  await onImportGlobalItemsToLocation(effectiveLocation, missingGlobalItemsForOutlet);
-                } finally {
-                  setIsImportingGlobal(false);
-                }
-              }}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              {isImportingGlobal
-                ? 'Memindahkan...'
-                : `Pindahkan ke ${effectiveLocation.name}`}
-            </button>
-          </div>
-        )}
 
       {/* ========================================================================
           PRIORITAS 1 OUTLET: PANEL KIRIMAN MASUK DARI WAREHOUSE (KONFIRMASI TERIMA)
@@ -1862,6 +1805,7 @@ export default function MultiWarehouseModule({
         onAfterDeleteOutlet={(loc) => {
           if (adminViewLocId === loc.id) {
             setAdminViewLocId(warehouseLocation?.id || '');
+            if (warehouseLocation) onSelectLocation?.(warehouseLocation);
           }
         }}
       />

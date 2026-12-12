@@ -58,11 +58,13 @@ import {
   setActiveCompanyId,
   getActiveCompanyId,
   fetchOrInitCompanyWorkspace,
+  saveWorkspaceBranchPrices,
   updateRetailProductStock,
   fetchRetailPurchasePriceHistory,
   fetchTransactions,
   fetchDailySalesHistory,
   fetchExpenses,
+  createExpense,
   syncDailySalesHistoryEntries,
   syncIngredientBatchesToDb,
   updateTransactionPaymentMethod,
@@ -204,29 +206,6 @@ function AppContent() {
   const [stockTransfers, setStockTransfers] = useState([]);
   const [isWarehouseSyncing, setIsWarehouseSyncing] = useState(false);
 
-  const activeLocationType =
-    currentOperator?.locationType || (userRole === 'stocker' ? 'warehouse' : 'outlet');
-  const operatorLocationId = currentOperator?.locationId || '';
-  const operatorOutletName = currentOperator?.outlet || '';
-  const activeLocationId = useMemo(() => {
-    if (
-      operatorLocationId &&
-      enterpriseLocations.some((l) => l.id === operatorLocationId)
-    ) {
-      return operatorLocationId;
-    }
-    if (operatorOutletName) {
-      const matchByName = enterpriseLocations.find(
-        (l) =>
-          l.type === activeLocationType &&
-          String(l.name || '').toLowerCase() === String(operatorOutletName).toLowerCase()
-      );
-      if (matchByName) return matchByName.id;
-    }
-    const matchByType = enterpriseLocations.find((l) => l.type === activeLocationType);
-    return matchByType?.id || operatorLocationId || '';
-  }, [operatorLocationId, operatorOutletName, enterpriseLocations, activeLocationType]);
-
   const handleChangeTab = (tabId) => {
     const allowed = canRoleAccessTab(userRole, tabId, {
       businessType: merchantSettings?.businessType || 'fnb',
@@ -252,9 +231,84 @@ function AppContent() {
   const [subscriptionPlan, setSubscriptionPlan] = useState('pro');
   // State Cabang Aktif (Khusus Paket Enterprise / Multi-Outlet)
   const [activeOutlet, setActiveOutlet] = useState('Semua Cabang (Terpusat)');
+  const [branchPrices, setBranchPrices] = useState({});
+
+  const activeLocationType =
+    currentOperator?.locationType || (userRole === 'stocker' ? 'warehouse' : 'outlet');
+  const operatorLocationId = currentOperator?.locationId || '';
+  const operatorOutletName = currentOperator?.outlet || '';
+  const activeLocationId = useMemo(() => {
+    if (userRole === 'superadmin' && subscriptionPlan === 'enterprise') {
+      const matchByDropdown = enterpriseLocations.find(
+        (l) => String(l.name || '').toLowerCase() === String(activeOutlet || '').toLowerCase()
+      );
+      if (matchByDropdown) return matchByDropdown.id;
+      const fallbackLoc =
+        enterpriseLocations.find((l) => l.type === 'outlet') || enterpriseLocations[0];
+      return fallbackLoc?.id || '';
+    }
+    if (
+      operatorLocationId &&
+      enterpriseLocations.some((l) => l.id === operatorLocationId)
+    ) {
+      return operatorLocationId;
+    }
+    if (operatorOutletName) {
+      const matchByName = enterpriseLocations.find(
+        (l) =>
+          l.type === activeLocationType &&
+          String(l.name || '').toLowerCase() === String(operatorOutletName).toLowerCase()
+      );
+      if (matchByName) return matchByName.id;
+    }
+    const matchByType = enterpriseLocations.find((l) => l.type === activeLocationType);
+    return matchByType?.id || operatorLocationId || '';
+  }, [
+    userRole,
+    subscriptionPlan,
+    activeOutlet,
+    operatorLocationId,
+    operatorOutletName,
+    enterpriseLocations,
+    activeLocationType
+  ]);
 
   // State Riwayat Mutasi Stok (Keluar-Masuk Gudang & Antar-Cabang)
   const [stockLogs, setStockLogs] = useState([]);
+
+  const scopedProducts = useMemo(() => {
+    if (subscriptionPlan !== 'enterprise' || !activeLocationId) return products;
+    return products.map((p) => {
+      const perBranch = branchPrices?.[String(p.id)] || {};
+      const customPrice = Number(perBranch[activeLocationId]);
+      const basePrice = Number(p.basePrice ?? p.price) || 0;
+      return {
+        ...p,
+        basePrice,
+        branchPrices: perBranch,
+        price: Number.isFinite(customPrice) && customPrice > 0 ? customPrice : basePrice
+      };
+    });
+  }, [products, subscriptionPlan, activeLocationId, branchPrices]);
+
+  const handleSaveBranchPrices = async (productId, branchPriceMap) => {
+    if (!productId) return;
+    const pid = String(productId);
+    const cleaned = {};
+    Object.entries(branchPriceMap || {}).forEach(([locId, val]) => {
+      const num = Number(val);
+      if (locId && Number.isFinite(num) && num > 0) {
+        cleaned[String(locId)] = Math.round(num);
+      }
+    });
+    setBranchPrices((prev) => ({
+      ...prev,
+      [pid]: cleaned
+    }));
+    if (!isSimulationMode) {
+      await saveWorkspaceBranchPrices(pid, cleaned);
+    }
+  };
 
   const resetWorkspaceState = () => {
     setProducts([]);
@@ -273,6 +327,7 @@ function AppContent() {
     setWaitlist([]);
     setPosTableDraft('');
     setEnterpriseLocations([]);
+    setBranchPrices({});
     setLocationStocks([]);
     setStockTransfers([]);
   };
@@ -708,6 +763,39 @@ function AppContent() {
       setPriceHistory((prev) => [res.entry, ...prev]);
     }
 
+    const nextMarketPrice = Math.max(0, Number(res?.currentMarketPrice ?? newPrice) || 0);
+    const cleanIngName = String(ingredient?.name || '').split(' | ')[0].trim().toLowerCase();
+    if (subscriptionPlan === 'enterprise' && locationStocks.length > 0 && ingredient) {
+      const targetLocId = ingredient?.locationId || activeLocationId || '';
+      const touchedLocIds = new Set();
+      const nextLocStocks = locationStocks.map((s) => {
+        const matchesItemId = String(s.itemId) === String(ingredient.id);
+        const matchesLocName =
+          targetLocId &&
+          s.locationId === targetLocId &&
+          String(s.itemName || '').trim().toLowerCase() === cleanIngName;
+        if (!matchesItemId && !matchesLocName) return s;
+        touchedLocIds.add(s.locationId);
+        const nextBatches = Array.isArray(s.batches)
+          ? s.batches.map((b) => ({ ...b, unitCost: nextMarketPrice }))
+          : [];
+        return {
+          ...s,
+          unitCost: nextMarketPrice,
+          batches: nextBatches,
+          updatedAt: new Date().toISOString()
+        };
+      });
+      if (touchedLocIds.size > 0) {
+        setLocationStocks(nextLocStocks);
+        if (!isSimulationMode) {
+          for (const lid of touchedLocIds) {
+            await syncLocationStocksToDb(nextLocStocks, lid);
+          }
+        }
+      }
+    }
+
     await handleRecordAudit({
       actionType: 'Price Update',
       entityType: 'ingredient',
@@ -838,28 +926,76 @@ function AppContent() {
     }
     if (subscriptionPlan === 'enterprise' && locationStocks.length > 0) {
       const targetOutletLoc =
+        enterpriseLocations.find((l) => l.id === activeLocationId && l.type === 'outlet') ||
         enterpriseLocations.find(
           (l) =>
             l.type === 'outlet' &&
             (l.id === currentOperator?.locationId || l.name === resolvedOutletLabel)
-        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+        ) ||
+        enterpriseLocations.find((l) => l.type === 'outlet');
       if (targetOutletLoc) {
         const deltaById = new Map();
+        const deltaByName = new Map();
         deltas.forEach((d) => {
           const signed = isAddition ? Math.abs(Number(d.amount || 0)) : -Math.abs(Number(d.amount || 0));
-          deltaById.set(String(d.ingredientId), (deltaById.get(String(d.ingredientId)) || 0) + signed);
+          if (d.ingredientId) {
+            deltaById.set(String(d.ingredientId), (deltaById.get(String(d.ingredientId)) || 0) + signed);
+          }
+          if (d.ingredientName) {
+            const nameKey = String(d.ingredientName).split(' | ')[0].trim().toLowerCase();
+            if (nameKey) deltaByName.set(nameKey, (deltaByName.get(nameKey) || 0) + signed);
+          }
         });
         const nextLocStocks = locationStocks.map((row) => {
           if (row.locationId !== targetOutletLoc.id || row.itemType !== 'ingredient') return row;
-          const change = deltaById.get(String(row.itemId));
+          const nameKey = String(row.itemName || '').trim().toLowerCase();
+          const change = deltaById.get(String(row.itemId)) ?? deltaByName.get(nameKey);
           if (!change) return row;
+
+          const curQty = Number(row.stockQty) || 0;
+          const absChange = Math.abs(change);
+          const hasBatches = Array.isArray(row.batches) && row.batches.length > 0;
+          let nextQty = Math.max(0, Number((curQty + change).toFixed(3)));
+          let nextBatches = row.batches || [];
+
+          if (hasBatches) {
+            const pseudoIng = {
+              id: row.itemId,
+              name: row.itemName,
+              unit: row.unit,
+              stock: curQty,
+              unitPrice: row.unitCost,
+              batches: row.batches
+            };
+            const fefoRes =
+              change > 0 ? restoreBatchesFefo(pseudoIng, absChange) : deductBatchesFefo(pseudoIng, absChange);
+            nextQty = Math.max(0, Number(fefoRes.updatedIngredient.stock) || 0);
+            nextBatches = fefoRes.updatedIngredient.batches || [];
+          }
+
+          if (!updatedIngredients.some((ing) => String(ing.id) === String(row.itemId))) {
+            newLogs.push({
+              id: `MOV-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              timestamp: new Date().toISOString(),
+              itemName: row.itemName,
+              type: logType,
+              qty: `${change >= 0 ? `+${change}` : change} ${row.unit}`,
+              outlet: targetOutletLoc.name,
+              note: reason
+            });
+          }
+
           return {
             ...row,
-            stockQty: Math.max(0, Number(((Number(row.stockQty) || 0) + change).toFixed(3))),
+            stockQty: nextQty,
+            batches: nextBatches,
             updatedAt: new Date().toISOString()
           };
         });
         setLocationStocks(nextLocStocks);
+        if (newLogs.length > 0) {
+          setStockLogs((prev) => [...newLogs, ...prev]);
+        }
         if (!isSimulationMode) {
           syncLocationStocksToDb(nextLocStocks, targetOutletLoc.id);
         }
@@ -937,11 +1073,13 @@ function AppContent() {
     }
     if (subscriptionPlan === 'enterprise' && locationStocks.length > 0) {
       const targetOutletLoc =
+        enterpriseLocations.find((l) => l.id === activeLocationId && l.type === 'outlet') ||
         enterpriseLocations.find(
           (l) =>
             l.type === 'outlet' &&
             (l.id === currentOperator?.locationId || l.name === resolvedOutletLabel)
-        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+        ) ||
+        enterpriseLocations.find((l) => l.type === 'outlet');
       if (targetOutletLoc) {
         const deltaById = new Map();
         deltas.forEach((d) => {
@@ -1036,8 +1174,11 @@ function AppContent() {
     });
 
     const resolvedPlan =
-      workspace?.subscriptionPlan || user.user_metadata?.subscription_plan || 'pro';
+      profile.role === 'superadmin' && user.user_metadata?.subscription_plan === 'enterprise'
+        ? 'enterprise'
+        : workspace?.subscriptionPlan || user.user_metadata?.subscription_plan || 'pro';
     setSubscriptionPlan(resolvedPlan);
+    setBranchPrices(workspace?.branchPrices || {});
 
     const resolvedBusinessType =
       workspace?.businessType || user.user_metadata?.business_type || 'fnb';
@@ -1141,6 +1282,31 @@ function AppContent() {
         }
       }
       setEnterpriseLocations(finalLocs);
+      if (finalLocs.length > 0) {
+        if (profile.role === 'superadmin') {
+          setActiveOutlet((prev) =>
+            finalLocs.some((l) => l.name === prev)
+              ? prev
+              : finalLocs.find((l) => l.type === 'outlet')?.name || finalLocs[0].name
+          );
+        } else {
+          // Kasir, Stocker, dan Finance dikunci ketat ke lokasi cabangnya masing-masing
+          const matchedStaffLoc =
+            finalLocs.find((l) => l.id === profile.locationId) ||
+            finalLocs.find(
+              (l) =>
+                String(l.name || '').trim().toLowerCase() ===
+                String(profile.outletName || '').trim().toLowerCase()
+            ) ||
+            null;
+          setActiveOutlet(
+            matchedStaffLoc?.name ||
+              profile.outletName ||
+              finalLocs.find((l) => l.type === 'outlet')?.name ||
+              finalLocs[0].name
+          );
+        }
+      }
       // Pada akun live Supabase, gabungkan jika ada baris duplikat nama+satuan yang sama di lokasi yang sama menjadi batch FEFO
       const rawDbStocks = Array.isArray(dbLocStocks) ? dbLocStocks : [];
       const { consolidated, duplicateRowIds } = consolidateLocationStocks(rawDbStocks);
@@ -1200,6 +1366,7 @@ function AppContent() {
       setStockTransfers(Array.isArray(dbTransfers) ? dbTransfers : []);
     } else {
       setEnterpriseLocations([]);
+    setBranchPrices({});
       setLocationStocks([]);
       setStockTransfers([]);
     }
@@ -1507,6 +1674,11 @@ function AppContent() {
     if (nextPlan === 'enterprise' && isSimulationMode && enterpriseLocations.length === 0) {
       const simWh = createSimulationEnterpriseWarehouseData(businessType);
       setEnterpriseLocations(simWh.locations);
+      setActiveOutlet(
+        simWh.locations.find((l) => l.type === 'outlet')?.name ||
+          simWh.locations[0]?.name ||
+          'Semua Cabang (Terpusat)'
+      );
       setLocationStocks(
         seedEnterpriseLocationStocks({
           companyId: 'SIM-ENT',
@@ -1702,10 +1874,18 @@ function AppContent() {
     if (!cid) return;
     setIsWarehouseSyncing(true);
     try {
-      const [dbLocs, dbLocStocks, dbTransfers] = await Promise.all([
+      const freshWs = await fetchOrInitCompanyWorkspace({ companyId: cid });
+      if (freshWs?.branchPrices) {
+        setBranchPrices(freshWs.branchPrices);
+      }
+      const [dbLocs, dbLocStocks, dbTransfers, dbExpenses, dbTransactions] = await Promise.all([
         fetchEnterpriseLocations(cid, { preferDbTruth: userRole === 'superadmin' }),
         fetchLocationStocks(cid),
-        fetchStockTransfers(cid)
+        fetchStockTransfers(cid),
+        userRole === 'superadmin' || userRole === 'finance' ? fetchExpenses() : Promise.resolve(null),
+        userRole === 'superadmin' || userRole === 'finance'
+          ? fetchTransactions()
+          : Promise.resolve(null)
       ]);
       if (Array.isArray(dbLocs) && dbLocs.length > 0) {
         setEnterpriseLocations(dbLocs);
@@ -1716,6 +1896,12 @@ function AppContent() {
       }
       if (Array.isArray(dbTransfers)) {
         setStockTransfers(dbTransfers);
+      }
+      if (Array.isArray(dbExpenses)) {
+        setExpenses(dbExpenses);
+      }
+      if (Array.isArray(dbTransactions)) {
+        setTransactions(dbTransactions);
       }
     } finally {
       setIsWarehouseSyncing(false);
@@ -1748,6 +1934,13 @@ function AppContent() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'locations' },
+        () => {
+          handleRefreshEnterpriseWarehouse();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'expenses' },
         () => {
           handleRefreshEnterpriseWarehouse();
         }
@@ -1858,6 +2051,39 @@ function AppContent() {
     ]);
   };
 
+  const recordAutoStockPurchaseExpense = async ({
+    itemName,
+    qty,
+    unit,
+    unitCost,
+    outletName
+  }) => {
+    const totalCost = Math.round((Number(qty) || 0) * (Number(unitCost) || 0));
+    if (!Number.isFinite(totalCost) || totalCost <= 0) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const payload = {
+      tanggal: todayIso,
+      judul_pengeluaran: `Belanja Bahan: ${itemName} (${qty} ${unit || 'pcs'})`,
+      kategori: 'Bahan Baku',
+      nominal: totalCost,
+      catatan: `Otomatis dari input barang masuk (${outletName || 'Utama'})`,
+      outlet: outletName || 'Utama'
+    };
+    const operatorName = currentOperator?.name || 'Admin';
+    const created = isSimulationMode
+      ? {
+          id: `SIM-EXP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          ...payload,
+          created_by: operatorName,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }
+      : await createExpense(payload, operatorName);
+    if (created) {
+      setExpenses((prev) => [created, ...prev]);
+    }
+  };
+
   const handleInboundOrAddLocationStock = async ({
     location,
     mode,
@@ -1911,6 +2137,13 @@ function AppContent() {
 
     setLocationStocks(res.nextStocks);
     const affected = res.affectedRow;
+    await recordAutoStockPurchaseExpense({
+      itemName: affected.itemName,
+      qty,
+      unit: affected.unit,
+      unitCost: unitCost ?? affected.unitCost,
+      outletName: targetLoc.name
+    });
     if (isWarehouseLoc) {
       await syncWarehouseRowToMainIngredients(affected);
     }
@@ -2527,7 +2760,10 @@ function AppContent() {
         }
       }
     } else {
-      reqs = computeBomRequirementsForItems(cartItems, ingredients);
+      const bomIngredients = selectedTopEnterpriseLoc
+        ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+        : ingredients;
+      reqs = computeBomRequirementsForItems(cartItems, bomIngredients);
       await applyStockDeltas(reqs, {
         movementType: 'BOM_SALE',
         actionType: 'Stock Out',
@@ -2592,8 +2828,11 @@ function AppContent() {
       if (!isSimulationMode) {
         const rebuiltDaily = buildDailySalesHistory({
           transactions: nextTxList,
-          products,
-          ingredients,
+          products: scopedProducts,
+          ingredients:
+            selectedTopEnterpriseLoc
+              ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+              : ingredients,
           seasonalEvents,
           persistedDailyRows: dailySalesRows,
           businessType
@@ -2716,7 +2955,10 @@ function AppContent() {
     }
 
     if (shouldDeductNow) {
-      const reqs = computeBomRequirementsForItems(items, ingredients);
+      const bomIngredients = selectedTopEnterpriseLoc
+        ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+        : ingredients;
+      const reqs = computeBomRequirementsForItems(items, bomIngredients);
       await applyStockDeltas(reqs, {
         movementType: 'BOM_SALE',
         actionType: 'Stock Out',
@@ -2806,7 +3048,10 @@ function AppContent() {
       !order.stockDeducted &&
       subscriptionPlan !== 'starter'
     ) {
-      const reqs = computeBomRequirementsForItems(order.items, ingredients);
+      const bomIngredients = selectedTopEnterpriseLoc
+        ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+        : ingredients;
+      const reqs = computeBomRequirementsForItems(order.items, bomIngredients);
       await applyStockDeltas(reqs, {
         movementType: 'BOM_SALE',
         actionType: 'Stock Out',
@@ -3232,8 +3477,11 @@ function AppContent() {
         setTransactions(nextTxList);
         const rebuiltDaily = buildDailySalesHistory({
           transactions: nextTxList,
-          products,
-          ingredients,
+          products: scopedProducts,
+          ingredients:
+            selectedTopEnterpriseLoc
+              ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+              : ingredients,
           seasonalEvents,
           persistedDailyRows: dailySalesRows,
           businessType
@@ -3587,16 +3835,32 @@ function AppContent() {
               onPrepareLoginRole={(role) => {
                 expectedLoginRoleRef.current = role;
                 setAuthNotice('');
+                try {
+                  window.sessionStorage.removeItem('stocko_registration_active');
+                } catch {
+                  // Abaikan
+                }
               }}
-              onLoginSuccess={() => {
+              onLoginSuccess={async () => {
                 setAuthNotice('');
                 setIsSimulationMode(false);
+                try {
+                  window.sessionStorage.removeItem('stocko_registration_active');
+                } catch {
+                  // Abaikan
+                }
                 if (expectedLoginRoleRef.current) {
                   setActiveTab(
                     getDefaultTabForRole(expectedLoginRoleRef.current, { businessType })
                   );
                 }
                 setCurrentView('app');
+                const { data: sessionData } = await supabase.auth.getSession();
+                const signedUser = sessionData?.session?.user;
+                if (signedUser && activeAuthUserIdRef.current !== signedUser.id) {
+                  activeAuthUserIdRef.current = signedUser.id;
+                  await checkUserRole(signedUser);
+                }
               }}
               externalError={authNotice}
             />
@@ -3667,8 +3931,11 @@ function AppContent() {
                     activeSessionIdRef.current = null;
                   }
                   await supabase.auth.signOut();
+                  activeAuthUserIdRef.current = null;
                   setActiveCompanyId(null);
+                  setSubscriptionPlan('pro');
                   setEnterpriseLocations([]);
+    setBranchPrices({});
                   setLocationStocks([]);
                   setStockTransfers([]);
                   setIsSimulationMode(false);
@@ -3689,9 +3956,9 @@ function AppContent() {
                 }`}
               >
                 <div className="max-w-7xl mx-auto w-full min-w-0 space-y-6">
-                  {/* BAR KHUSUS PAKET ENTERPRISE: HANYA UNTUK ADMIN & FINANCE */}
+                  {/* BAR KHUSUS PAKET ENTERPRISE: HANYA UNTUK ADMIN (SUPERADMIN) */}
                   {subscriptionPlan === 'enterprise' &&
-                    (userRole === 'superadmin' || userRole === 'finance') &&
+                    userRole === 'superadmin' &&
                     !(activeTab === 'self-order') && (
                     <motion.div
                       initial={{ opacity: 0, y: -10 }}
@@ -3725,12 +3992,13 @@ function AppContent() {
                           value={
                             enterpriseLocations.some((l) => l.name === activeOutlet)
                               ? activeOutlet
-                              : 'Semua Cabang (Terpusat)'
+                              : enterpriseLocations.find((l) => l.type === 'outlet')?.name ||
+                                enterpriseLocations[0]?.name ||
+                                ''
                           }
                           onChange={(e) => setActiveOutlet(e.target.value)}
                           className="bg-zinc-900 border border-zinc-700 text-white text-xs font-bold rounded-xl px-3.5 py-2 focus:outline-none focus:border-[#F59E0B] cursor-pointer"
                         >
-                          <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
                           {enterpriseLocations.map((loc) => (
                             <option key={loc.id} value={loc.name}>
                               {loc.name}
@@ -3992,8 +4260,12 @@ function AppContent() {
                           fnbServiceMode: merchantSettings?.fnbServiceMode
                         }) && (
                         <PosModule
-                          products={products}
-                          ingredients={ingredients}
+                          products={scopedProducts}
+                          ingredients={
+                            selectedTopEnterpriseLoc
+                              ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+                              : ingredients
+                          }
                           onCheckout={handleCheckout}
                           subscriptionPlan={subscriptionPlan}
                           activeOutlet={activeOutlet}
@@ -4121,10 +4393,16 @@ function AppContent() {
                           locationType: activeLocationType
                         }) && (
                         <MenuManagementModule
-                          products={products}
+                          products={scopedProducts}
                           setProducts={setProducts}
-                          ingredients={ingredients}
+                          ingredients={
+                            selectedTopEnterpriseLoc
+                              ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+                              : ingredients
+                          }
                           subscriptionPlan={subscriptionPlan}
+                          enterpriseLocations={enterpriseLocations}
+                          onSaveBranchPrices={handleSaveBranchPrices}
                           onUpgradePlan={isSimulationMode ? handleChangeSubscriptionPlan : undefined}
                           businessType={businessType}
                           userRole={userRole}
@@ -4172,6 +4450,9 @@ function AppContent() {
                             onAddOutletLocation={handleAddOutletLocation}
                             onRenameOutletLocation={handleRenameOutletLocation}
                             onDeleteOutletLocation={handleDeleteOutletLocation}
+                            onSelectLocation={(loc) => {
+                              if (loc?.name) setActiveOutlet(loc.name);
+                            }}
                           />
                         )}
 
@@ -4271,6 +4552,13 @@ function AppContent() {
                               });
                               if (res.ok) {
                                 setLocationStocks(res.nextStocks);
+                                await recordAutoStockPurchaseExpense({
+                                  itemName: item.name,
+                                  qty: addedQty,
+                                  unit: item.unit || 'pcs',
+                                  unitCost: unitCost ?? item.unitPrice ?? 0,
+                                  outletName: targetLoc.name
+                                });
                                 if (!isSimulationMode) {
                                   await syncLocationStocksToDb(res.nextStocks, targetLoc.id);
                                 }
@@ -4332,12 +4620,20 @@ function AppContent() {
                         }) && (
                         <ReportingModule
                           subscriptionPlan={subscriptionPlan}
+                          userRole={userRole}
                           activeOutlet={activeOutlet}
+                          onChangeActiveOutlet={
+                            userRole === 'superadmin' ? setActiveOutlet : undefined
+                          }
                           enterpriseLocations={enterpriseLocations}
                           locationStocks={locationStocks}
                           onUpgradePlan={isSimulationMode ? setSubscriptionPlan : undefined}
-                          products={products}
-                          ingredients={ingredients}
+                          products={scopedProducts}
+                          ingredients={
+                            selectedTopEnterpriseLoc
+                              ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+                              : ingredients
+                          }
                           seasonalEvents={seasonalEvents}
                           businessType={businessType}
                           isSimulationMode={isSimulationMode}
@@ -4368,10 +4664,18 @@ function AppContent() {
                         ) : (
                           <ProfitabilityAiModule
                             subscriptionPlan={subscriptionPlan}
+                            userRole={userRole}
                             activeOutlet={activeOutlet}
+                            onChangeActiveOutlet={
+                              userRole === 'superadmin' ? setActiveOutlet : undefined
+                            }
                             enterpriseLocations={enterpriseLocations}
-                            products={products}
-                            ingredients={ingredients}
+                            products={scopedProducts}
+                            ingredients={
+                              selectedTopEnterpriseLoc
+                                ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+                                : ingredients
+                            }
                             priceHistory={priceHistory}
                             stockMovements={stockMovements}
                             seasonalEvents={seasonalEvents}
@@ -4399,8 +4703,12 @@ function AppContent() {
                           )
                         ) : (
                           <SeasonalAnalyticsModule
-                            products={products}
-                            ingredients={ingredients}
+                            products={scopedProducts}
+                            ingredients={
+                              selectedTopEnterpriseLoc
+                                ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+                                : ingredients
+                            }
                             stockMovements={stockMovements}
                             seasonalEvents={seasonalEvents}
                             setSeasonalEvents={setSeasonalEvents}

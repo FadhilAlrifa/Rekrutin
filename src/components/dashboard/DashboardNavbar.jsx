@@ -346,20 +346,22 @@ export default function DashboardNavbar({
             </div>
           )}
 
-          {/* Info Penempatan Terkunci Akun Live Stocker Enterprise */}
-          {!isSimulationMode && isEnterprise && userRole === 'stocker' && (
-            <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] block">
-                Penempatan Stocker Aktif
-              </span>
-              <p className="text-xs font-extrabold text-[#141414]">
-                {activeLocationType === 'warehouse'
-                  ? 'Gudang Pusat (Warehouse)'
-                  : enterpriseLocations.find((l) => l.id === activeLocationId)?.name ||
-                    'Cabang Outlet'}
-              </p>
-            </div>
-          )}
+          {/* Info Penempatan Terkunci Akun Live Enterprise (Stocker, Kasir, Finance) */}
+          {!isSimulationMode &&
+            isEnterprise &&
+            (userRole === 'stocker' || userRole === 'kasir' || userRole === 'finance') && (
+              <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] block">
+                  {userRole === 'stocker' ? 'Penempatan Stocker Aktif' : 'Cabang Tugas Aktif'}
+                </span>
+                <p className="text-xs font-extrabold text-[#141414]">
+                  {userRole === 'stocker' && activeLocationType === 'warehouse'
+                    ? 'Gudang Pusat (Warehouse)'
+                    : enterpriseLocations.find((l) => l.id === activeLocationId)?.name ||
+                      'Cabang Outlet'}
+                </p>
+              </div>
+            )}
 
           {/* Simulasi Switcher Paket Langganan (HANYA MODE SIMULASI) */}
           {isSimulationMode && setSubscriptionPlan && (

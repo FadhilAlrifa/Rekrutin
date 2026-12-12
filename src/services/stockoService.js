@@ -90,6 +90,7 @@ function createEmptyWorkspaceManifest({
     ingredientIds: [],
     orderIds: [],
     transactionIds: [],
+    branchPrices: {},
     createdAt: new Date().toISOString()
   };
 }
@@ -205,8 +206,11 @@ export async function fetchOrInitCompanyWorkspace({
       const parsed = JSON.parse(res.data.updated_by);
       if (parsed && parsed.companyId) {
         const merged = {
-          ...createEmptyWorkspaceManifest({ companyId: cid }),
+          ...createEmptyWorkspaceManifest({ companyId: cid, subscriptionPlan }),
           ...parsed,
+          subscriptionPlan:
+            parsed.subscriptionPlan ||
+            (subscriptionPlan && subscriptionPlan !== 'pro' ? subscriptionPlan : 'pro'),
           businessType: res.data.business_type || parsed.businessType || businessType,
           fnbServiceMode:
             res.data.fnb_service_mode ||
@@ -274,8 +278,11 @@ export async function findWorkspaceForEmployeeEmail(email) {
 export async function updateWorkspaceManifest(mutatorFn) {
   const cid = getActiveCompanyId();
   if (!cid) return null;
-  const current =
-    getActiveWorkspaceManifest() || createEmptyWorkspaceManifest({ companyId: cid });
+  let current = getActiveWorkspaceManifest();
+  if (!current) {
+    current = await fetchOrInitCompanyWorkspace({ companyId: cid });
+  }
+  if (!current) return null;
   const next = mutatorFn({
     ...current,
     staffEmails: Array.isArray(current.staffEmails) ? [...current.staffEmails] : [],
@@ -295,6 +302,25 @@ export async function registerCompanyProductId(productId) {
   await updateWorkspaceManifest((m) => ({
     ...m,
     productIds: Array.from(new Set([...m.productIds, idStr]))
+  }));
+}
+
+export async function saveWorkspaceBranchPrices(productId, branchPriceMap = {}) {
+  if (productId === undefined || productId === null) return null;
+  const pid = String(productId);
+  const cleaned = {};
+  Object.entries(branchPriceMap || {}).forEach(([locId, val]) => {
+    const num = Number(val);
+    if (locId && Number.isFinite(num) && num > 0) {
+      cleaned[String(locId)] = Math.round(num);
+    }
+  });
+  return updateWorkspaceManifest((m) => ({
+    ...m,
+    branchPrices: {
+      ...(m.branchPrices || {}),
+      [pid]: cleaned
+    }
   }));
 }
 
@@ -417,10 +443,11 @@ function isMissingTableError(error) {
   );
 }
 
-async function runOptionalTableRead(table, fn) {
+async function runOptionalTableRead(table, fn, queryKey = '') {
   if (isTableKnownUnavailable(table)) return null;
-  if (inFlightTableQueries.has(table)) {
-    return inFlightTableQueries.get(table);
+  const inflightKey = queryKey ? `${table}:${queryKey}` : null;
+  if (inflightKey && inFlightTableQueries.has(inflightKey)) {
+    return inFlightTableQueries.get(inflightKey);
   }
   const promise = (async () => {
     try {
@@ -434,10 +461,14 @@ async function runOptionalTableRead(table, fn) {
       markTableUnavailable(table);
       return null;
     } finally {
-      inFlightTableQueries.delete(table);
+      if (inflightKey) {
+        inFlightTableQueries.delete(inflightKey);
+      }
     }
   })();
-  inFlightTableQueries.set(table, promise);
+  if (inflightKey) {
+    inFlightTableQueries.set(inflightKey, promise);
+  }
   return promise;
 }
 
@@ -1161,18 +1192,54 @@ export async function registerUser(email, password) {
 // --- AUTHENTICATION LOGIN ---
 export async function loginUser(identifier, password) {
   const raw = String(identifier || '').trim();
+  const slug = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
   const resolvedEmail = raw.includes('@')
     ? raw.toLowerCase()
-    : `${raw
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]/g, '_')
-        .replace(/_+/g, '_')
-        .replace(/^_|_$/g, '')}@staff.stocko.app`;
+    : `${slug}@staff.stocko.app`;
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: resolvedEmail,
-    password
-  });
+  let data = null;
+  let error = null;
+
+  // Untuk login username karyawan: prioritaskan email aktif yang tercatat di user_roles
+  // (mencegah login nyasar ke akun lama yang sudah dihapus bila username dipakai ulang)
+  if (!raw.includes('@')) {
+    const { data: candidates } = await supabase
+      .from('user_roles')
+      .select('email, is_active')
+      .or(`full_name.ilike.${raw},email.eq.${resolvedEmail},email.ilike.${slug}__%@staff.stocko.app`)
+      .order('is_active', { ascending: false })
+      .limit(8);
+
+    const activeEmails = (candidates || [])
+      .filter((r) => r?.email && r.is_active !== false)
+      .map((r) => String(r.email).toLowerCase());
+
+    for (const candidateEmail of activeEmails) {
+      const res = await supabase.auth.signInWithPassword({
+        email: candidateEmail,
+        password
+      });
+      if (!res.error && res.data?.user) {
+        data = res.data;
+        error = null;
+        break;
+      }
+      error = res.error;
+    }
+  }
+
+  if (!data?.user) {
+    const res = await supabase.auth.signInWithPassword({
+      email: resolvedEmail,
+      password
+    });
+    data = res.data;
+    error = res.error;
+  }
 
   if (error) {
     console.error('Gagal login:', error.message);
@@ -1590,9 +1657,13 @@ export async function syncMenuRecipesToDb(productId, recipe = [], ingredients = 
     .map(r => {
       const clean = String(r.name).split(' | ')[0].toLowerCase().trim();
       const found = ingredients.find(i => (i.name || '').toLowerCase().includes(clean));
+      const numericIngId =
+        found?.id !== undefined && found?.id !== null && /^\d+$/.test(String(found.id).trim())
+          ? Number(found.id)
+          : null;
       return {
         product_id: productId,
-        ingredient_id: found?.id || null,
+        ingredient_id: numericIngId,
         ingredient_name: String(r.name).split(' | ')[0].trim(),
         qty: Number(r.qty),
         unit: r.unit || 'gram'
@@ -1605,10 +1676,16 @@ export async function syncMenuRecipesToDb(productId, recipe = [], ingredients = 
 }
 
 export async function recordStockMutationLog(entry) {
+  const numericIngId =
+    entry?.ingredientId !== undefined &&
+    entry?.ingredientId !== null &&
+    /^\d+$/.test(String(entry.ingredientId).trim())
+      ? Number(entry.ingredientId)
+      : null;
   await runOptionalTableWrite('stock_logs', () =>
     supabase.from('stock_logs').insert([
       {
-        ingredient_id: entry.ingredientId || null,
+        ingredient_id: numericIngId,
         item_name: entry.itemName,
         mutation_type: entry.type,
         qty_label: entry.qty,

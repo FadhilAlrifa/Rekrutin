@@ -26,7 +26,9 @@ export default function MenuManagementModule({
   onRetailPriceHistoryAdded,
   onRecordAudit,
   currentOperator,
-  onUpgradePlan
+  onUpgradePlan,
+  enterpriseLocations = [],
+  onSaveBranchPrices
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,6 +62,7 @@ export default function MenuManagementModule({
     minLimit: '5',
     priceChangeNote: '',
     productMode: businessType,
+    branchPrices: {},
     recipe: [{ name: '', qty: '', unit: 'gram' }]
   });
 
@@ -125,6 +128,7 @@ export default function MenuManagementModule({
       minLimit: subscriptionPlan === 'starter' ? '3' : '5',
       priceChangeNote: '',
       productMode: businessType,
+      branchPrices: {},
       recipe: [{ name: '', qty: '', unit: 'gram' }]
     });
     setIsModalOpen(true);
@@ -134,6 +138,7 @@ export default function MenuManagementModule({
     setEditingProduct(prod);
     setFormData({
       ...prod,
+      price: prod.basePrice ?? prod.price ?? '',
       sku: prod.sku || '',
       unit: prod.unit || 'pcs',
       variantLabel: prod.variantLabel || '',
@@ -142,6 +147,7 @@ export default function MenuManagementModule({
       minLimit: prod.minLimit ?? 5,
       priceChangeNote: '',
       productMode: prod.productMode || businessType,
+      branchPrices: prod.branchPrices || {},
       recipe: prod.recipe && prod.recipe.length > 0 ? prod.recipe : [{ name: '', qty: '', unit: 'gram' }]
     });
     setIsModalOpen(true);
@@ -243,8 +249,12 @@ export default function MenuManagementModule({
       priceHistoryEntry = res.priceHistoryEntry;
     }
 
+    if (subscriptionPlan === 'enterprise' && onSaveBranchPrices && savedProd?.id) {
+      await onSaveBranchPrices(savedProd.id, formData.branchPrices || {});
+    }
+
     if (editingProduct) {
-      setProducts(products.map((p) => (p.id === editingProduct.id ? savedProd : p)));
+      setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? savedProd : p)));
       if (!isRetail && !isSimItem) {
         syncMenuRecipesToDb(editingProduct.id, cleanRecipe, ingredients);
       }
@@ -269,7 +279,7 @@ export default function MenuManagementModule({
         });
       }
     } else {
-      setProducts([savedProd, ...products]);
+      setProducts((prev) => [savedProd, ...prev]);
       if (!isRetail && !isSimItem) {
         syncMenuRecipesToDb(savedProd.id, cleanRecipe, ingredients);
       } else if (isRetail && Number(savedProd.stock) > 0) {
@@ -573,6 +583,7 @@ export default function MenuManagementModule({
           businessType={businessType}
           availableCategories={categories.map((c) => c.name).filter((name) => name !== 'Semua')}
           onUpgradePlan={onUpgradePlan}
+          enterpriseLocations={enterpriseLocations}
         />
       </AnimatePresence>
     </div>
