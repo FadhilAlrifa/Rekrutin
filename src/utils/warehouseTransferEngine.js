@@ -54,6 +54,17 @@ function sortBatchesFefo(batches = []) {
   });
 }
 
+function normalizeExactItemKey(name, unit = 'pcs') {
+  const cleanName = String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  const cleanUnit = String(unit || 'pcs')
+    .trim()
+    .toLowerCase();
+  return `${cleanName}::${cleanUnit}`;
+}
+
 function buildEarliestExpiry(batches = [], fallback = '') {
   const activeWithExpiry = (batches || []).filter(
     (b) => (Number(b.qty) || 0) > 0 && Boolean(b.expiryDate)
@@ -241,12 +252,56 @@ export function addOrRestockLocationItem({
     if (!trimmedName) {
       return { ok: false, error: 'Nama bahan atau produk baru wajib diisi.' };
     }
+    const cleanUnit = String(unit || 'pcs').trim() || 'pcs';
+    const targetKey = normalizeExactItemKey(trimmedName, cleanUnit);
+
+    // Jika di lokasi yang sama sudah ada item dengan nama & satuan persis sama, gabungkan sebagai batch FEFO baru
+    const duplicateInSameLocation = nextStocks.find(
+      (s) =>
+        s.locationId === locationId &&
+        (!s.itemType || s.itemType === itemType) &&
+        normalizeExactItemKey(s.itemName, s.unit) === targetKey
+    );
+
+    if (duplicateInSameLocation) {
+      const mergedBatch = {
+        id: `BCH-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        batchCode: `B-${Date.now().toString().slice(-6)}`,
+        qty: Number(parsedQty.toFixed(3)),
+        unit: duplicateInSameLocation.unit || cleanUnit,
+        unitCost:
+          parsedCost > 0 ? parsedCost : Number(duplicateInSameLocation.unitCost || 0),
+        expiryDate: cleanExp,
+        source: sourceLabel,
+        createdAt: now
+      };
+      duplicateInSameLocation.batches = sortBatchesFefo([
+        ...(duplicateInSameLocation.batches || []),
+        mergedBatch
+      ]);
+      duplicateInSameLocation.stockQty = Number(
+        ((Number(duplicateInSameLocation.stockQty) || 0) + parsedQty).toFixed(3)
+      );
+      if (parsedCost > 0) duplicateInSameLocation.unitCost = parsedCost;
+      duplicateInSameLocation.expiryDate = buildEarliestExpiry(
+        duplicateInSameLocation.batches,
+        cleanExp || duplicateInSameLocation.expiryDate
+      );
+      duplicateInSameLocation.updatedAt = now;
+
+      return {
+        ok: true,
+        isNewItem: false,
+        nextStocks,
+        affectedRow: duplicateInSameLocation,
+        newBatch: mergedBatch
+      };
+    }
 
     const uniqueItemId = `LOCITEM-${Date.now().toString(36).toUpperCase()}-${Math.random()
       .toString(36)
       .slice(2, 5)
       .toUpperCase()}`;
-    const cleanUnit = String(unit || 'pcs').trim() || 'pcs';
     const newBatch = {
       id: `BCH-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       batchCode: `IN-${Date.now().toString().slice(-4)}`,
@@ -386,6 +441,57 @@ export function deleteLocationItem({ locationStocks = [], rowId }) {
     ok: true,
     deletedRow: target,
     nextStocks: locationStocks.filter((s) => s.id !== rowId)
+  };
+}
+
+/**
+ * Gabungkan baris duplikat (nama & satuan sama persis di lokasi yang sama) menjadi 1 item dengan multi-batch FEFO.
+ */
+export function consolidateLocationStocks(stocks = []) {
+  const byKey = new Map();
+  const duplicateRowIds = [];
+
+  for (const row of stocks || []) {
+    const key = `${row.locationId}::${row.itemType || 'ingredient'}::${normalizeExactItemKey(
+      row.itemName,
+      row.unit
+    )}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, {
+        ...row,
+        batches: sortBatchesFefo(Array.isArray(row.batches) ? row.batches.map((b) => ({ ...b })) : [])
+      });
+      continue;
+    }
+
+    duplicateRowIds.push(row.id);
+    const incomingBatches =
+      Array.isArray(row.batches) && row.batches.length > 0
+        ? row.batches.map((b) => ({ ...b }))
+        : Number(row.stockQty) > 0
+        ? [
+            {
+              id: `MRG-${row.id}`,
+              batchCode: 'BATCH-LAMA',
+              qty: Number(row.stockQty) || 0,
+              unit: row.unit || existing.unit,
+              unitCost: Number(row.unitCost ?? existing.unitCost ?? 0),
+              expiryDate: row.expiryDate || ''
+            }
+          ]
+        : [];
+
+    existing.batches = sortBatchesFefo([...(existing.batches || []), ...incomingBatches]);
+    existing.stockQty = Number(
+      ((Number(existing.stockQty) || 0) + (Number(row.stockQty) || 0)).toFixed(3)
+    );
+    existing.expiryDate = buildEarliestExpiry(existing.batches, existing.expiryDate || row.expiryDate);
+  }
+
+  return {
+    consolidated: Array.from(byKey.values()),
+    duplicateRowIds
   };
 }
 
@@ -661,11 +767,13 @@ export function receiveTransferAtOutlet({
 
     if (discrepancyQty > 0) hasDiscrepancy = true;
 
+    const incomingKey = normalizeExactItemKey(item.itemName, item.unit);
     let outRow = nextStocks.find(
       (s) =>
         s.locationId === transfer.toLocationId &&
         s.itemType === item.itemType &&
-        String(s.itemId) === String(item.itemId)
+        (String(s.itemId) === String(item.itemId) ||
+          normalizeExactItemKey(s.itemName, s.unit) === incomingKey)
     );
 
     if (!outRow) {

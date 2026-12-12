@@ -15,7 +15,10 @@ import {
   RefreshCw,
   Search,
   PackagePlus,
-  Edit3
+  Edit3,
+  ChevronDown,
+  ChevronUp,
+  Layers
 } from 'lucide-react';
 import {
   TRANSFER_STATUS_META,
@@ -89,6 +92,14 @@ export default function MultiWarehouseModule({
   const [searchQuery, setSearchQuery] = useState('');
   const [stockFilter, setStockFilter] = useState('all'); // 'all' | 'low' | 'expired'
   const [transferFilter, setTransferFilter] = useState('all'); // 'all' | 'in_transit' | 'discrepancy' | 'done'
+  const [expandedBatchIds, setExpandedBatchIds] = useState({});
+
+  const toggleBatchExpand = (rowId) => {
+    setExpandedBatchIds((prev) => ({
+      ...prev,
+      [rowId]: prev[rowId] === undefined ? false : !prev[rowId]
+    }));
+  };
 
   // Modal Tambah / Barang Masuk (Warehouse maupun Lokal Cabang)
   const [stockModalOpen, setStockModalOpen] = useState(false);
@@ -888,138 +899,209 @@ export default function MultiWarehouseModule({
                     const isLow = !isOut && Number(row.stockQty) <= Number(row.minLimit || 5);
                     const activeBatches = (row.batches || []).filter((b) => Number(b.qty) > 0);
                     const rowExpired = hasExpiredInRow(row);
+                    const isBatchExpanded =
+                      activeBatches.length > 1
+                        ? expandedBatchIds[row.id] !== false
+                        : Boolean(expandedBatchIds[row.id]);
 
                     return (
                       <tr key={row.id} className="hover:bg-[#FAFAFA] align-top">
-                        <td className="py-3 px-3 space-y-1.5">
-                          <div>
-                            <span className="font-extrabold text-[#141414] text-xs">
-                              {row.itemName}
-                            </span>
-                            <span className="block font-mono text-[10px] text-[#52525B]">
-                              Modal: Rp {Number(row.unitCost || 0).toLocaleString('id-ID')}/
-                              {row.unit} • Min: {formatQty(row.minLimit)} {row.unit}
-                            </span>
+                        <td colSpan={4} className="p-0">
+                          <div className="grid grid-cols-12 items-center gap-2 py-3 px-3">
+                            <div className="col-span-5 space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-extrabold text-[#141414] text-xs truncate">
+                                  {row.itemName}
+                                </span>
+                                {activeBatches.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleBatchExpand(row.id)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] font-mono text-[10px] font-bold cursor-pointer"
+                                  >
+                                    <span>{activeBatches.length} Batch FEFO</span>
+                                    {isBatchExpanded ? (
+                                      <ChevronUp size={11} aria-hidden="true" />
+                                    ) : (
+                                      <ChevronDown size={11} aria-hidden="true" />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                              <span className="block font-mono text-[10px] text-[#52525B]">
+                                Modal: Rp {Number(row.unitCost || 0).toLocaleString('id-ID')}/
+                                {row.unit} • Min: {formatQty(row.minLimit)} {row.unit}
+                              </span>
+                            </div>
+
+                            <div className="col-span-2 text-right font-mono font-extrabold text-[#141414] whitespace-nowrap">
+                              {formatQty(row.stockQty)} {row.unit}
+                            </div>
+
+                            <div className="col-span-2 text-right whitespace-nowrap">
+                              <span
+                                className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                  rowExpired
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : isOut
+                                    ? 'bg-zinc-100 text-zinc-700 border-zinc-300'
+                                    : isLow
+                                    ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                              >
+                                {rowExpired
+                                  ? 'Ada Expired'
+                                  : isOut
+                                  ? 'Habis'
+                                  : isLow
+                                  ? 'Menipis'
+                                  : 'Aman'}
+                              </span>
+                            </div>
+
+                            <div className="col-span-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openStockModal(row, false)}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold cursor-pointer"
+                                >
+                                  {isViewingWarehouse ? '+ Masuk' : '+ Lokal'}
+                                </button>
+                                {isViewingWarehouse && (
+                                  <button
+                                    type="button"
+                                    disabled={isOut}
+                                    onClick={() => openSendModal(row)}
+                                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    Kirim
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${row.itemName}`}
+                                  onClick={() => openEditItemModal(row)}
+                                  className="min-h-[34px] px-2 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-[#52525B] hover:text-[#141414] cursor-pointer"
+                                >
+                                  <Edit3 size={13} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus ${row.itemName}`}
+                                  onClick={() => setConfirmDeleteRow(row)}
+                                  className="min-h-[34px] px-2 py-1 rounded-lg bg-white hover:bg-red-50 border border-zinc-200 hover:border-red-200 text-[#52525B] hover:text-red-700 cursor-pointer"
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
                           </div>
 
-                          {/* Rincian Batch FEFO (Pusat & Lokal tetap terpisah expired-nya untuk waste) */}
-                          {activeBatches.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-0.5">
-                              {activeBatches.map((b) => {
-                                const bExp = isBatchExpired(b.expiryDate, todayIso);
-                                const bNear =
-                                  !bExp && isBatchNearExpiry(b.expiryDate, 30, todayIso);
-                                const isDisposing = busyActionId === `${row.id}:${b.id}`;
-                                return (
-                                  <div
-                                    key={b.id || b.batchCode}
-                                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-mono ${
-                                      bExp
-                                        ? 'bg-red-50 border-red-300 text-red-800'
-                                        : bNear
-                                        ? 'bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
-                                        : 'bg-zinc-50 border-zinc-200 text-[#52525B]'
-                                    }`}
-                                  >
-                                    <span className="font-bold">
-                                      {formatQty(b.qty)} {row.unit}
-                                    </span>
-                                    {b.source && <span>({b.source})</span>}
-                                    {b.expiryDate && (
-                                      <span>
-                                        • Exp {String(b.expiryDate).slice(0, 10)}
-                                        {bExp ? ' [EXPIRED]' : ''}
-                                      </span>
-                                    )}
-                                    {bExp && (
-                                      <button
-                                        type="button"
-                                        disabled={isDisposing}
-                                        onClick={() => handleTriggerWasteDispose(row, b.id)}
-                                        className="ml-1 px-1.5 py-0.5 rounded bg-red-700 hover:bg-red-800 text-white font-sans font-bold cursor-pointer disabled:opacity-50"
-                                      >
-                                        {isDisposing ? '...' : 'Waste'}
-                                      </button>
-                                    )}
-                                  </div>
-                                );
-                              })}
+                          {/* RINCIAN BATCH FEFO (Mirip tampilan Stocko Batch Card) */}
+                          {isBatchExpanded && activeBatches.length > 0 && (
+                            <div className="mx-3 mb-3 bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3 space-y-2.5">
+                              <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase tracking-wider text-[#52525B]">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Layers size={12} className="text-[#D97706]" aria-hidden="true" />
+                                  RINCIAN BATCH FEFO — {row.itemName} ({activeBatches.length} BATCH AKTIF • TOTAL: {formatQty(row.stockQty)} {row.unit})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleBatchExpand(row.id)}
+                                  className="text-[#52525B] hover:text-[#141414] cursor-pointer"
+                                >
+                                  Tutup ▴
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                {activeBatches.map((b, bIdx) => {
+                                  const bExp = isBatchExpired(b.expiryDate, todayIso);
+                                  const bNear =
+                                    !bExp && isBatchNearExpiry(b.expiryDate, 30, todayIso);
+                                  const isDisposing = busyActionId === `${row.id}:${b.id}`;
+                                  const isPrimary = bIdx === 0;
+                                  return (
+                                    <div
+                                      key={b.id || b.batchCode || bIdx}
+                                      className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 ${
+                                        bExp
+                                          ? 'bg-red-50 border-red-300'
+                                          : isPrimary
+                                          ? 'bg-[#FFFBEB] border-[#FCD34D]'
+                                          : 'bg-white border-zinc-200'
+                                      }`}
+                                    >
+                                      <div className="space-y-1 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="font-mono text-[11px] font-extrabold text-[#141414]">
+                                            {b.batchCode || `B-${bIdx + 1}`}
+                                          </span>
+                                          <span
+                                            className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                              bExp
+                                                ? 'bg-red-700 text-white'
+                                                : isPrimary
+                                                ? 'bg-[#F59E0B] text-[#141414]'
+                                                : 'bg-zinc-100 text-[#52525B] border border-zinc-200'
+                                            }`}
+                                          >
+                                            {bExp
+                                              ? 'EXPIRED'
+                                              : isPrimary
+                                              ? 'PRIORITAS FEFO #1'
+                                              : `ANTREAN FEFO #${bIdx + 1}`}
+                                          </span>
+                                          {b.source && (
+                                            <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-zinc-100 text-[#52525B]">
+                                              {b.source}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-[10px] font-mono text-[#52525B]">
+                                          Exp:{' '}
+                                          <strong className={bExp ? 'text-red-700' : bNear ? 'text-[#B45309]' : 'text-[#141414]'}>
+                                            {b.expiryDate ? String(b.expiryDate).slice(0, 10) : 'Tanpa Expired'}
+                                          </strong>
+                                          {' • '}Beli: Rp {Number(b.unitCost ?? row.unitCost ?? 0).toLocaleString('id-ID')}/{row.unit}
+                                        </p>
+                                      </div>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <span className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200 font-mono text-xs font-extrabold text-[#141414]">
+                                          {formatQty(b.qty)} {row.unit}
+                                        </span>
+                                        {bExp && (
+                                          <button
+                                            type="button"
+                                            disabled={isDisposing}
+                                            onClick={() => handleTriggerWasteDispose(row, b.id)}
+                                            className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[10px] font-extrabold cursor-pointer disabled:opacity-50"
+                                          >
+                                            {isDisposing ? '...' : 'Waste'}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
 
                           {activeBatches.length === 0 && rowExpired && (
-                            <button
-                              type="button"
-                              onClick={() => handleTriggerWasteDispose(row, null)}
-                              className="px-2 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[10px] font-bold cursor-pointer"
-                            >
-                              Buang Stok Expired ({row.expiryDate})
-                            </button>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-3 text-right font-mono font-extrabold text-[#141414] whitespace-nowrap">
-                          {formatQty(row.stockQty)} {row.unit}
-                        </td>
-
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
-                          <span
-                            className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                              rowExpired
-                                ? 'bg-red-50 text-red-700 border-red-200'
-                                : isOut
-                                ? 'bg-zinc-100 text-zinc-700 border-zinc-300'
-                                : isLow
-                                ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            }`}
-                          >
-                            {rowExpired
-                              ? 'Ada Expired'
-                              : isOut
-                              ? 'Habis'
-                              : isLow
-                              ? 'Menipis'
-                              : 'Aman'}
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openStockModal(row, false)}
-                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold cursor-pointer"
-                            >
-                              {isViewingWarehouse ? '+ Masuk' : '+ Lokal'}
-                            </button>
-                            {isViewingWarehouse && (
+                            <div className="mx-3 mb-3">
                               <button
                                 type="button"
-                                disabled={isOut}
-                                onClick={() => openSendModal(row)}
-                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                onClick={() => handleTriggerWasteDispose(row, null)}
+                                className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[10px] font-bold cursor-pointer"
                               >
-                                Kirim
+                                Buang Stok Expired ({row.expiryDate})
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              aria-label={`Edit ${row.itemName}`}
-                              onClick={() => openEditItemModal(row)}
-                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-[#52525B] hover:text-[#141414] cursor-pointer"
-                            >
-                              <Edit3 size={13} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Hapus ${row.itemName}`}
-                              onClick={() => setConfirmDeleteRow(row)}
-                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white hover:bg-red-50 border border-zinc-200 hover:border-red-200 text-[#52525B] hover:text-red-700 cursor-pointer"
-                            >
-                              <Trash2 size={13} aria-hidden="true" />
-                            </button>
-                          </div>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

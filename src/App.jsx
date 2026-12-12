@@ -123,6 +123,7 @@ import {
 import {
   createDefaultEnterpriseLocations,
   seedEnterpriseLocationStocks,
+  consolidateLocationStocks,
   addOrRestockLocationItem,
   editLocationItem,
   deleteLocationItem,
@@ -1138,8 +1139,21 @@ function AppContent() {
         }
       }
       setEnterpriseLocations(finalLocs);
-      // Pada akun live Supabase, jangan auto-seed data dummy/global ke location_stocks agar Warehouse & Outlet terpisah murni
-      setLocationStocks(Array.isArray(dbLocStocks) ? dbLocStocks : []);
+      // Pada akun live Supabase, gabungkan jika ada baris duplikat nama+satuan yang sama di lokasi yang sama menjadi batch FEFO
+      const rawDbStocks = Array.isArray(dbLocStocks) ? dbLocStocks : [];
+      const { consolidated, duplicateRowIds } = consolidateLocationStocks(rawDbStocks);
+      setLocationStocks(consolidated);
+      if (duplicateRowIds.length > 0) {
+        const myLocStocks = consolidated.filter((s) =>
+          profile.role === 'superadmin' ? true : s.locationId === (profile.locationId || '')
+        );
+        if (myLocStocks.length > 0) {
+          await syncLocationStocksToDb(myLocStocks);
+        }
+        for (const dupId of duplicateRowIds) {
+          await deleteLocationStockFromDb(dupId, consolidated);
+        }
+      }
       setStockTransfers(Array.isArray(dbTransfers) ? dbTransfers : []);
     } else {
       setEnterpriseLocations([]);
@@ -1583,7 +1597,8 @@ function AppContent() {
         setEnterpriseLocations(dbLocs);
       }
       if (Array.isArray(dbLocStocks)) {
-        setLocationStocks(dbLocStocks);
+        const { consolidated } = consolidateLocationStocks(dbLocStocks);
+        setLocationStocks(consolidated);
       }
       if (Array.isArray(dbTransfers)) {
         setStockTransfers(dbTransfers);
