@@ -649,6 +649,7 @@ export async function fetchIngredients() {
 }
 
 export async function updateIngredientStock(id, newStock, nextExpiryDate = null) {
+  if (!id || String(id).startsWith('SIM-') || String(id).startsWith('LOCITEM-')) return;
   const payload = { stock: newStock };
   if (nextExpiryDate !== null && nextExpiryDate !== undefined) {
     payload.expiry_date = nextExpiryDate || null;
@@ -1001,6 +1002,8 @@ export async function saveTransaction(
     metaMap[String(data[0].id)] = {
       order_id: metadata.orderId || null,
       order_number: metadata.orderNumber || null,
+      outlet_name: metadata.outletName || null,
+      location_id: metadata.locationId || null,
       order_channel: extendedPayload.order_channel,
       payment_flow: extendedPayload.payment_flow,
       payment_status: extendedPayload.payment_status,
@@ -1529,7 +1532,11 @@ export async function saveIngredientInitialPrice(ingredientId, initialPrice, cur
     writeLocalJson(PRICE_MAP_STORAGE_KEY, localMap);
   }
 
-  if (!isTableKnownUnavailable('ingredients.price_split')) {
+  if (
+    !isTableKnownUnavailable('ingredients.price_split') &&
+    !String(ingredientId).startsWith('SIM-') &&
+    !String(ingredientId).startsWith('LOCITEM-')
+  ) {
     const { error } = await supabase.from('ingredients').update(payload).eq('id', ingredientId);
     if (error) {
       markTableUnavailable('ingredients.price_split');

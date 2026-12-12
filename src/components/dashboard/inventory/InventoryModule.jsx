@@ -44,6 +44,9 @@ import StockOutModal from './StockOutModal';
 import EditItemModal from './EditItemModal';
 import PriceUpdateModal from './PriceUpdateModal';
 
+const isVirtualIngredientId = (id) =>
+  String(id || '').startsWith('SIM-') || String(id || '').startsWith('LOCITEM-');
+
 export default function InventoryModule({
   products = [],
   ingredients = [],
@@ -60,7 +63,9 @@ export default function InventoryModule({
   isSimulationMode = false,
   onUpgradePlan,
   holidayReminders = [],
-  onOpenHolidayReminder
+  onOpenHolidayReminder,
+  onDeleteVirtualIngredient,
+  onSyncEnterpriseStockFromInventory
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [searchTerm, setSearchTerm] = useState('');
@@ -204,7 +209,7 @@ export default function InventoryModule({
           ? currentStoredMarket
           : nextMarketPrice || 0;
 
-      if (!isSimulationMode && !String(targetItem.id).startsWith('SIM-')) {
+      if (!isSimulationMode && !isVirtualIngredientId(targetItem.id)) {
         const { error } = await supabase
           .from('ingredients')
           .update({
@@ -248,6 +253,15 @@ export default function InventoryModule({
           newPrice: nextMarketPrice,
           initialPrice: preservedInitial,
           notes: 'Update harga pasar saat barang masuk'
+        });
+      }
+
+      if (isEnterprise && onSyncEnterpriseStockFromInventory) {
+        await onSyncEnterpriseStockFromInventory({
+          item: updatedFromBatch,
+          addedQty: qtyToAdd,
+          expiryDate: stockInData.newExpiryDate || '',
+          unitCost: resolvedUpdatedMarket
         });
       }
 
@@ -400,7 +414,7 @@ export default function InventoryModule({
           notes: 'Registrasi bahan baku baru'
         });
 
-        if (!isSimulationMode && !String(insertedItem.id).startsWith('SIM-')) {
+        if (!isSimulationMode && !isVirtualIngredientId(insertedItem.id)) {
           await syncIngredientBatchesToDb(insertedItem.id, insertedItem.batches || []);
         }
         setIngredients([insertedItem, ...ingredients]);
@@ -443,6 +457,15 @@ export default function InventoryModule({
           unit: stockInData.unit,
           stockerName
         });
+
+        if (isEnterprise && onSyncEnterpriseStockFromInventory) {
+          await onSyncEnterpriseStockFromInventory({
+            item: insertedItem,
+            addedQty: qtyToAdd,
+            expiryDate: stockInData.newExpiryDate || '',
+            unitCost: resolvedInitialPrice
+          });
+        }
       }
     }
 
@@ -484,7 +507,7 @@ export default function InventoryModule({
     });
     const newTotalStock = ckUpdated.stock;
 
-    if (!isSimulationMode && !String(targetIng.id).startsWith('SIM-')) {
+    if (!isSimulationMode && !isVirtualIngredientId(targetIng.id)) {
       const { error } = await supabase
         .from('ingredients')
         .update({ stock: newTotalStock, expiry_date: ckUpdated.expiryDate || null })
@@ -581,7 +604,7 @@ export default function InventoryModule({
       Number(editingItem.initialPurchasePrice ?? prevIng?.initialPurchasePrice ?? parsedMarketPrice)
     );
 
-    if (!isSimulationMode && !String(editingItem.id).startsWith('SIM-')) {
+    if (!isSimulationMode && !isVirtualIngredientId(editingItem.id)) {
       const { error } = await supabase
         .from('ingredients')
         .update({
@@ -875,7 +898,7 @@ export default function InventoryModule({
     if (!confirmed) return;
 
     const target = ingredients.find((ing) => ing.id === id);
-    if (!isSimulationMode && !String(id).startsWith('SIM-')) {
+    if (!isSimulationMode && !isVirtualIngredientId(id)) {
       const { error } = await supabase.from('ingredients').delete().eq('id', id);
 
       if (error) {
@@ -887,6 +910,8 @@ export default function InventoryModule({
         return;
       }
       await unregisterCompanyIngredientId(id);
+    } else if (!isSimulationMode && String(id).startsWith('LOCITEM-')) {
+      await onDeleteVirtualIngredient?.(id);
     }
 
     if (target) {

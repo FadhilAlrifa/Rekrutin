@@ -50,6 +50,9 @@ export default function MultiWarehouseModule({
   onEditLocationStock,
   onDeleteLocationStock,
   onDisposeExpiredBatch,
+  globalIngredients = [],
+  globalProducts = [],
+  onImportGlobalItemsToLocation,
   onCreateTransfer,
   onReceiveTransfer,
   onFollowUpDiscrepancy,
@@ -145,6 +148,7 @@ export default function MultiWarehouseModule({
   const [modalError, setModalError] = useState('');
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
   const [busyActionId, setBusyActionId] = useState('');
+  const [isImportingGlobal, setIsImportingGlobal] = useState(false);
 
   // Tutup modal dengan tombol Escape
   useEffect(() => {
@@ -181,6 +185,25 @@ export default function MultiWarehouseModule({
       ),
     [locationStocks, effectiveLocation?.id, expectedItemType]
   );
+
+  const missingGlobalItemsForOutlet = useMemo(() => {
+    if (!isAdmin || isViewingWarehouse || !effectiveLocation) return [];
+    const sourceList = isRetail ? globalProducts : globalIngredients;
+    const existingKeys = new Set(
+      scopedStocks.map(
+        (s) =>
+          `${String(s.itemName || '').trim().toLowerCase()}::${String(s.unit || 'pcs')
+            .trim()
+            .toLowerCase()}`
+      )
+    );
+    return (sourceList || []).filter((item) => {
+      const k = `${String(item.name || '').trim().toLowerCase()}::${String(item.unit || 'pcs')
+        .trim()
+        .toLowerCase()}`;
+      return item.name && !existingKeys.has(k);
+    });
+  }, [isAdmin, isViewingWarehouse, effectiveLocation, isRetail, globalProducts, globalIngredients, scopedStocks]);
 
   const warehouseStocks = useMemo(
     () =>
@@ -522,12 +545,7 @@ export default function MultiWarehouseModule({
               ) : (
                 <Store size={12} aria-hidden="true" />
               )}
-              {isViewingWarehouse
-                ? 'GUDANG PUSAT (WAREHOUSE)'
-                : `CABANG OUTLET: ${effectiveLocation?.name || 'Cabang'}`}
-            </span>
-            <span className="font-mono text-[10px] font-bold px-2.5 py-1 rounded-lg bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">
-              {isRetail ? 'Mode Ritel (Produk SKU)' : 'Mode F&B (Bahan Baku)'}
+              {isViewingWarehouse ? 'Gudang Pusat' : effectiveLocation?.name || 'Cabang'}
             </span>
           </div>
 
@@ -588,11 +606,52 @@ export default function MultiWarehouseModule({
               className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-sm"
             >
               <PackagePlus size={15} aria-hidden="true" />
-              <span>+ Tambah {itemNoun} Lokal</span>
+              <span>+ Tambah {itemNoun}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* BANNER KHUSUS ADMIN DI CABANG OUTLET: PINDAHKAN BAHAN DARI STOK BAHAN GUDANG ADMIN */}
+      {isAdmin &&
+        !isViewingWarehouse &&
+        effectiveLocation &&
+        missingGlobalItemsForOutlet.length > 0 &&
+        onImportGlobalItemsToLocation && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-xs font-extrabold text-amber-950">
+                Ada {missingGlobalItemsForOutlet.length} {itemNoun.toLowerCase()} dari inputan Admin di Stok Bahan Gudang yang belum masuk ke {effectiveLocation.name}.
+              </p>
+              <p className="text-[11px] text-amber-900">
+                {missingGlobalItemsForOutlet
+                  .slice(0, 4)
+                  .map((i) => i.name)
+                  .join(', ')}
+                {missingGlobalItemsForOutlet.length > 4
+                  ? ` dan ${missingGlobalItemsForOutlet.length - 4} lainnya`
+                  : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isImportingGlobal}
+              onClick={async () => {
+                setIsImportingGlobal(true);
+                try {
+                  await onImportGlobalItemsToLocation(effectiveLocation, missingGlobalItemsForOutlet);
+                } finally {
+                  setIsImportingGlobal(false);
+                }
+              }}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {isImportingGlobal
+                ? 'Memindahkan...'
+                : `Pindahkan ke ${effectiveLocation.name}`}
+            </button>
+          </div>
+        )}
 
       {/* ========================================================================
           PRIORITAS 1 OUTLET: PANEL KIRIMAN MASUK DARI WAREHOUSE (KONFIRMASI TERIMA)
@@ -765,8 +824,8 @@ export default function MultiWarehouseModule({
           </p>
           <span className="text-[11px] text-[#52525B] font-medium">
             {isViewingWarehouse
-              ? 'Terpisah dari barang lokal cabang'
-              : 'Gabungan kiriman pusat & beli lokal'}
+              ? 'Stok tersedia di gudang pusat'
+              : 'Stok tersedia di cabang ini'}
           </span>
         </div>
 
@@ -809,13 +868,13 @@ export default function MultiWarehouseModule({
             <div>
               <h2 className="text-sm font-extrabold text-[#141414]">
                 {isViewingWarehouse
-                  ? `Stok Gudang Pusat (${warehouseLocation?.name || 'Warehouse'})`
-                  : `Stok ${effectiveLocation?.name || 'Cabang'} (Pusat + Lokal)`}
+                  ? `Stok Gudang Pusat (${warehouseLocation?.name || 'Gudang Pusat'})`
+                  : `Stok ${effectiveLocation?.name || 'Cabang'}`}
               </h2>
               <p className="text-[11px] text-[#52525B]">
                 {isViewingWarehouse
-                  ? 'Klik + Masuk untuk tambah stok supplier, atau klik Kirim untuk langsung distribusi ke cabang.'
-                  : ' Kiriman dari pusat dan stok lokal tampil dalam satu daftar, dengan kedaluwarsa tiap batch tetap terpisah.'}
+                  ? 'Klik + Masuk untuk tambah stok, atau klik Kirim untuk distribusi ke cabang.'
+                  : 'Daftar stok cabang beserta rincian tanggal kedaluwarsa per batch.'}
               </p>
             </div>
 
@@ -877,7 +936,7 @@ export default function MultiWarehouseModule({
                   <span>
                     {isViewingWarehouse
                       ? `Input ${itemNoun} Pertama ke Gudang Pusat`
-                      : `Tambah ${itemNoun} Lokal Cabang`}
+                      : `Tambah ${itemNoun} Pertama`}
                   </span>
                 </button>
               )}
@@ -967,7 +1026,7 @@ export default function MultiWarehouseModule({
                                   onClick={() => openStockModal(row, false)}
                                   className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold cursor-pointer"
                                 >
-                                  {isViewingWarehouse ? '+ Masuk' : '+ Lokal'}
+                                  + Masuk
                                 </button>
                                 {isViewingWarehouse && (
                                   <button
@@ -1280,12 +1339,12 @@ export default function MultiWarehouseModule({
                   <h3 className="font-extrabold text-[#141414] text-base">
                     {isViewingWarehouse
                       ? `Input ${itemNoun} Masuk ke Gudang Pusat`
-                      : `Tambah Stok ${itemNoun} Lokal Cabang`}
+                      : `Tambah ${itemNoun}`}
                   </h3>
                   <p className="text-[11px] text-[#52525B] mt-0.5">
                     {isViewingWarehouse
                       ? 'Tersimpan di Gudang Pusat dan siap dikirim ke cabang.'
-                      : `Khusus untuk ${effectiveLocation?.name || 'cabang ini'} (tidak masuk ke library Gudang Pusat).`}
+                      : `Tersimpan khusus untuk stok ${effectiveLocation?.name || 'cabang ini'}.`}
                   </p>
                 </div>
                 <button

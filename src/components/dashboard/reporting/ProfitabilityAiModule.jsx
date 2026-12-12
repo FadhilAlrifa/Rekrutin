@@ -1,10 +1,14 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Loader2, Sparkles, Grid2x2 } from 'lucide-react';
 import { fetchTransactions } from '../../../services/stockoService';
+import { isAllBranchesScope, matchesEnterpriseLocation } from '../../../utils/enterpriseFinance';
 import MenuEngineeringMatrix from './MenuEngineeringMatrix';
 import AiInsightsPanel from './AiInsightsPanel';
 
 export default function ProfitabilityAiModule({
+  subscriptionPlan = 'pro',
+  activeOutlet = 'Semua Cabang (Terpusat)',
+  enterpriseLocations = [],
   products = [],
   ingredients = [],
   priceHistory = [],
@@ -42,7 +46,15 @@ export default function ProfitabilityAiModule({
 
   const filteredTransactions = useMemo(() => {
     const now = new Date();
+    const isEnterpriseScoped =
+      subscriptionPlan === 'enterprise' && !isAllBranchesScope(activeOutlet);
     return transactions.filter((tx) => {
+      if (
+        isEnterpriseScoped &&
+        !matchesEnterpriseLocation(tx, activeOutlet, enterpriseLocations)
+      ) {
+        return false;
+      }
       const txDate = new Date(tx.created_at);
       if (period === 'today') return txDate.toDateString() === now.toDateString();
       if (period === 'month') {
@@ -50,7 +62,7 @@ export default function ProfitabilityAiModule({
       }
       return true;
     });
-  }, [transactions, period]);
+  }, [transactions, period, subscriptionPlan, activeOutlet, enterpriseLocations]);
 
   if (isLoading) {
     return (
@@ -72,6 +84,11 @@ export default function ProfitabilityAiModule({
           <p className="text-[#52525B] text-[13px] font-medium mt-1">
             Lihat menu mana yang paling laku dan paling menguntungkan, serta dapatkan saran otomatis dari Stocko AI.
           </p>
+          {subscriptionPlan === 'enterprise' && (
+            <span className="mt-2 inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] font-mono text-[10px] font-bold">
+              Scope Cabang: {activeOutlet}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

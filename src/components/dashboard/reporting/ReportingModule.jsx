@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText } from 'lucide-react';
+import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText, Warehouse, Store } from 'lucide-react';
 import {
   fetchTransactions,
   fetchDailySalesHistory,
@@ -12,6 +12,13 @@ import {
   normalizePaymentMethodKey
 } from '../../../services/stockoService';
 import { buildDailySalesHistory } from '../../../utils/dailySalesHistory';
+import {
+  isAllBranchesScope,
+  findSelectedEnterpriseLocation,
+  matchesEnterpriseLocation,
+  computeLocationInventoryAssetValue,
+  buildEnterpriseBranchComparison
+} from '../../../utils/enterpriseFinance';
 import { useNotify } from '../../common/NotificationContext';
 
 // Import komponen terpisah
@@ -64,6 +71,8 @@ function matchesReportingPeriod(dateValue, activeFilter, customDate) {
 export default function ReportingModule({
   subscriptionPlan = 'pro',
   activeOutlet = 'Semua Cabang (Terpusat)',
+  enterpriseLocations = [],
+  locationStocks = [],
   onUpgradePlan,
   products = [],
   ingredients = [],
@@ -115,11 +124,20 @@ export default function ReportingModule({
           fetchExpenses()
         ]);
       }
+      const rawTxList = Array.isArray(txData) ? txData : [];
+      const rawExpList = Array.isArray(expenseRows) ? expenseRows : [];
+      const isEnterpriseScoped =
+        subscriptionPlan === 'enterprise' && !isAllBranchesScope(activeOutlet);
+
+      const scopedTxData = isEnterpriseScoped
+        ? rawTxList.filter((tx) => matchesEnterpriseLocation(tx, activeOutlet, enterpriseLocations))
+        : rawTxList;
+
       setPersistedDailyRows(Array.isArray(dailyRows) ? dailyRows : []);
-      setExpenses(Array.isArray(expenseRows) ? expenseRows : []);
+      setExpenses(rawExpList);
       
       let totalAllTime = 0;
-      let count = txData.length;
+      let count = scopedTxData.length;
       let totalItemsCount = 0;
       let productMap = {};
 
@@ -130,7 +148,7 @@ export default function ReportingModule({
       let todayRev = 0;
       let yesterdayRev = 0;
 
-      txData.forEach(tx => {
+      scopedTxData.forEach(tx => {
         const txAmount = Number(tx.total_amount) || 0;
         const txTime = new Date(tx.created_at).getTime();
 
@@ -173,10 +191,10 @@ export default function ReportingModule({
         totalItemsSold: totalItemsCount
       });
       
-      setTransactions(txData);
+      setTransactions(scopedTxData);
 
       const builtDaily = buildDailySalesHistory({
-        transactions: txData,
+        transactions: scopedTxData,
         products,
         ingredients,
         seasonalEvents,
@@ -196,10 +214,16 @@ export default function ReportingModule({
     }
 
     loadReportData();
-  }, [activeOutlet, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows, externalExpenses]);
+  }, [activeOutlet, enterpriseLocations, subscriptionPlan, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows, externalExpenses]);
 
   const isStarter = subscriptionPlan === 'starter';
+  const isEnterprise = subscriptionPlan === 'enterprise';
   const activeFilter = isStarter && filter === 'custom' ? 'all' : filter;
+  const selectedEnterpriseLoc = useMemo(
+    () => (isEnterprise ? findSelectedEnterpriseLocation(activeOutlet, enterpriseLocations) : null),
+    [isEnterprise, activeOutlet, enterpriseLocations]
+  );
+  const isViewingWarehouseFinance = selectedEnterpriseLoc?.type === 'warehouse';
 
   const filteredTransactions = useMemo(
     () => transactions.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate)),
@@ -208,11 +232,58 @@ export default function ReportingModule({
 
   const filteredExpenses = useMemo(
     () =>
+      expenses.filter((exp) => {
+        if (!matchesReportingPeriod(exp.tanggal || exp.created_at, activeFilter, customDate)) {
+          return false;
+        }
+        if (isEnterprise && !isAllBranchesScope(activeOutlet)) {
+          return matchesEnterpriseLocation(exp, activeOutlet, enterpriseLocations);
+        }
+        return true;
+      }),
+    [expenses, activeFilter, customDate, isEnterprise, activeOutlet, enterpriseLocations]
+  );
+
+  const periodAllTransactions = useMemo(() => {
+    const raw = isSimulationMode
+      ? Array.isArray(externalTransactions)
+        ? externalTransactions
+        : []
+      : transactions;
+    return raw.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate));
+  }, [isSimulationMode, externalTransactions, transactions, activeFilter, customDate]);
+
+  const periodAllExpenses = useMemo(
+    () =>
       expenses.filter((exp) =>
         matchesReportingPeriod(exp.tanggal || exp.created_at, activeFilter, customDate)
       ),
     [expenses, activeFilter, customDate]
   );
+
+  const branchComparisonRows = useMemo(() => {
+    if (!isEnterprise || !isAllBranchesScope(activeOutlet) || enterpriseLocations.length === 0) {
+      return [];
+    }
+    return buildEnterpriseBranchComparison({
+      enterpriseLocations,
+      transactions: periodAllTransactions,
+      expenses: periodAllExpenses,
+      locationStocks
+    });
+  }, [
+    isEnterprise,
+    activeOutlet,
+    enterpriseLocations,
+    periodAllTransactions,
+    periodAllExpenses,
+    locationStocks
+  ]);
+
+  const selectedLocationAssetValue = useMemo(() => {
+    if (!isEnterprise || !selectedEnterpriseLoc) return 0;
+    return computeLocationInventoryAssetValue(locationStocks, selectedEnterpriseLoc.id);
+  }, [isEnterprise, selectedEnterpriseLoc, locationStocks]);
 
   let fLabel = 'Semua Waktu';
   if (activeFilter === 'today') fLabel = 'Hari Ini';
@@ -491,6 +562,34 @@ export default function ReportingModule({
         </div>
       </div>
 
+      {/* Info Khusus Scope Warehouse vs Perbandingan Cabang Enterprise */}
+      {isEnterprise && isViewingWarehouseFinance && (
+        <div className="bg-[#141414] text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-zinc-800">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
+              <Warehouse size={18} />
+            </div>
+            <div>
+              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                Cost &amp; Asset Center — Gudang Pusat
+              </span>
+              <h3 className="text-sm font-extrabold mt-0.5">{selectedEnterpriseLoc?.name}</h3>
+              <p className="text-xs text-zinc-400">
+                Gudang Pusat tidak memiliki transaksi penjualan kasir (omzet Rp 0). Fokus pemantauan pada nilai aset stok gudang dan belanja supplier pusat.
+              </p>
+            </div>
+          </div>
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 shrink-0">
+            <span className="font-mono text-[10px] uppercase text-zinc-400 block">
+              Nilai Aset Stok Gudang
+            </span>
+            <p className="text-lg font-extrabold font-mono text-[#F59E0B]">
+              Rp {Math.round(selectedLocationAssetValue).toLocaleString('id-ID')}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Ringkasan Arus Kas (Pemasukan vs Pengeluaran) */}
       <CashflowComparisonPanel
         totalIncome={displayMetrics.revenue}
@@ -501,6 +600,77 @@ export default function ReportingModule({
         showExpenseShortcut={activeSubTab === 'overview'}
         onGoToExpenses={() => setActiveSubTab('expenses')}
       />
+
+      {isEnterprise && branchComparisonRows.length > 0 && activeSubTab === 'overview' && (
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-[#141414]">
+                Perbandingan Performa Gudang &amp; Cabang ({fLabel})
+              </h2>
+              <p className="text-[11px] text-[#52525B]">
+                Gudang Pusat dihitung sebagai pusat biaya &amp; aset stok; setiap Cabang Outlet dihitung omzet, pengeluaran, dan laba bersihnya.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                  <th className="py-2.5 px-3">Lokasi</th>
+                  <th className="py-2.5 px-3 text-right">Transaksi</th>
+                  <th className="py-2.5 px-3 text-right">Omzet POS</th>
+                  <th className="py-2.5 px-3 text-right">Pengeluaran</th>
+                  <th className="py-2.5 px-3 text-right">Laba / Selisih</th>
+                  <th className="py-2.5 px-3 text-right">Nilai Aset Stok</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {branchComparisonRows.map((row) => (
+                  <tr key={row.id} className="hover:bg-[#FAFAFA]">
+                    <td className="py-3 px-3 font-bold text-[#141414] inline-flex items-center gap-2">
+                      {row.type === 'warehouse' ? (
+                        <Warehouse size={14} className="text-[#D97706] shrink-0" />
+                      ) : (
+                        <Store size={14} className="text-emerald-700 shrink-0" />
+                      )}
+                      <span>{row.name}</span>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-[#52525B]">
+                      {row.type === 'warehouse' ? 'Pusat Stok' : `${row.txCount} trx`}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-[#141414]">
+                      {row.type === 'warehouse'
+                        ? '-'
+                        : `Rp ${Math.round(row.revenue).toLocaleString('id-ID')}`}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-red-700 font-semibold">
+                      Rp {Math.round(row.expense).toLocaleString('id-ID')}
+                    </td>
+                    <td
+                      className={`py-3 px-3 text-right font-mono font-extrabold ${
+                        row.type === 'warehouse'
+                          ? 'text-[#52525B]'
+                          : row.netProfit >= 0
+                          ? 'text-emerald-700'
+                          : 'text-red-700'
+                      }`}
+                    >
+                      {row.type === 'warehouse'
+                        ? 'Cost Center'
+                        : `Rp ${Math.round(row.netProfit).toLocaleString('id-ID')}`}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-[#141414]">
+                      Rp {Math.round(row.stockAssetValue).toLocaleString('id-ID')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <AnimatePresence mode="wait">
         {activeSubTab === 'overview' ? (
