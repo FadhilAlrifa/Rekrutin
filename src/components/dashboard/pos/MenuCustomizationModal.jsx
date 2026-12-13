@@ -12,164 +12,40 @@ import {
   Croissant
 } from 'lucide-react';
 import { getProductFallbackImage } from '../../../data/simulationCatalog';
+import { resolveMenuModifierPreset } from '../../../utils/menuAddonConfig';
 
-const DRINK_ICE_OPTIONS = [
-  { id: 'normal_ice', label: 'Normal Ice', isDefault: true },
-  { id: 'less_ice', label: 'Less Ice' },
-  { id: 'no_ice', label: 'No Ice' },
-  { id: 'extra_ice', label: 'Extra Ice' }
-];
+function getDefaultChoice(optionGroup) {
+  const choices = Array.isArray(optionGroup?.choices) ? optionGroup.choices : [];
+  return choices.find((c) => c.isDefault) || choices[0] || null;
+}
 
-const DRINK_SUGAR_OPTIONS = [
-  { id: 'normal_sugar', label: 'Normal Sugar (100%)', shortLabel: 'Normal Sugar', isDefault: true },
-  { id: 'less_sugar', label: 'Less Sugar (50%)', shortLabel: 'Less Sugar' },
-  { id: 'no_sugar', label: 'No Sugar (0%)', shortLabel: 'No Sugar' },
-  { id: 'extra_sugar', label: 'Extra Sugar', shortLabel: 'Extra Sugar' }
-];
-
-const DRINK_TEMP_OPTIONS = [
-  { id: 'iced', label: 'Dingin (Es)', shortLabel: 'Dingin', isDefault: true },
-  { id: 'hot', label: 'Panas (Hot)', shortLabel: 'Panas' }
-];
-
-const COFFEE_ADDONS = [
-  { id: 'extra_shot', label: 'Extra Espresso Shot', price: 5000 },
-  { id: 'oat_milk', label: 'Ganti Oat Milk', price: 8000 },
-  { id: 'almond_milk', label: 'Ganti Almond / Soy Milk', price: 7000 },
-  { id: 'whipped_cream', label: 'Whipped Cream', price: 4000 },
-  { id: 'flavor_syrup', label: 'Sirup Karamel / Hazelnut', price: 4000 },
-  { id: 'boba_jelly', label: 'Boba / Jelly', price: 4000 }
-];
-
-const NON_COFFEE_ADDONS = [
-  { id: 'boba_pearl', label: 'Boba / Brown Sugar Pearl', price: 4000 },
-  { id: 'cheese_foam', label: 'Cheese Foam', price: 5000 },
-  { id: 'grass_jelly', label: 'Jelly / Cincau', price: 4000 },
-  { id: 'whipped_cream', label: 'Whipped Cream', price: 4000 },
-  { id: 'nata_de_coco', label: 'Nata de Coco', price: 3000 },
-  { id: 'oat_milk', label: 'Ganti Oat Milk', price: 8000 }
-];
-
-const BAKERY_SERVING_OPTIONS = [
-  { id: 'room_temp', label: 'Suhu Ruang', shortLabel: 'Suhu Ruang', isDefault: true },
-  { id: 'reheat', label: 'Hangatkan (Reheat)', shortLabel: 'Hangatkan' },
-  { id: 'cut_half', label: 'Potong Jadi 2', shortLabel: 'Potong 2' }
-];
-
-const BAKERY_ADDONS = [
-  { id: 'ice_cream_scoop', label: 'Es Krim Vanilla (1 Scoop)', price: 8000 },
-  { id: 'choco_caramel_sauce', label: 'Saus Cokelat / Karamel', price: 4000 },
-  { id: 'extra_butter_jam', label: 'Extra Butter / Selai', price: 4000 },
-  { id: 'grated_cheese', label: 'Keju Parut', price: 4000 },
-  { id: 'separate_box', label: 'Kotak Bungkus Terpisah', price: 0 }
-];
-
-const FOOD_SPICE_OPTIONS = [
-  { id: 'no_spicy', label: 'Tidak Pedas', shortLabel: 'Tidak Pedas' },
-  { id: 'medium_spicy', label: 'Sedang', shortLabel: 'Pedas Sedang', isDefault: true },
-  { id: 'spicy', label: 'Pedas', shortLabel: 'Pedas' },
-  { id: 'extra_spicy', label: 'Extra Pedas', shortLabel: 'Extra Pedas' }
-];
-
-const FOOD_ADDONS = [
-  { id: 'fried_egg', label: 'Telur Mata Sapi / Dadar', price: 5000 },
-  { id: 'extra_cheese', label: 'Extra Keju / Mozzarella', price: 6000 },
-  { id: 'extra_sambal', label: 'Extra Sambal', price: 3000 },
-  { id: 'extra_rice', label: 'Tambah Nasi Putih', price: 5000 },
-  { id: 'sambal_separate', label: 'Sambal Dipisah', price: 0 },
-  { id: 'no_veggies', label: 'Tanpa Bawang / Sayur', price: 0 }
-];
-
-function resolveMenuModifierPreset(product) {
-  const cat = String(product?.category || '').toLowerCase();
-  const name = String(product?.name || '').toLowerCase();
-  const combined = `${cat} ${name}`;
-
-  const isDrink =
-    cat.includes('minuman') ||
-    cat.includes('drink') ||
-    cat.includes('beverage') ||
-    cat.includes('coffee') ||
-    cat.includes('kopi') ||
-    cat.includes('teh') ||
-    cat.includes('tea') ||
-    /\b(kopi|coffee|latte|americano|espresso|cappuccino|macchiato|mocha|matcha|tea|teh|es|ice|iced|jus|juice|boba|milkshake|squash|soda|cokelat|chocolate|frappe)\b/i.test(
-      name
-    );
-
-  if (isDrink) {
-    const isCoffee = /\b(kopi|coffee|latte|americano|espresso|cappuccino|macchiato|mocha|aren)\b/i.test(
-      combined
-    );
-    const defaultTemp = /\b(hot|panas|hangat)\b/i.test(name) ? 'hot' : 'iced';
-    return {
-      presetType: isCoffee ? 'coffee_drink' : 'non_coffee_drink',
-      badgeLabel: isCoffee ? 'Kustomisasi Kopi & Minuman' : 'Kustomisasi Minuman',
-      iconType: 'drink',
-      defaultTemp,
-      tempOptions: DRINK_TEMP_OPTIONS,
-      iceOptions: DRINK_ICE_OPTIONS,
-      sugarOptions: DRINK_SUGAR_OPTIONS,
-      addons: isCoffee ? COFFEE_ADDONS : NON_COFFEE_ADDONS,
-      quickNotes: ['Es dipisah', 'Sedotan terpisah', 'Gelas terpisah', 'Kurangi susu']
-    };
-  }
-
-  const isBakery =
-    cat.includes('bakery') ||
-    cat.includes('pastry') ||
-    cat.includes('dessert') ||
-    cat.includes('snack') ||
-    cat.includes('kue') ||
-    cat.includes('cake') ||
-    /\b(croissant|cake|pastry|roti|toast|waffle|pancake|donut|brownie|cookie|muffin|pudding|kentang|fries)\b/i.test(
-      name
-    );
-
-  if (isBakery) {
-    return {
-      presetType: 'bakery_dessert',
-      badgeLabel: 'Kustomisasi Bakery & Snack',
-      iconType: 'bakery',
-      servingOptions: BAKERY_SERVING_OPTIONS,
-      addons: BAKERY_ADDONS,
-      quickNotes: ['Saus dipisah', 'Tanpa taburan gula', 'Kirim bareng minuman', 'Bungkus rapi']
-    };
-  }
-
-  return {
-    presetType: 'main_food',
-    badgeLabel: 'Kustomisasi Makanan & Topping',
-    iconType: 'food',
-    spiceOptions: FOOD_SPICE_OPTIONS,
-    addons: FOOD_ADDONS,
-    quickNotes: ['Kuah dipisah', 'Jangan terlalu asin', 'Tanpa MSG', 'Alat makan lengkap']
-  };
+function isTempSelectedHot(optionGroups, choiceMap) {
+  const tempGroup = (optionGroups || []).find((og) => og.id === 'temp');
+  if (!tempGroup) return false;
+  const selectedId = choiceMap?.[tempGroup.id];
+  const chosen = (tempGroup.choices || []).find((c) => c.id === selectedId);
+  if (!chosen) return false;
+  return chosen.id === 'hot' || /\b(hot|panas)\b/i.test(chosen.label || '');
 }
 
 function formatCustomizationNote(selectedOptions) {
   if (!selectedOptions) return '';
   const parts = [];
 
-  if (selectedOptions.temp && selectedOptions.temp.id !== selectedOptions.defaultTemp) {
-    parts.push(selectedOptions.temp.shortLabel || selectedOptions.temp.label);
-  }
-  if (
-    selectedOptions.ice &&
-    !selectedOptions.ice.isDefault &&
-    selectedOptions.temp?.id !== 'hot'
-  ) {
-    parts.push(selectedOptions.ice.label);
-  }
-  if (selectedOptions.sugar && !selectedOptions.sugar.isDefault) {
-    parts.push(selectedOptions.sugar.shortLabel || selectedOptions.sugar.label);
-  }
-  if (selectedOptions.serving && !selectedOptions.serving.isDefault) {
-    parts.push(selectedOptions.serving.shortLabel || selectedOptions.serving.label);
-  }
-  if (selectedOptions.spice && !selectedOptions.spice.isDefault) {
-    parts.push(selectedOptions.spice.shortLabel || selectedOptions.spice.label);
-  }
+  const optSelections = Array.isArray(selectedOptions.optionEntries)
+    ? selectedOptions.optionEntries
+    : [];
+  optSelections.forEach((entry) => {
+    if (!entry?.choice) return;
+    const price = Number(entry.choice.price) || 0;
+    if (!entry.choice.isDefault || price > 0) {
+      parts.push(
+        price > 0
+          ? `${entry.choice.label} (+Rp ${price.toLocaleString('id-ID')})`
+          : entry.choice.label
+      );
+    }
+  });
 
   const addons = Array.isArray(selectedOptions.addons) ? selectedOptions.addons : [];
   if (addons.length > 0) {
@@ -191,31 +67,28 @@ function formatCustomizationNote(selectedOptions) {
 
 function buildCartKeyForCustomization(productId, selectedOptions) {
   if (!selectedOptions) return `${String(productId)}::standard`;
+
+  const optEntries = Array.isArray(selectedOptions.optionEntries)
+    ? selectedOptions.optionEntries
+    : [];
   const addonIds = (Array.isArray(selectedOptions.addons) ? selectedOptions.addons : [])
     .map((a) => a.id)
     .sort()
     .join(',');
-  const signature = [
-    selectedOptions.temp?.id || '',
-    selectedOptions.temp?.id === 'hot' ? '' : selectedOptions.ice?.id || '',
-    selectedOptions.sugar?.id || '',
-    selectedOptions.serving?.id || '',
-    selectedOptions.spice?.id || '',
-    addonIds,
-    String(selectedOptions.customNote || '').trim().toLowerCase()
-  ].join('|');
 
-  const isPureDefault =
-    (!selectedOptions.temp || selectedOptions.temp.id === selectedOptions.defaultTemp) &&
-    (!selectedOptions.ice || selectedOptions.ice.isDefault || selectedOptions.temp?.id === 'hot') &&
-    (!selectedOptions.sugar || selectedOptions.sugar.isDefault) &&
-    (!selectedOptions.serving || selectedOptions.serving.isDefault) &&
-    (!selectedOptions.spice || selectedOptions.spice.isDefault) &&
-    addonIds === '' &&
-    !String(selectedOptions.customNote || '').trim();
+  const nonDefaultOpts = optEntries
+    .filter((entry) => entry?.choice && (!entry.choice.isDefault || Number(entry.choice.price) > 0))
+    .map((entry) => `${entry.groupId}:${entry.choice.id}`)
+    .sort()
+    .join(',');
 
-  if (isPureDefault) return `${String(productId)}::standard`;
-  return `${String(productId)}::${signature}`;
+  const cleanNote = String(selectedOptions.customNote || '').trim().toLowerCase();
+
+  if (!nonDefaultOpts && !addonIds && !cleanNote) {
+    return `${String(productId)}::standard`;
+  }
+
+  return `${String(productId)}::${nonDefaultOpts}|${addonIds}|${cleanNote}`;
 }
 
 function MenuCustomizationContent({
@@ -223,44 +96,72 @@ function MenuCustomizationContent({
   editingCartItem = null,
   maxAddableQty = 99,
   unitSuffix = 'porsi',
+  mode = 'pos',
+  addonConfig = null,
   onClose,
   onConfirm
 }) {
-  const preset = resolveMenuModifierPreset(product);
+  const preset = resolveMenuModifierPreset(product, addonConfig);
   const existing = editingCartItem?.selectedOptions || null;
 
   const [qty, setQty] = useState(() => (editingCartItem ? Number(editingCartItem.qty) || 1 : 1));
-  const [selectedTempId, setSelectedTempId] = useState(
-    () => existing?.temp?.id || preset.defaultTemp || 'iced'
-  );
-  const [selectedIceId, setSelectedIceId] = useState(
-    () => existing?.ice?.id || 'normal_ice'
-  );
-  const [selectedSugarId, setSelectedSugarId] = useState(
-    () => existing?.sugar?.id || 'normal_sugar'
-  );
-  const [selectedServingId, setSelectedServingId] = useState(
-    () => existing?.serving?.id || 'room_temp'
-  );
-  const [selectedSpiceId, setSelectedSpiceId] = useState(
-    () => existing?.spice?.id || 'medium_spicy'
-  );
+  const [selectedChoiceMap, setSelectedChoiceMap] = useState(() => {
+    const map = {};
+    const existingMap = existing?.optionSelections || {};
+    (preset.optionGroups || []).forEach((og) => {
+      const savedChoiceId = existingMap[og.id];
+      const matchedSaved = savedChoiceId
+        ? (og.choices || []).find((c) => c.id === savedChoiceId)
+        : null;
+      const fallback = getDefaultChoice(og);
+      if (matchedSaved) {
+        map[og.id] = matchedSaved.id;
+      } else if (fallback) {
+        map[og.id] = fallback.id;
+      }
+    });
+    return map;
+  });
+
   const [selectedAddonIds, setSelectedAddonIds] = useState(() =>
     Array.isArray(existing?.addons) ? existing.addons.map((a) => a.id) : []
   );
   const [customNote, setCustomNote] = useState(() => existing?.customNote || '');
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [onClose]);
 
+  const tempHot = isTempSelectedHot(preset.optionGroups, selectedChoiceMap);
+  const visibleOptionGroups = (preset.optionGroups || []).filter(
+    (og) => !(og.hideWhenTempHot && tempHot)
+  );
+
+  const selectedOptionEntries = visibleOptionGroups
+    .map((og) => {
+      const chosenId = selectedChoiceMap[og.id];
+      const choice = (og.choices || []).find((c) => c.id === chosenId) || getDefaultChoice(og);
+      return choice ? { groupId: og.id, groupLabel: og.label, choice } : null;
+    })
+    .filter(Boolean);
+
   const basePrice = Number(product?.basePrice ?? product?.price ?? 0);
+  const optionExtraPerUnit = selectedOptionEntries.reduce(
+    (sum, entry) => sum + (Number(entry.choice?.price) || 0),
+    0
+  );
   const selectedAddons = (preset.addons || []).filter((a) => selectedAddonIds.includes(a.id));
-  const addonTotalPerUnit = selectedAddons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+  const multiAddonPerUnit = selectedAddons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+  const addonTotalPerUnit = optionExtraPerUnit + multiAddonPerUnit;
   const finalUnitPrice = basePrice + addonTotalPerUnit;
   const lineTotal = finalUnitPrice * qty;
   const effectiveMaxQty = Math.max(1, Number(maxAddableQty) || 1);
@@ -282,60 +183,51 @@ function MenuCustomizationContent({
 
   const handleSubmit = (useStandardOnly = false) => {
     if (useStandardOnly) {
+      const stdChoiceMap = {};
+      (preset.optionGroups || []).forEach((og) => {
+        const def = getDefaultChoice(og);
+        if (def) stdChoiceMap[og.id] = def.id;
+      });
+      const stdTempHot = isTempSelectedHot(preset.optionGroups, stdChoiceMap);
+      const stdEntries = (preset.optionGroups || [])
+        .filter((og) => !(og.hideWhenTempHot && stdTempHot))
+        .map((og) => {
+          const def = getDefaultChoice(og);
+          return def ? { groupId: og.id, groupLabel: og.label, choice: def } : null;
+        })
+        .filter(Boolean);
+
+      const stdExtra = stdEntries.reduce(
+        (sum, entry) => sum + (Number(entry.choice?.price) || 0),
+        0
+      );
+
       const stdOptions = {
         presetType: preset.presetType,
-        defaultTemp: preset.defaultTemp || null,
-        temp: preset.tempOptions
-          ? preset.tempOptions.find((t) => t.id === preset.defaultTemp) || preset.tempOptions[0]
-          : null,
-        ice: preset.iceOptions ? preset.iceOptions[0] : null,
-        sugar: preset.sugarOptions ? preset.sugarOptions[0] : null,
-        serving: preset.servingOptions ? preset.servingOptions[0] : null,
-        spice: preset.spiceOptions
-          ? preset.spiceOptions.find((s) => s.isDefault) || preset.spiceOptions[0]
-          : null,
+        optionSelections: stdChoiceMap,
+        optionEntries: stdEntries,
         addons: [],
         customNote: ''
       };
+
       onConfirm?.({
         product,
         qty,
         basePrice,
-        addonTotal: 0,
-        finalUnitPrice: basePrice,
+        addonTotal: stdExtra,
+        finalUnitPrice: basePrice + stdExtra,
         selectedOptions: stdOptions,
-        note: '',
+        note: formatCustomizationNote(stdOptions),
         cartKey: buildCartKeyForCustomization(product.id, stdOptions),
         previousCartKey: editingCartItem?.cartKey || null
       });
       return;
     }
 
-    const tempObj = preset.tempOptions
-      ? preset.tempOptions.find((t) => t.id === selectedTempId) || preset.tempOptions[0]
-      : null;
-    const iceObj =
-      preset.iceOptions && selectedTempId !== 'hot'
-        ? preset.iceOptions.find((i) => i.id === selectedIceId) || preset.iceOptions[0]
-        : null;
-    const sugarObj = preset.sugarOptions
-      ? preset.sugarOptions.find((s) => s.id === selectedSugarId) || preset.sugarOptions[0]
-      : null;
-    const servingObj = preset.servingOptions
-      ? preset.servingOptions.find((s) => s.id === selectedServingId) || preset.servingOptions[0]
-      : null;
-    const spiceObj = preset.spiceOptions
-      ? preset.spiceOptions.find((s) => s.id === selectedSpiceId) || preset.spiceOptions[0]
-      : null;
-
     const selectedOptions = {
       presetType: preset.presetType,
-      defaultTemp: preset.defaultTemp || null,
-      temp: tempObj,
-      ice: iceObj,
-      sugar: sugarObj,
-      serving: servingObj,
-      spice: spiceObj,
+      optionSelections: selectedChoiceMap,
+      optionEntries: selectedOptionEntries,
       addons: selectedAddons,
       customNote: customNote.trim()
     };
@@ -371,8 +263,13 @@ function MenuCustomizationContent({
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       className="relative w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-[#E5E5E5] shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden"
     >
+      {/* Mobile Bottom Sheet Handle */}
+      <div className="sm:hidden shrink-0 pt-2.5 pb-1 bg-[#FAFAFA] flex justify-center">
+        <span className="w-10 h-1 rounded-full bg-zinc-300" />
+      </div>
+
       {/* Header Menu */}
-      <div className="shrink-0 px-5 pt-5 pb-4 bg-[#FAFAFA] border-b border-[#E5E5E5] flex items-start justify-between gap-3">
+      <div className="shrink-0 px-5 pt-3 sm:pt-5 pb-4 bg-[#FAFAFA] border-b border-[#E5E5E5] flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <img
             src={product.image || getProductFallbackImage(product.name, product.category)}
@@ -417,164 +314,63 @@ function MenuCustomizationContent({
         </button>
       </div>
 
-      {/* Scrollable Body: Pilihan Modifier & Add-on */}
+      {/* Scrollable Body: Grup Pilihan Dinamis & Add-On */}
       <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-        {/* Minuman: Suhu Penyajian */}
-        {preset.tempOptions && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                Suhu Penyajian
-              </label>
-              <span className="text-[10px] font-semibold text-zinc-400">Pilih 1</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {preset.tempOptions.map((opt) => {
-                const active = selectedTempId === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedTempId(opt.id)}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                      active
-                        ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
-                        : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
-                    }`}
-                  >
-                    {active && <Check size={13} className="text-[#D97706] shrink-0" />}
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {visibleOptionGroups.map((og) => {
+          const choices = og.choices || [];
+          const selectedId = selectedChoiceMap[og.id] || getDefaultChoice(og)?.id;
+          const colClass =
+            choices.length <= 2
+              ? 'grid-cols-2'
+              : choices.length === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-2 sm:grid-cols-4';
 
-        {/* Minuman Dingin: Tingkat Es (Ice Level) */}
-        {preset.iceOptions && selectedTempId !== 'hot' && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                Tingkat Es (Ice Level)
-              </label>
-              <span className="text-[10px] font-semibold text-zinc-400">Pilih 1</span>
+          return (
+            <div key={og.id} className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                  {og.label}
+                </label>
+                <span className="text-[10px] font-semibold text-zinc-400">Pilih 1</span>
+              </div>
+              <div className={`grid ${colClass} gap-2`}>
+                {choices.map((opt) => {
+                  const active = selectedId === opt.id;
+                  const extraPrice = Number(opt.price) || 0;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedChoiceMap((prev) => ({
+                          ...prev,
+                          [og.id]: opt.id
+                        }))
+                      }
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 text-center ${
+                        active
+                          ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
+                          : 'bg-white border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
+                      }`}
+                    >
+                      <span className="leading-snug">{opt.label}</span>
+                      {extraPrice > 0 && (
+                        <span
+                          className={`font-mono text-[9px] font-extrabold tabular-nums ${
+                            active ? 'text-amber-200' : 'text-[#B45309]'
+                          }`}
+                        >
+                          +Rp {extraPrice.toLocaleString('id-ID')}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {preset.iceOptions.map((opt) => {
-                const active = selectedIceId === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedIceId(opt.id)}
-                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer text-center ${
-                      active
-                        ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
-                        : 'bg-white border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Minuman: Tingkat Gula (Sugar Level) */}
-        {preset.sugarOptions && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                Tingkat Gula (Sugar Level)
-              </label>
-              <span className="text-[10px] font-semibold text-zinc-400">Pilih 1</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {preset.sugarOptions.map((opt) => {
-                const active = selectedSugarId === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedSugarId(opt.id)}
-                    className={`py-2 px-3 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                      active
-                        ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
-                        : 'bg-white border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
-                    }`}
-                  >
-                    <span className="truncate">{opt.label}</span>
-                    {active && <Check size={12} className="shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Bakery / Snack: Cara Penyajian */}
-        {preset.servingOptions && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                Cara Penyajian
-              </label>
-              <span className="text-[10px] font-semibold text-zinc-400">Pilih 1</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {preset.servingOptions.map((opt) => {
-                const active = selectedServingId === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedServingId(opt.id)}
-                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer text-center ${
-                      active
-                        ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
-                        : 'bg-white border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Makanan Berat: Level Pedas */}
-        {preset.spiceOptions && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                Level Pedas
-              </label>
-              <span className="text-[10px] font-semibold text-zinc-400">Pilih 1</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {preset.spiceOptions.map((opt) => {
-                const active = selectedSpiceId === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedSpiceId(opt.id)}
-                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer text-center ${
-                      active
-                        ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
-                        : 'bg-white border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:text-[#141414]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+          );
+        })}
 
         {/* Topping & Extra Add-on (Multi-select) */}
         {preset.addons && preset.addons.length > 0 && (
@@ -632,7 +428,9 @@ function MenuCustomizationContent({
         <div className="space-y-2">
           <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] flex items-center gap-1.5">
             <MessageSquare size={11} className="text-[#D97706]" />
-            Catatan Tambahan Dapur (Opsional)
+            {mode === 'customer'
+              ? 'Catatan Pesanan (Opsional)'
+              : 'Catatan Tambahan Dapur (Opsional)'}
           </label>
           {preset.quickNotes && preset.quickNotes.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -641,7 +439,7 @@ function MenuCustomizationContent({
                   key={chip}
                   type="button"
                   onClick={() => appendQuickNote(chip)}
-                  className="px-2.5 py-1 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[10px] font-bold text-[#52525B] hover:text-[#141414] cursor-pointer transition-colors"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[11px] font-semibold text-[#52525B] hover:text-[#141414] cursor-pointer transition-colors"
                 >
                   + {chip}
                 </button>
@@ -650,10 +448,14 @@ function MenuCustomizationContent({
           )}
           <input
             type="text"
-            placeholder="Tulis permintaan khusus pelanggan (misal: alergi kacang, bungkus pisah)..."
+            placeholder={
+              mode === 'customer'
+                ? 'Tulis permintaan khusus Anda (misal: alergi kacang, es dipisah)...'
+                : 'Tulis permintaan khusus pelanggan (misal: alergi kacang, bungkus pisah)...'
+            }
             value={customNote}
             onChange={(e) => setCustomNote(e.target.value)}
-            className="w-full bg-[#FAFAFA] focus:bg-white border border-[#E5E5E5] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#141414] focus:outline-none transition-all"
+            className="w-full bg-[#FAFAFA] focus:bg-white border border-[#E5E5E5] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 rounded-xl px-3.5 py-2.5 text-xs font-medium text-[#141414] focus:outline-none transition-all"
           />
         </div>
       </div>
@@ -692,7 +494,7 @@ function MenuCustomizationContent({
           <div className="text-right">
             {addonTotalPerUnit > 0 && (
               <p className="font-mono text-[10px] font-bold text-[#B45309] tabular-nums">
-                Add-on +Rp {addonTotalPerUnit.toLocaleString('id-ID')}/porsi
+                Tambahan +Rp {addonTotalPerUnit.toLocaleString('id-ID')}/porsi
               </p>
             )}
             <p className="font-mono text-base sm:text-lg font-extrabold text-[#141414] tabular-nums">
@@ -732,6 +534,8 @@ export default function MenuCustomizationModal({
   editingCartItem = null,
   maxAddableQty = 99,
   unitSuffix = 'porsi',
+  mode = 'pos',
+  addonConfig = null,
   onClose,
   onConfirm
 }) {
@@ -752,6 +556,8 @@ export default function MenuCustomizationModal({
             editingCartItem={editingCartItem}
             maxAddableQty={maxAddableQty}
             unitSuffix={unitSuffix}
+            mode={mode}
+            addonConfig={addonConfig}
             onClose={onClose}
             onConfirm={onConfirm}
           />

@@ -1,117 +1,298 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { X, MapPin, CheckCircle, ShoppingBag } from 'lucide-react';
+import {
+  X,
+  MapPin,
+  CheckCircle2,
+  ShoppingBag,
+  Minus,
+  Plus,
+  Trash2,
+  SlidersHorizontal,
+  MessageSquare
+} from 'lucide-react';
+import { getProductFallbackImage } from '../../../data/simulationCatalog';
 
-export default function CartModal({ cart, tableNumber, onClose, onCheckout }) {
-  const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+const QUICK_ORDER_NOTES = [
+  'Kirim minuman duluan',
+  'Minta piring tambahan',
+  'Alat makan lengkap',
+  'Sajikan bersamaan'
+];
+
+export default function CartModal({
+  cart = [],
+  tableLabel = '',
+  customerName = '',
+  paymentFlow = 'pay_first',
+  orderNote = '',
+  setOrderNote,
+  getRemainingStockForProduct,
+  onUpdateItemQty,
+  onEditItem,
+  onClose,
+  onCheckout
+}) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
+  const totalAmount = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = 'unset';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting) onClose?.();
     };
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose, isSubmitting]);
+
+  const appendOrderQuickNote = (chipText) => {
+    if (typeof setOrderNote !== 'function') return;
+    setOrderNote((prev) => {
+      const clean = String(prev || '').trim();
+      if (!clean) return chipText;
+      if (clean.toLowerCase().includes(chipText.toLowerCase())) return clean;
+      return `${clean}, ${chipText}`;
+    });
+  };
+
+  const handleConfirmOrder = async () => {
+    if (cart.length === 0 || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await onCheckout?.();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-zinc-950/60 backdrop-blur-md p-0 sm:p-4 overflow-hidden">
-      <motion.div 
-        initial={{ opacity: 0, y: 100 }} 
-        animate={{ opacity: 1, y: 0 }} 
-        exit={{ opacity: 0, y: 100 }} 
-        transition={{ type: 'spring', damping: 25, stiffness: 250 }}
-        className="w-full max-w-lg bg-white rounded-t-[2.5rem] sm:rounded-[2.5rem] h-[85vh] sm:h-auto max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-zinc-100"
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={() => {
+          if (!isSubmitting) onClose?.();
+        }}
+        className="absolute inset-0 bg-[#141414]/45 backdrop-blur-[2px]"
+      />
+
+      <motion.div
+        initial={{ opacity: 0, y: 64 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 64 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        className="relative w-full max-w-lg bg-white rounded-t-3xl sm:rounded-2xl max-h-[90dvh] flex flex-col overflow-hidden border-t sm:border border-[#E5E5E5] shadow-2xl"
       >
-        {/* Modal Header */}
-        <div className="p-6 border-b border-zinc-100 flex justify-between items-center bg-white sticky top-0 z-10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-orange-50 text-[#E87F24] flex items-center justify-center font-bold">
-              <ShoppingBag size={20} />
+        {/* Handle Bar Mobile */}
+        <div className="sm:hidden shrink-0 pt-2.5 pb-1 bg-white flex justify-center">
+          <span className="w-10 h-1 rounded-full bg-zinc-300" />
+        </div>
+
+        {/* Fixed Header */}
+        <div className="shrink-0 px-5 pt-2.5 sm:pt-4 pb-3.5 border-b border-[#E5E5E5] flex items-center justify-between gap-3 bg-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] flex items-center justify-center shrink-0">
+              <ShoppingBag size={17} />
             </div>
-            <div>
-              <h3 className="font-black text-zinc-900 text-base tracking-tight">Ringkasan Pesanan</h3>
-              <p className="text-xs font-bold text-zinc-400 flex items-center gap-1 mt-0.5">
-                <MapPin size={12} className="text-[#E87F24]"/> Meja {tableNumber}
+            <div className="min-w-0">
+              <h3 className="font-bold text-[#141414] text-sm sm:text-base tracking-tight leading-tight">
+                Ringkasan Pesanan
+              </h3>
+              <p className="text-[11px] font-medium text-[#52525B] flex items-center gap-1 mt-0.5 truncate">
+                <MapPin size={11} className="text-[#D97706] shrink-0" />
+                <span className="truncate">
+                  {tableLabel || 'Meja'}
+                  {customerName ? ` • ${customerName}` : ''} • {totalItems} item
+                </span>
               </p>
             </div>
           </div>
-          
-          <button 
-            onClick={onClose} 
-            className="w-9 h-9 bg-zinc-100 hover:bg-zinc-200 text-zinc-500 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Tutup keranjang"
+            className="w-8 h-8 rounded-full bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
-            <X size={18} />
+            <X size={15} />
           </button>
         </div>
 
-        {/* List Item Keranjang */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-3.5 bg-zinc-50/50">
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 space-y-3 bg-[#FAFAFA]">
           {cart.length === 0 ? (
-            <div className="text-center py-12 text-zinc-400 text-xs font-bold">
-              Keranjang belanja Anda masih kosong.
+            <div className="bg-white border border-[#E5E5E5] rounded-2xl py-12 px-6 text-center space-y-1">
+              <p className="text-sm font-bold text-[#141414]">Keranjang masih kosong</p>
+              <p className="text-xs text-[#52525B]">
+                Pilih menu dari katalog untuk mulai memesan.
+              </p>
             </div>
           ) : (
-            cart.map((item, idx) => (
-              <motion.div 
-                initial={{ opacity: 0, y: 10 }} 
-                animate={{ opacity: 1, y: 0 }} 
-                transition={{ delay: idx * 0.03 }}
-                key={item.id || idx} 
-                className="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-zinc-200 shadow-sm gap-3"
-              >
-                {/* Foto Mini Menu */}
-                <div className="flex items-center gap-3.5 flex-1 min-w-0">
-                  <img 
-                    src={item.image} 
-                    alt={item.name} 
-                    className="w-12 h-12 rounded-xl object-cover bg-zinc-100 shrink-0 border border-zinc-200" 
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-black text-zinc-900 text-xs sm:text-sm truncate">{item.name}</p>
-                    <p className="text-[11px] font-mono font-bold text-[#E87F24] mt-0.5">Rp {item.price.toLocaleString('id-ID')}</p>
-                  </div>
-                </div>
+            <>
+              <div className="space-y-2.5">
+                {cart.map((item) => {
+                  const remaining = getRemainingStockForProduct
+                    ? getRemainingStockForProduct(item.id)
+                    : 99;
+                  const lineTotal = Number(item.price || 0) * Number(item.qty || 1);
 
-                {/* Total Harga & Qty */}
-                <div className="flex items-center gap-4 shrink-0 text-right">
-                  <div>
-                    <span className="font-mono font-black text-zinc-900 text-xs sm:text-sm block">
-                      Rp {(item.price * item.qty).toLocaleString('id-ID')}
-                    </span>
-                    <span className="text-[10px] font-bold text-zinc-400 block">{item.qty} item</span>
+                  return (
+                    <div
+                      key={item.cartKey || item.id}
+                      className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start gap-3">
+                        <img
+                          src={item.image || getProductFallbackImage(item.name, item.category)}
+                          alt={item.name}
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = getProductFallbackImage(item.name, item.category);
+                          }}
+                          className="w-12 h-12 rounded-xl object-cover bg-[#FAFAFA] border border-[#E5E5E5] shrink-0"
+                        />
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-[#141414] text-xs sm:text-sm leading-snug line-clamp-1">
+                              {item.name}
+                            </p>
+                            <span className="font-mono font-extrabold text-[#141414] text-xs sm:text-sm shrink-0 tabular-nums">
+                              Rp {lineTotal.toLocaleString('id-ID')}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[11px] font-medium text-[#52525B] mt-0.5 tabular-nums">
+                            Rp {Number(item.price || 0).toLocaleString('id-ID')} / porsi
+                            {Number(item.addonTotal || 0) > 0 && (
+                              <span className="text-[#B45309]">
+                                {' '}
+                                (termasuk add-on +Rp {Number(item.addonTotal).toLocaleString('id-ID')})
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {item.note && (
+                        <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-[#92400E] leading-relaxed">
+                          {item.note}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100">
+                        <button
+                          type="button"
+                          onClick={() => onEditItem?.(item)}
+                          className="text-[11px] font-semibold text-[#52525B] hover:text-[#141414] inline-flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
+                        >
+                          <SlidersHorizontal size={12} className="text-[#D97706]" />
+                          <span>{item.note ? 'Ubah Add-on / Catatan' : 'Tambah Add-on / Catatan'}</span>
+                        </button>
+
+                        <div className="inline-flex items-center gap-1 bg-[#FAFAFA] border border-[#E5E5E5] rounded-lg p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateItemQty?.(item.cartKey, -1)}
+                            aria-label={item.qty === 1 ? 'Hapus item' : 'Kurangi jumlah'}
+                            className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                              item.qty === 1
+                                ? 'text-red-600 hover:bg-red-50'
+                                : 'text-[#141414] hover:bg-zinc-200/70'
+                            }`}
+                          >
+                            {item.qty === 1 ? <Trash2 size={12} /> : <Minus size={12} />}
+                          </button>
+                          <span className="font-mono text-xs font-bold w-6 text-center text-[#141414] tabular-nums">
+                            {item.qty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={remaining <= 0}
+                            onClick={() => onUpdateItemQty?.(item.cartKey, 1)}
+                            aria-label="Tambah jumlah"
+                            className="w-7 h-7 rounded-md text-[#141414] hover:bg-zinc-200/70 disabled:opacity-40 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Catatan Umum Meja / Pesanan */}
+              {typeof setOrderNote === 'function' && (
+                <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 space-y-2.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#52525B] flex items-center gap-1.5">
+                    <MessageSquare size={12} className="text-[#D97706]" />
+                    Catatan Tambahan Pesanan <span className="font-normal normal-case text-zinc-400">(opsional)</span>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_ORDER_NOTES.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => appendOrderQuickNote(chip)}
+                        className="px-2.5 py-1 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[11px] font-medium text-[#52525B] hover:text-[#141414] cursor-pointer transition-colors"
+                      >
+                        + {chip}
+                      </button>
+                    ))}
                   </div>
+                  <input
+                    type="text"
+                    value={orderNote}
+                    onChange={(e) => setOrderNote(e.target.value)}
+                    placeholder="Contoh: kirim minuman dulu, minta piring tambahan..."
+                    className="w-full h-10 bg-[#FAFAFA] focus:bg-white border border-[#E5E5E5] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 rounded-xl px-3 text-xs font-medium text-[#141414] focus:outline-none transition-all"
+                  />
                 </div>
-              </motion.div>
-            ))
+              )}
+            </>
           )}
         </div>
 
-        {/* Modal Footer / Tagihan & Checkout */}
-        <div className="p-6 bg-white border-t border-zinc-100 space-y-4">
-          <div className="bg-zinc-50 p-4 rounded-2xl border border-zinc-200/60 space-y-2">
-            <div className="flex justify-between text-xs font-medium text-zinc-500">
-              <span>Subtotal Produk</span>
-              <span className="font-mono font-bold text-zinc-800">Rp {totalAmount.toLocaleString('id-ID')}</span>
+        {/* Fixed Footer */}
+        <div className="shrink-0 px-4 py-3.5 bg-white border-t border-[#E5E5E5] space-y-3">
+          <div className="flex items-end justify-between gap-2 px-1">
+            <div>
+              <span className="text-xs font-semibold text-[#52525B] block">Total Tagihan</span>
+              <span className="text-[11px] text-zinc-400">
+                {paymentFlow === 'pay_later'
+                  ? 'Tagihan dicatat • bayar di kasir saat selesai'
+                  : 'Pembayaran via QRIS atau kasir'}
+              </span>
             </div>
-            <div className="flex justify-between text-xs font-medium text-zinc-500">
-              <span>Pajak & Layanan (0%)</span>
-              <span className="font-mono font-bold text-zinc-800">Rp 0</span>
-            </div>
-            <div className="pt-2 border-t border-zinc-200/80 flex justify-between text-base font-black text-zinc-900">
-              <span>Total Tagihan</span>
-              <span className="font-mono text-[#E87F24]">Rp {totalAmount.toLocaleString('id-ID')}</span>
-            </div>
+            <span className="font-mono text-lg font-extrabold text-[#141414] tabular-nums">
+              Rp {totalAmount.toLocaleString('id-ID')}
+            </span>
           </div>
 
-          <button 
-            onClick={onCheckout}
-            disabled={cart.length === 0}
-            className={`w-full font-extrabold py-4 rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              cart.length > 0 
-                ? 'bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] active:scale-95' 
-                : 'bg-zinc-200 text-zinc-400 cursor-not-allowed shadow-none'
+          <button
+            type="button"
+            onClick={handleConfirmOrder}
+            disabled={cart.length === 0 || isSubmitting}
+            className={`w-full h-12 font-bold rounded-xl text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              cart.length > 0 && !isSubmitting
+                ? 'bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] active:scale-[0.98]'
+                : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
             }`}
           >
-            <CheckCircle size={18} /> Konfirmasi & Pesan Sekarang
+            <CheckCircle2 size={17} />
+            <span className="tabular-nums">
+              {isSubmitting
+                ? 'Mengirim Pesanan...'
+                : `Kirim Pesanan • Rp ${totalAmount.toLocaleString('id-ID')}`}
+            </span>
           </button>
         </div>
       </motion.div>

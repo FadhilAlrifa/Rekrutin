@@ -61,6 +61,8 @@ import {
   fetchWorkspaceTableState,
   saveWorkspaceTableState,
   subscribeWorkspaceTableState,
+  fetchWorkspaceAddonConfigFromDb,
+  saveWorkspaceAddonConfigToDb,
   saveWorkspaceBranchPrices,
   updateRetailProductStock,
   fetchRetailPurchasePriceHistory,
@@ -101,6 +103,10 @@ import {
   getHistoricalPurchaseReferenceForEvent
 } from './utils/seasonalForecasting';
 import { buildDailySalesHistory } from './utils/dailySalesHistory';
+import {
+  loadWorkspaceAddonConfig,
+  saveWorkspaceAddonConfig
+} from './utils/menuAddonConfig';
 import {
   canRoleAccessTab,
   getDefaultTabForRole,
@@ -178,6 +184,9 @@ function AppContent() {
   const [waitlist, setWaitlist] = useState([]);
   const [tableRooms, setTableRooms] = useState(() => [...DEFAULT_TABLE_ROOMS]);
   const [activeCompanyId, setActiveCompanyIdState] = useState(() => getActiveCompanyId() || '');
+  const [addonConfig, setAddonConfig] = useState(() =>
+    loadWorkspaceAddonConfig(getActiveCompanyId() || '')
+  );
   const [tableSyncMeta, setTableSyncMeta] = useState({ syncing: false, lastSyncedAt: null });
   const tablesRef = useRef(tables);
   const waitlistRef = useRef(waitlist);
@@ -1489,7 +1498,8 @@ function AppContent() {
       dbTransactions,
       dbDailySales,
       dbExpenses,
-      dbTableState
+      dbTableState,
+      dbAddonConfig
     ] = await Promise.all([
       fetchProducts(),
       fetchIngredients(),
@@ -1502,7 +1512,8 @@ function AppContent() {
       fetchTransactions(),
       fetchDailySalesHistory(),
       fetchExpenses(),
-      fetchWorkspaceTableState(resolvedCompanyId)
+      fetchWorkspaceTableState(resolvedCompanyId),
+      fetchWorkspaceAddonConfigFromDb(resolvedCompanyId)
     ]);
 
     const safeProducts = Array.isArray(dbProducts) ? dbProducts : [];
@@ -1541,6 +1552,7 @@ function AppContent() {
     setTables(initialTables);
     setWaitlist(initialWaitlist);
     setTableRooms(initialRooms);
+    setAddonConfig(dbAddonConfig || loadWorkspaceAddonConfig(resolvedCompanyId));
     setTableSyncMeta({
       syncing: false,
       lastSyncedAt: dbTableState?.updatedAt || new Date().toISOString()
@@ -3243,6 +3255,20 @@ function AppContent() {
     });
   };
 
+  const handleSaveAddonConfig = async (nextConfig) => {
+    const cid = activeCompanyId || getActiveCompanyId() || '';
+    const savedLocal = saveWorkspaceAddonConfig(cid, nextConfig);
+    setAddonConfig(savedLocal);
+    if (!isSimulationMode && cid) {
+      await saveWorkspaceAddonConfigToDb(cid, savedLocal, currentOperator?.name || 'Admin');
+    }
+    showToast({
+      title: 'Pengaturan Add-On Disimpan',
+      message: 'Pilihan add-on & catatan terbaru langsung berlaku di Kasir (POS) dan Pesan dari Meja.',
+      variant: 'success'
+    });
+  };
+
   const handleSaveMerchantSettings = async (nextSettings) => {
     const prevBusinessType = merchantSettings?.businessType || 'fnb';
     const normalizedSettings =
@@ -3307,6 +3333,7 @@ function AppContent() {
     paymentFlow,
     paymentMethod,
     tableNumber,
+    customerName = '',
     isClosedKitchenOrder = false
   }) => {
     const order = createOrderPayload({
@@ -3315,6 +3342,7 @@ function AppContent() {
       paymentFlow: businessType === 'retail' ? 'pay_first' : paymentFlow,
       paymentMethod,
       tableNumber,
+      customerName,
       operator: currentOperator,
       outlet: resolvedOutletLabel,
       isClosedKitchenOrder,
@@ -4715,6 +4743,7 @@ function AppContent() {
                               : undefined
                           }
                           isSimulationMode={isSimulationMode}
+                          addonConfig={addonConfig}
                         />
                       )}
 
@@ -4793,18 +4822,21 @@ function AppContent() {
                             products={products}
                             ingredients={ingredients}
                             tables={tables}
-                            onCheckout={async (cartItems, tableLabel) => {
+                            paymentFlow={merchantSettings?.paymentFlow || 'pay_first'}
+                            addonConfig={addonConfig}
+                            onCheckout={async (cartItems, tableLabel, meta = {}) => {
                               const flow = merchantSettings?.paymentFlow || 'pay_first';
                               await handlePlaceWorkflowOrder({
                                 items: cartItems,
                                 orderChannel: 'dine_in',
                                 paymentFlow: flow,
                                 paymentMethod: flow === 'pay_later' ? 'open_bill' : 'qris',
-                                tableNumber: tableLabel
+                                tableNumber: tableLabel,
+                                customerName: meta?.customerName || ''
                               });
                               showToast({
-                                title: `Pesanan QR ${tableLabel} masuk`,
-                                message: 'Order otomatis tercatat di Dapur & Bill serta Denah Meja.',
+                                title: `Pesanan ${tableLabel} masuk`,
+                                message: 'Pesanan otomatis tercatat di Daftar Bill serta Denah Meja.',
                                 variant: 'success'
                               });
                             }}
@@ -4830,6 +4862,8 @@ function AppContent() {
                           subscriptionPlan={subscriptionPlan}
                           enterpriseLocations={enterpriseLocations}
                           onSaveBranchPrices={handleSaveBranchPrices}
+                          addonConfig={addonConfig}
+                          onSaveAddonConfig={handleSaveAddonConfig}
                           onUpgradePlan={isSimulationMode ? handleChangeSubscriptionPlan : undefined}
                           businessType={businessType}
                           userRole={userRole}

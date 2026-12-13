@@ -36,7 +36,8 @@ export default function PosModule({
   externalTableLabel = '',
   onExternalTableLabelChange,
   onOpenTableMap,
-  isSimulationMode = false
+  isSimulationMode = false,
+  addonConfig = null
 }) {
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('Semua');
@@ -685,12 +686,12 @@ export default function PosModule({
 
   return (
     <div className="flex flex-col lg:h-full lg:overflow-hidden bg-[#FAFAFA]">
-      {/* 1. Compact Editorial Header POS (tetap di atas, tidak memakan banyak tinggi) */}
-      <div className="bg-white border-b border-[#E5E5E5] px-4 sm:px-5 py-3 shrink-0 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-        <div className="min-w-0 flex items-center gap-3 flex-wrap">
+      {/* 1. Compact Editorial Header POS (tetap di atas, responsif mobile hingga desktop) */}
+      <div className="bg-white border-b border-[#E5E5E5] px-4 sm:px-5 py-3 shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="min-w-0 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#141414] leading-tight">
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#141414] leading-tight">
                 Kasir (POS)
               </h1>
               {subscriptionPlan === 'enterprise' && (
@@ -699,7 +700,7 @@ export default function PosModule({
                 </span>
               )}
             </div>
-            <p className="text-[#52525B] text-[11px] font-medium mt-0.5 truncate">
+            <p className="hidden sm:block text-[#52525B] text-[11px] font-medium mt-0.5 truncate">
               {isStarter
                 ? 'Catat pesanan pelanggan. Kuota porsi menu otomatis berkurang saat transaksi selesai.'
                 : 'Pilih menu pesanan. Stok bahan otomatis berkurang saat transaksi selesai.'}
@@ -708,49 +709,60 @@ export default function PosModule({
         </div>
 
         {!isStarter && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isSimulationMode ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShiftModalOpen(true)}
-                  className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                    currentOperator?.shiftActive
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
-                  }`}
-                >
-                  <UserCheck size={13} className="shrink-0" />
-                  <span>{currentOperator?.name || 'Verifikasi Shift'}</span>
-                </button>
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isSimulationMode ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShiftModalOpen(true)}
+                    className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      currentOperator?.shiftActive
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
+                    }`}
+                  >
+                    <UserCheck size={13} className="shrink-0" />
+                    <span>{currentOperator?.name || 'Verifikasi Shift'}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setWorkflowModalOpen(true)}
-                  className="h-8 px-2.5 rounded-lg bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  <SlidersHorizontal size={12} className="text-[#D97706] shrink-0" />
-                  <span>
+                  <button
+                    type="button"
+                    onClick={() => setWorkflowModalOpen(true)}
+                    className="h-8 px-2.5 rounded-lg bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <SlidersHorizontal size={12} className="text-[#D97706] shrink-0" />
+                    <span className="hidden sm:inline">
+                      {isRetailBusiness
+                        ? `${modeLabel} • Bayar Langsung`
+                        : `${modeLabel} • ${isPayLaterMode ? 'Bayar Nanti' : 'Bayar di Awal'}`}
+                    </span>
+                    <span className="sm:hidden">
+                      {isRetailBusiness
+                        ? 'Bayar Langsung'
+                        : isPayLaterMode
+                        ? 'Bayar Nanti'
+                        : 'Bayar di Awal'}
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="h-8 px-2.5 rounded-lg text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <UserCheck size={12} className="shrink-0" />
+                    <span className="max-w-[100px] truncate">
+                      {currentOperator?.name || 'Petugas Aktif'}
+                    </span>
+                  </span>
+
+                  <span className="hidden sm:inline-flex h-8 px-2.5 rounded-lg bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] text-[11px] font-bold items-center gap-1.5 whitespace-nowrap">
                     {isRetailBusiness
                       ? `${modeLabel} • Bayar Langsung`
                       : `${modeLabel} • ${isPayLaterMode ? 'Bayar Nanti' : 'Bayar di Awal'}`}
                   </span>
-                </button>
-              </>
-            ) : (
-              <>
-                <span className="h-8 px-2.5 rounded-lg text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <UserCheck size={12} className="shrink-0" />
-                  <span>{currentOperator?.name || 'Petugas Aktif'}</span>
-                </span>
-
-                <span className="h-8 px-2.5 rounded-lg bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
-                  {isRetailBusiness
-                    ? `${modeLabel} • Bayar Langsung`
-                    : `${modeLabel} • ${isPayLaterMode ? 'Bayar Nanti' : 'Bayar di Awal'}`}
-                </span>
-              </>
-            )}
+                </>
+              )}
+            </div>
 
             <div className="h-8 flex items-center bg-zinc-100 border border-[#E5E5E5] p-0.5 rounded-lg shrink-0">
               <button
@@ -776,7 +788,7 @@ export default function PosModule({
                 <Receipt size={12} className="shrink-0" />
                 <span>
                   {isRetailBusiness
-                    ? `Order & Nota (${activeKitchenCount})`
+                    ? `Nota (${activeKitchenCount})`
                     : `Bill & Nota (${activeKitchenCount})`}
                 </span>
               </button>
@@ -786,8 +798,8 @@ export default function PosModule({
       </div>
 
       {posView === 'kitchen' && !isStarter ? (
-        <div className="flex-1 lg:overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-6xl mx-auto">
+        <div className="flex-1 lg:overflow-y-auto p-3.5 sm:p-5 lg:p-6">
+          <div className="max-w-[1440px] mx-auto w-full">
             <KitchenOrdersDrawer
               orders={orders}
               merchantSettings={merchantSettings}
@@ -1715,6 +1727,7 @@ export default function PosModule({
         editingCartItem={customizingTarget?.editingCartItem || null}
         maxAddableQty={customizingTarget?.maxAddableQty || 99}
         unitSuffix={customizingTarget?.unitSuffix || 'porsi'}
+        addonConfig={addonConfig}
         onClose={() => setCustomizingTarget(null)}
         onConfirm={(payload) => {
           const ok = addToCart(payload.product, payload);

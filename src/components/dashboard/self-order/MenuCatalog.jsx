@@ -1,181 +1,349 @@
-import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Minus, Plus, Search, AlertCircle, LayoutGrid, Coffee, Utensils, Croissant, Cake } from 'lucide-react';
-import { checkMenuStockAvailability } from '../../../utils/stockValidator';
+import { useMemo, useState } from 'react';
+import {
+  Minus,
+  Plus,
+  Search,
+  X,
+  MapPin,
+  SlidersHorizontal,
+  AlertCircle,
+  LayoutGrid,
+  Coffee,
+  Utensils,
+  Croissant,
+  Cake,
+  ChevronRight
+} from 'lucide-react';
+import { evaluateMenuStockStatus } from '../../../utils/cogsCalculator';
+import { getProductFallbackImage } from '../../../data/simulationCatalog';
 import { useNotify } from '../../common/NotificationContext';
 
-export default function MenuCatalog({ products = [], ingredients = [], cart = [], updateQuantity }) {
+const CATEGORY_ICONS = {
+  Semua: LayoutGrid,
+  Minuman: Coffee,
+  Makanan: Utensils,
+  Bakery: Croissant,
+  Dessert: Cake
+};
+
+export default function MenuCatalog({
+  products = [],
+  ingredients = [],
+  cart = [],
+  tableLabel = '',
+  onChangeTable,
+  onOpenCustomize,
+  onUpdateItemQty
+}) {
   const { showAlert } = useNotify();
   const [activeCategory, setActiveCategory] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
-  
-  // Pemetaan ikon untuk kategori menu
-  const categoryIcons = {
-    'Semua': LayoutGrid,
-    'Minuman': Coffee,
-    'Makanan': Utensils,
-    'Bakery': Croissant,
-    'Dessert': Cake
+
+  const categories = useMemo(
+    () => ['Semua', ...Array.from(new Set(products.map((item) => item.category).filter(Boolean)))],
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      const matchCat = activeCategory === 'Semua' || p.category === activeCategory;
+      const matchSearch =
+        !q ||
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.desc || '').toLowerCase().includes(q) ||
+        String(p.category || '').toLowerCase().includes(q);
+      return matchCat && matchSearch;
+    });
+  }, [products, activeCategory, searchQuery]);
+
+  const handleCardSelect = (menu, stockStatus, remainingAddable) => {
+    if (stockStatus.isOutOfStock) {
+      showAlert({
+        title: 'Menu Sedang Habis',
+        message: stockStatus.missingSummary
+          ? `Maaf, ${menu.name} belum dapat dipesan karena bahan ${stockStatus.missingSummary} sedang habis.`
+          : `Maaf, ${menu.name} sedang tidak tersedia saat ini.`,
+        variant: 'warning'
+      });
+      return;
+    }
+    if (remainingAddable <= 0) {
+      showAlert({
+        title: 'Batas Stok Tercapai',
+        message: `Jumlah ${menu.name} di keranjang Anda sudah mencapai batas maksimal stok yang tersedia.`,
+        variant: 'warning'
+      });
+      return;
+    }
+    onOpenCustomize?.(menu, null);
   };
 
-  const categories = ['Semua', ...new Set(products.map(item => item.category))];
-
-  const filteredProducts = products.filter(p => {
-    const matchCat = activeCategory === 'Semua' || p.category === activeCategory;
-    const matchSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
-
-  const handleAddClick = (menu, isAvailable, stockCheck) => {
-    if (!isAvailable) {
+  const handleIncrementLine = (menu, cartLine, remainingAddable) => {
+    if (remainingAddable <= 0) {
       showAlert({
-        title: 'Menu Tidak Tersedia',
-        message: `Menu ${menu.name} tidak dapat ditambahkan karena ${stockCheck.message.toLowerCase()} di gudang.`,
+        title: 'Batas Stok Tercapai',
+        message: `Stok bahan untuk ${menu.name} tidak cukup untuk menambah porsi lagi.`,
         variant: 'warning'
       });
       return;
     }
-
-    const cartItem = cart.find(item => item.id === menu.id);
-    const currentQty = cartItem ? cartItem.qty : 0;
-    
-    const stockCheckNext = checkMenuStockAvailability(menu, ingredients, currentQty);
-    if (!stockCheckNext.isAvailable) {
-      showAlert({
-        title: 'Stok Bahan Habis',
-        message: `Stok bahan baku untuk ${menu.name} sudah habis!`,
-        variant: 'warning'
-      });
-      return;
-    }
-
-    updateQuantity(menu, 1);
+    onUpdateItemQty?.(cartLine.cartKey, 1);
   };
 
   return (
-    <div className="flex flex-col h-full bg-zinc-50/50">
-      
-      {/* Header Sticky dengan Desain Clean & Modern */}
-      <div className="bg-white/80 backdrop-blur-md px-6 pt-6 pb-4 rounded-b-[2.5rem] shadow-sm sticky top-0 z-20 space-y-4 border-b border-zinc-200/60">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-black text-zinc-900 tracking-tight">Katalog Menu</h2>
-            <p className="text-xs text-zinc-400 font-medium mt-0.5">Pilih hidangan favorit Anda hari ini</p>
-          </div>
+    <div className="flex flex-col flex-1 bg-[#FAFAFA]">
+      {/* Sticky Minimalist Header (menempel tepat di bawah top bar mobile h-16) */}
+      <div className="sticky top-16 z-20 bg-white/95 backdrop-blur-md border-b border-[#E5E5E5] px-4 pt-3 pb-3 space-y-2.5">
+        {/* Baris Meja Aktif */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onChangeTable}
+            className="inline-flex items-center gap-1.5 bg-[#FAFAFA] hover:bg-[#FFFBEB] border border-[#E5E5E5] hover:border-[#F59E0B] rounded-xl px-2.5 py-1.5 transition-colors cursor-pointer max-w-[65%]"
+          >
+            <MapPin size={13} className="text-[#D97706] shrink-0" />
+            <span className="text-xs font-bold text-[#141414] truncate">
+              {tableLabel || 'Pilih Meja'}
+            </span>
+            <span className="text-[10px] font-semibold text-[#52525B] shrink-0">• Ganti</span>
+          </button>
+
+          <span className="text-[11px] font-medium text-[#52525B] inline-flex items-center gap-1 shrink-0">
+            <SlidersHorizontal size={11} className="text-[#D97706]" />
+            <span>Ketuk untuk add-on</span>
+          </span>
         </div>
-        
-        {/* Search Bar Modern */}
+
+        {/* Pencarian Minimalis */}
         <div className="relative">
-          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input 
-            type="text" 
-            placeholder="Cari makanan atau minuman..." 
+          <Search
+            size={15}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+          />
+          <input
+            type="text"
+            placeholder="Cari menu makanan atau minuman..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl pl-11 pr-4 py-3 text-xs font-medium text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+            className="w-full h-10 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-10 pr-9 text-xs font-medium text-[#141414] placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Hapus pencarian"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full hover:bg-zinc-200/70 text-zinc-500 flex items-center justify-center cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
 
-        {/* Category Pills dengan Ikon */}
-        <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1">
-          {categories.map(cat => {
-            const IconComponent = categoryIcons[cat] || LayoutGrid;
-            const isActive = activeCategory === cat;
-
-            return (
-              <button
-                key={cat}
-                onClick={() => setActiveCategory(cat)}
-                className={`px-4 py-2.5 rounded-2xl text-xs font-black whitespace-nowrap transition-all cursor-pointer flex items-center gap-2 ${
-                  isActive 
-                    ? 'bg-zinc-900 text-white shadow-md' 
-                    : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-50'
-                }`}
-              >
-                <IconComponent size={13} className={isActive ? 'text-[#FFC81E]' : 'text-zinc-400'} />
-                <span>{cat}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Grid Katalog Menu */}
-      <div className="flex-1 overflow-y-auto px-6 pt-6 pb-28">
-        {filteredProducts.length === 0 ? (
-          <div className="bg-white border border-zinc-200 rounded-2xl p-12 text-center text-[#52525B] text-xs font-bold shadow-sm">
-            Tidak ada menu ditemukan dalam pencarian ini.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3.5">
-            {filteredProducts.map((menu, idx) => {
-              const cartItem = cart.find(item => item.id === menu.id);
-              const qty = cartItem ? cartItem.qty : 0;
-              
-              const stockCheck = checkMenuStockAvailability(menu, ingredients, qty);
-              const isAvailable = stockCheck.isAvailable;
-
+        {/* Filter Kategori Ringkas */}
+        {categories.length > 1 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
+            {categories.map((cat) => {
+              const IconComponent = CATEGORY_ICONS[cat] || LayoutGrid;
+              const isActive = activeCategory === cat;
               return (
-                <motion.div 
-                  initial={{ opacity: 0, y: 10 }} 
-                  animate={{ opacity: 1, y: 0 }} 
-                  transition={{ delay: idx * 0.04 }} 
-                  key={menu.id} 
-                  className={`p-4 rounded-[2rem] border transition-all flex items-center gap-4 relative overflow-hidden group ${
-                    isAvailable 
-                      ? 'bg-white border-zinc-200/80 shadow-sm hover:shadow-md' 
-                      : 'bg-zinc-100/90 border-zinc-200 opacity-75 grayscale-[20%]'
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setActiveCategory(cat)}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                    isActive
+                      ? 'bg-[#141414] text-white'
+                      : 'bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
                   }`}
                 >
-                  {/* Gambar Menu */}
-                  <div className="relative w-24 h-24 rounded-2xl overflow-hidden bg-zinc-200 shrink-0">
-                    <img src={menu.image} alt={menu.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  <IconComponent
+                    size={12}
+                    className={isActive ? 'text-[#F59E0B]' : 'text-zinc-400'}
+                  />
+                  <span>{cat}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Daftar Menu Minimalis Mobile-First */}
+      <div className="flex-1 px-4 pt-3.5 pb-28 max-w-2xl w-full mx-auto">
+        {filteredProducts.length === 0 ? (
+          <div className="bg-white border border-[#E5E5E5] rounded-2xl p-10 text-center space-y-1.5">
+            <p className="text-sm font-bold text-[#141414]">Menu tidak ditemukan</p>
+            <p className="text-xs text-[#52525B]">
+              Coba kata kunci lain atau pilih kategori Semua.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredProducts.map((menu) => {
+              const stockStatus = evaluateMenuStockStatus(menu, ingredients);
+              const isAvailable = !stockStatus.isOutOfStock;
+              const cartLines = cart.filter((item) => String(item.id) === String(menu.id));
+              const totalQtyInCart = cartLines.reduce((sum, item) => sum + item.qty, 0);
+              const remainingAddable = Math.max(0, stockStatus.maxPortions - totalQtyInCart);
+              const singleLine = cartLines.length === 1 ? cartLines[0] : null;
+              const hasAnyNotes = cartLines.some((item) => Boolean(item.note));
+
+              return (
+                <div
+                  key={menu.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleCardSelect(menu, stockStatus, remainingAddable)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleCardSelect(menu, stockStatus, remainingAddable);
+                    }
+                  }}
+                  className={`p-3 rounded-2xl border transition-colors flex items-stretch gap-3 text-left ${
+                    isAvailable
+                      ? totalQtyInCart > 0
+                        ? 'bg-white border-[#F59E0B] cursor-pointer'
+                        : 'bg-white border-[#E5E5E5] hover:border-zinc-300 cursor-pointer'
+                      : 'bg-zinc-50 border-[#E5E5E5] opacity-70 cursor-not-allowed'
+                  }`}
+                >
+                  {/* Thumbnail Menu */}
+                  <div className="relative w-[84px] h-[84px] rounded-xl overflow-hidden bg-[#FAFAFA] border border-[#E5E5E5] shrink-0 self-center">
+                    <img
+                      src={menu.image || getProductFallbackImage(menu.name, menu.category)}
+                      alt={menu.name}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = getProductFallbackImage(menu.name, menu.category);
+                      }}
+                      className={`w-full h-full object-cover ${!isAvailable ? 'grayscale-[35%]' : ''}`}
+                    />
                     {!isAvailable && (
-                      <div className="absolute inset-0 bg-zinc-950/40 backdrop-blur-[2px] flex items-center justify-center p-2 text-center">
-                        <span className="text-[9px] font-black uppercase text-white bg-red-600 px-2 py-1 rounded-lg flex items-center gap-1 shadow-sm">
+                      <div className="absolute inset-0 bg-[#141414]/50 flex items-center justify-center p-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-white bg-red-600 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
                           <AlertCircle size={10} /> Habis
                         </span>
                       </div>
                     )}
+                    {isAvailable && totalQtyInCart > 0 && (
+                      <span className="absolute top-1.5 left-1.5 min-w-[20px] h-5 px-1.5 rounded-md bg-[#141414] text-[#F59E0B] font-mono text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                        {totalQtyInCart}x
+                      </span>
+                    )}
                   </div>
-                  
-                  {/* Detail Informasi */}
-                  <div className="flex flex-col justify-between flex-1 h-24 py-0.5">
-                    <div className="space-y-1">
-                      <span className="text-[9px] font-black uppercase text-[#E87F24] tracking-wider">{menu.category}</span>
-                      <h4 className="font-black text-zinc-900 text-sm leading-tight line-clamp-1">{menu.name}</h4>
-                      <p className="text-xs font-black text-zinc-700 font-mono">Rp {menu.price.toLocaleString('id-ID')}</p>
-                    </div>
-                    
-                    {/* Tombol Aksi Pesan / Counter */}
-                    <div className="flex items-center justify-end">
-                      {qty === 0 ? (
-                        <button 
-                          onClick={() => handleAddClick(menu, isAvailable, stockCheck)} 
-                          disabled={!isAvailable}
-                          className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
-                            isAvailable 
-                              ? 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] hover:bg-[#F59E0B] hover:text-[#141414] cursor-pointer active:scale-95' 
-                              : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
-                          }`}
-                        >
-                          <Plus size={14} /> {isAvailable ? 'Tambah' : 'Stok Kosong'}
-                        </button>
+
+                  {/* Info & Kontrol Aksi */}
+                  <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5 gap-1.5">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#52525B] truncate">
+                          {menu.category || 'Menu'}
+                        </span>
+                        {isAvailable && stockStatus.maxPortions > 0 && stockStatus.maxPortions <= 5 && (
+                          <span className="font-mono text-[10px] font-bold text-[#B45309] bg-[#FEF3C7] px-1.5 py-0.5 rounded-md shrink-0 tabular-nums">
+                            Sisa {stockStatus.maxPortions}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-sm font-bold text-[#141414] leading-snug line-clamp-1">
+                        {menu.name}
+                      </h3>
+
+                      {!isAvailable ? (
+                        <p className="text-[11px] font-medium text-red-600 line-clamp-1">
+                          {stockStatus.missingSummary
+                            ? `Bahan habis: ${stockStatus.missingSummary}`
+                            : 'Sedang tidak tersedia'}
+                        </p>
+                      ) : hasAnyNotes ? (
+                        <p className="text-[11px] font-medium text-[#B45309] line-clamp-1">
+                          {cartLines.length > 1
+                            ? `${cartLines.length} varian di keranjang`
+                            : singleLine?.note}
+                        </p>
+                      ) : menu.desc ? (
+                        <p className="text-[11px] text-[#52525B] line-clamp-1">{menu.desc}</p>
                       ) : (
-                        <div className="flex items-center gap-3 bg-zinc-900 text-white rounded-xl p-1 shadow-md">
-                          <button onClick={() => updateQuantity(menu, -1)} className="w-7 h-7 flex items-center justify-center bg-zinc-800 hover:bg-zinc-700 rounded-lg cursor-pointer transition-colors"><Minus size={12} /></button>
-                          <span className="font-black text-xs w-4 text-center">{qty}</span>
-                          <button 
-                            onClick={() => handleAddClick(menu, isAvailable, stockCheck)} 
-                            className="w-7 h-7 flex items-center justify-center bg-[#E87F24] hover:bg-orange-500 rounded-lg cursor-pointer transition-colors text-zinc-950 font-black"
-                          >
-                            <Plus size={12} />
-                          </button>
-                        </div>
+                        <p className="text-[11px] text-zinc-400 line-clamp-1">
+                          Bisa atur add-on &amp; catatan
+                        </p>
                       )}
                     </div>
+
+                    {/* Baris Harga & Tombol */}
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="font-mono text-[13px] font-extrabold text-[#141414] tabular-nums">
+                        Rp {Number(menu.price || 0).toLocaleString('id-ID')}
+                      </span>
+
+                      <div
+                        className="flex items-center gap-1.5 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {!isAvailable ? (
+                          <span className="h-8 px-2.5 rounded-lg bg-zinc-100 text-zinc-400 text-[11px] font-semibold inline-flex items-center">
+                            Habis
+                          </span>
+                        ) : totalQtyInCart === 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleCardSelect(menu, stockStatus, remainingAddable)}
+                            className="h-8 px-3 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#141414] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors"
+                          >
+                            <Plus size={13} className="text-[#D97706]" />
+                            <span>Pesan</span>
+                          </button>
+                        ) : singleLine ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onOpenCustomize?.(menu, singleLine)}
+                              title="Atur add-on & catatan"
+                              aria-label={`Atur add-on ${menu.name}`}
+                              className="w-8 h-8 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#52525B] hover:text-[#141414] flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <SlidersHorizontal size={13} />
+                            </button>
+                            <div className="inline-flex items-center bg-[#141414] text-white rounded-lg p-0.5 gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateItemQty?.(singleLine.cartKey, -1)}
+                                aria-label="Kurangi jumlah"
+                                className="w-7 h-7 rounded-md hover:bg-zinc-800 flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Minus size={12} />
+                              </button>
+                              <span className="font-mono text-xs font-bold w-5 text-center tabular-nums">
+                                {singleLine.qty}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={remainingAddable <= 0}
+                                onClick={() => handleIncrementLine(menu, singleLine, remainingAddable)}
+                                aria-label="Tambah jumlah"
+                                className="w-7 h-7 rounded-md bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 text-[#141414] flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleCardSelect(menu, stockStatus, remainingAddable)}
+                            className="h-8 px-2.5 rounded-lg bg-[#141414] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors"
+                          >
+                            <span>+ Varian</span>
+                            <ChevronRight size={12} className="text-[#F59E0B]" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </motion.div>
+                </div>
               );
             })}
           </div>

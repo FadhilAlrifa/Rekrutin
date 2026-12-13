@@ -22,37 +22,37 @@ export default function MobileOnlyGuard({ onBackToDashboard, children }) {
   if (!isMobileView) {
     return (
       <div className="min-h-screen w-full bg-[#FAFAFA] text-[#141414] flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-zinc-200 rounded-3xl p-8 sm:p-10 shadow-sm text-center space-y-6">
-          <div className="w-16 h-16 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center mx-auto relative">
-            <Smartphone size={28} />
+        <div className="w-full max-w-md bg-white border border-[#E5E5E5] rounded-2xl p-8 text-center space-y-6">
+          <div className="w-14 h-14 rounded-2xl bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] flex items-center justify-center mx-auto relative">
+            <Smartphone size={24} />
             <span className="w-6 h-6 rounded-full bg-[#141414] text-[#F59E0B] flex items-center justify-center absolute -bottom-1.5 -right-1.5 border-2 border-white">
-              <MonitorX size={12} />
+              <MonitorX size={11} />
             </span>
           </div>
 
-          <div className="space-y-2.5">
-            <span className="inline-block font-mono text-[10px] font-bold uppercase tracking-[0.16em] px-3 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">
-              Akses Khusus Mobile (HP)
+          <div className="space-y-2">
+            <span className="inline-block font-mono text-[10px] font-bold uppercase tracking-[0.14em] px-2.5 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">
+              Khusus Perangkat Ponsel
             </span>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
-              Hanya bisa di buka di HP
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#141414]">
+              Hanya Bisa Dibuka di HP
             </h1>
-            <p className="text-xs sm:text-sm text-[#52525B] font-medium leading-relaxed">
-              Halaman <strong>Pemesanan Mandiri</strong> dikhususkan untuk diakses pelanggan melalui smartphone. Silakan buka halaman ini di HP Anda.
+            <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed">
+              Halaman <strong>Pesan dari Meja</strong> dirancang khusus untuk pelanggan yang memindai QR lewat smartphone.
             </p>
           </div>
 
-          <div className="bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-4 text-[11px] font-mono text-[#52525B]">
-            Layar terdeteksi sebagai perangkat laptop / desktop (&gt; 768px). Menu dan keranjang pemesanan mandiri tidak ditampilkan.
+          <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-3 text-[11px] text-[#52525B] leading-relaxed">
+            Gunakan perangkat ponsel atau ubah ukuran layar ke mode mobile (&le; 768px) untuk melihat tampilan pemesanan pelanggan.
           </div>
 
           {onBackToDashboard && (
             <button
               type="button"
               onClick={onBackToDashboard}
-              className="w-full py-3.5 px-5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
+              className="w-full h-11 px-5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
             >
-              <ArrowLeft size={15} /> Kembali ke Dashboard POS
+              <ArrowLeft size={14} /> Kembali ke Kasir
             </button>
           )}
         </div>

@@ -17,7 +17,8 @@ import {
   X,
   AlertTriangle,
   CheckCircle2,
-  UtensilsCrossed
+  UtensilsCrossed,
+  SlidersHorizontal
 } from 'lucide-react';
 import { supabase } from '../../../services/supabaseClient';
 import {
@@ -30,6 +31,8 @@ import { calculateMenuCogs, evaluateMenuStockStatus } from '../../../utils/cogsC
 import { useNotify } from '../../common/NotificationContext';
 import MenuCard from './MenuCard';
 import MenuFormModal from './MenuFormModal';
+import AddonManagerModal from './AddonManagerModal';
+import { countActiveAddons } from '../../../utils/menuAddonConfig';
 import { getProductFallbackImage } from '../../../data/simulationCatalog';
 
 export default function MenuManagementModule({
@@ -46,7 +49,9 @@ export default function MenuManagementModule({
   currentOperator,
   onUpgradePlan,
   enterpriseLocations = [],
-  onSaveBranchPrices
+  onSaveBranchPrices,
+  addonConfig = null,
+  onSaveAddonConfig
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,6 +60,7 @@ export default function MenuManagementModule({
   const [sortBy, setSortBy] = useState('default'); // 'default' | 'price_desc' | 'margin_desc' | 'margin_asc'
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'table'
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isAddonModalOpen, setIsAddonModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const isRetail = businessType === 'retail';
   const isStarter = subscriptionPlan === 'starter';
@@ -448,13 +454,28 @@ export default function MenuManagementModule({
           </div>
         </div>
         {canEditMenu && (
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold text-xs px-5 py-2.5 min-h-[42px] rounded-xl shadow-sm cursor-pointer inline-flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] transition-all"
-          >
-            <Plus size={16} /> {isRetail ? 'Tambah Produk Baru' : 'Tambah Menu Baru'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!isRetail && onSaveAddonConfig && (
+              <button
+                type="button"
+                onClick={() => setIsAddonModalOpen(true)}
+                className="bg-[#FAFAFA] hover:bg-[#FFFBEB] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#141414] font-bold text-xs px-4 py-2.5 min-h-[42px] rounded-xl cursor-pointer inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              >
+                <SlidersHorizontal size={15} className="text-[#D97706] shrink-0" />
+                <span>Kelola Add-On</span>
+                <span className="font-mono text-[10px] font-extrabold bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-1.5 py-0.5 rounded-md tabular-nums">
+                  {countActiveAddons(addonConfig)}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold text-xs px-5 py-2.5 min-h-[42px] rounded-xl shadow-sm cursor-pointer inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all whitespace-nowrap"
+            >
+              <Plus size={16} /> {isRetail ? 'Tambah Produk Baru' : 'Tambah Menu Baru'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -926,6 +947,17 @@ export default function MenuManagementModule({
           enterpriseLocations={enterpriseLocations}
         />
       </AnimatePresence>
+
+      {/* Modal Kelola Add-On & Catatan */}
+      {!isRetail && onSaveAddonConfig && (
+        <AddonManagerModal
+          isOpen={isAddonModalOpen}
+          addonConfig={addonConfig}
+          products={products}
+          onClose={() => setIsAddonModalOpen(false)}
+          onSave={onSaveAddonConfig}
+        />
+      )}
     </div>
   );
 }

@@ -10,6 +10,11 @@ import {
   saveWorkspaceTableRooms,
   mergeTableRoomsWithTables
 } from '../utils/tableQueueEngine.js';
+import {
+  loadWorkspaceAddonConfig,
+  saveWorkspaceAddonConfig,
+  normalizeAddonConfig
+} from '../utils/menuAddonConfig.js';
 
 const PRICE_MAP_STORAGE_KEY = 'stocko_ingredient_prices_v1';
 const INITIAL_PRICE_MAP_STORAGE_KEY = 'stocko_ingredient_initial_prices_v1';
@@ -479,6 +484,68 @@ export async function fetchWorkspaceTableState(companyId) {
     updatedBy: '',
     source: 'local'
   };
+}
+
+export async function saveWorkspaceAddonConfigToDb(companyId, addonConfig, updatedBy = '') {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  const normalized = saveWorkspaceAddonConfig(cid, addonConfig);
+  const updatedAt = new Date().toISOString();
+
+  if (!cid) return { ok: true, config: normalized, updatedAt };
+
+  const payload = {
+    ...normalized,
+    updatedAt,
+    updatedBy: String(updatedBy || '').trim()
+  };
+
+  const res = await runOptionalTableWrite('merchant_settings', async () => {
+    return supabase.from('merchant_settings').upsert(
+      {
+        id: `addons:${cid}`,
+        default_order_channel: 'dine_in',
+        payment_flow: 'pay_first',
+        closed_kitchen_enabled: true,
+        require_cashier_shift: true,
+        updated_by: JSON.stringify(payload),
+        updated_at: updatedAt
+      },
+      { onConflict: 'id' }
+    );
+  });
+
+  return {
+    ok: Boolean(res && !res.error),
+    config: normalized,
+    updatedAt,
+    error: res?.error || null
+  };
+}
+
+export async function fetchWorkspaceAddonConfigFromDb(companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  if (!cid) return loadWorkspaceAddonConfig(null);
+
+  const res = await runOptionalTableRead('merchant_settings', () =>
+    supabase
+      .from('merchant_settings')
+      .select('id, updated_by, updated_at')
+      .eq('id', `addons:${cid}`)
+      .maybeSingle()
+  );
+
+  if (res && !res.error && res.data?.updated_by) {
+    try {
+      const parsed = JSON.parse(res.data.updated_by);
+      if (parsed && typeof parsed === 'object' && parsed.groups) {
+        return saveWorkspaceAddonConfig(cid, normalizeAddonConfig(parsed));
+      }
+    } catch {
+      // Lanjut ke fallback lokal
+    }
+  }
+
+  return loadWorkspaceAddonConfig(cid);
 }
 
 export function subscribeWorkspaceTableState(companyId, onRemoteChange) {
