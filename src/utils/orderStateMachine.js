@@ -8,8 +8,8 @@ export const ORDER_CHANNEL_LABELS = {
 };
 
 export const PAYMENT_FLOW_LABELS = {
-  pay_first: 'Pay First (Bayar Awal)',
-  pay_later: 'Pay Later (Open Bill)'
+  pay_first: 'Bayar di Awal',
+  pay_later: 'Bayar Nanti'
 };
 
 export const KITCHEN_STATUS_META = {

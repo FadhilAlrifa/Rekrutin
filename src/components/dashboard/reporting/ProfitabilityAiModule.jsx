@@ -78,12 +78,12 @@ export default function ProfitabilityAiModule({
   return (
     <div className="space-y-6 pb-16">
       {/* Header Halaman */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b border-zinc-200">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#141414]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
             Analisis Keuntungan &amp; Saran AI
           </h1>
-          <p className="text-[#52525B] text-[13px] font-medium mt-1">
+          <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
             Lihat menu mana yang paling laku dan paling menguntungkan, serta dapatkan saran otomatis dari Stocko AI.
           </p>
           {subscriptionPlan === 'enterprise' && (
@@ -93,7 +93,7 @@ export default function ProfitabilityAiModule({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {subscriptionPlan === 'enterprise' &&
             userRole === 'superadmin' &&
             enterpriseLocations.length > 0 &&

@@ -210,29 +210,27 @@ export function OrderModificationModal({
             </button>
           </div>
 
-          {(isRetail || order.kitchenStatus === 'preparing' || order.kitchenStatus === 'ready') && (
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={treatRemovedAsWaste}
-                onChange={(e) => setTreatRemovedAsWaste(e.target.checked)}
-                className="w-4 h-4 accent-[#F59E0B] mt-0.5"
-              />
-              <div className="text-[11px] text-[#78350F]">
-                <span className="font-bold text-[#141414] block">
-                  {isRetail
-                    ? 'Barang yang dikurangi rusak / tidak layak jual kembali'
-                    : 'Item yang dicoret sudah terlanjur diproses dapur'}
-                </span>
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={treatRemovedAsWaste}
+              onChange={(e) => setTreatRemovedAsWaste(e.target.checked)}
+              className="w-4 h-4 accent-[#F59E0B] mt-0.5"
+            />
+            <div className="text-[11px] text-[#78350F]">
+              <span className="font-bold text-[#141414] block">
                 {isRetail
-                  ? 'Stok unit tidak dikembalikan ke rak dan dicatat sebagai kerugian barang rusak'
-                  : 'Stok bahan yang sudah dipakai tetap terpotong sebagai waste'}
-                {wastePreview > 0
-                  ? ` (${isRetail ? 'Estimasi Rugi Harga Beli' : 'Estimasi HPP Waste'}: Rp ${wastePreview.toLocaleString('id-ID')})`
-                  : ''}.
-              </div>
-            </label>
-          )}
+                  ? 'Barang yang dikurangi rusak / tidak layak jual kembali'
+                  : 'Item yang dicoret sudah terlanjur diproses dapur'}
+              </span>
+              {isRetail
+                ? 'Stok unit tidak dikembalikan ke rak dan dicatat sebagai kerugian barang rusak'
+                : 'Stok bahan yang sudah dipakai tetap terpotong sebagai waste'}
+              {wastePreview > 0
+                ? ` (${isRetail ? 'Estimasi Rugi Harga Beli' : 'Estimasi HPP Waste'}: Rp ${wastePreview.toLocaleString('id-ID')})`
+                : ''}.
+            </div>
+          </label>
 
           <div>
             <label className="block text-[11px] font-bold text-[#141414] mb-1">
@@ -281,16 +279,9 @@ export function OrderModificationModal({
 
 export function OrderCancelModal({ order, ingredients = [], businessType = 'fnb', onClose, onConfirm }) {
   const isRetail = businessType === 'retail';
-  const isAlreadyProcessed =
-    !isRetail &&
-    (order?.kitchenStatus === 'preparing' ||
-      order?.kitchenStatus === 'ready' ||
-      order?.kitchenStatus === 'served');
-  const [condition, setCondition] = useState(
-    isAlreadyProcessed ? 'after_cooking' : 'before_cooking'
-  );
+  const [condition, setCondition] = useState('before_cooking');
   const [reason, setReason] = useState('');
-  const effectiveCondition = isAlreadyProcessed ? 'after_cooking' : condition;
+  const effectiveCondition = condition;
 
   const estimatedWasteCost = useMemo(
     () => calculateOrderItemsWasteCost(order?.items || [], ingredients, businessType),
@@ -298,22 +289,6 @@ export function OrderCancelModal({ order, ingredients = [], businessType = 'fnb'
   );
 
   if (!order) return null;
-
-  const statusLabel = isRetail
-    ? order.kitchenStatus === 'ready'
-      ? 'Siap Diambil'
-      : order.kitchenStatus === 'served'
-      ? 'Selesai'
-      : order.kitchenStatus === 'preparing'
-      ? 'Disiapkan Kasir'
-      : 'Online Order Masuk'
-    : order.kitchenStatus === 'ready'
-    ? 'Siap Saji'
-    : order.kitchenStatus === 'served'
-    ? 'Selesai Disajikan'
-    : order.kitchenStatus === 'preparing'
-    ? 'Sedang Dimasak'
-    : 'Antrean Dapur';
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -356,49 +331,39 @@ export function OrderCancelModal({ order, ingredients = [], businessType = 'fnb'
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div className="space-y-2.5">
-            {isAlreadyProcessed ? (
-              <div className="px-3.5 py-2.5 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] text-[11px] font-semibold text-[#52525B]">
-                Pesanan berstatus <span className="font-extrabold text-[#141414]">{statusLabel}</span>{' '}
-                (sudah diproses dapur), sehingga pembatalan otomatis masuk ke{' '}
-                <span className="font-bold text-red-700">Kondisi B</span>.
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setCondition('before_cooking')}
-                className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                  effectiveCondition === 'before_cooking'
-                    ? 'bg-[#FEF3C7] border-[#F59E0B]'
-                    : 'bg-[#FAFAFA] border-zinc-200 hover:border-zinc-300'
-                }`}
-              >
-                <p className="text-xs font-extrabold text-[#141414]">
-                  {isRetail
-                    ? 'Kondisi A — Barang Utuh / Kembali ke Rak'
-                    : 'Kondisi A — Belum Masuk Proses Dapur (Queued)'}
-                </p>
-                <p className="text-[11px] text-[#52525B] mt-1">
-                  Status menjadi <span className="font-mono font-bold">cancelled</span>.{' '}
-                  {order.paymentStatus === 'paid' ? 'Pembayaran dicatat refund. ' : ''}
-                  {isRetail ? (
-                    <>
-                      Stok unit produk <strong>dikembalikan utuh ke rak</strong> (Rugi Rp 0).
-                    </>
-                  ) : (
-                    <>
-                      Stok bahan baku <strong>tidak dipotong / dikembalikan utuh</strong> (Waste Rp 0).
-                    </>
-                  )}
-                </p>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setCondition('before_cooking')}
+              className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                effectiveCondition === 'before_cooking'
+                  ? 'bg-[#FEF3C7] border-[#F59E0B]'
+                  : 'bg-[#FAFAFA] border-zinc-200 hover:border-zinc-300'
+              }`}
+            >
+              <p className="text-xs font-extrabold text-[#141414]">
+                {isRetail
+                  ? 'Kondisi A — Barang Utuh / Kembali ke Rak'
+                  : 'Kondisi A — Belum Dibuat / Belum Diproses Dapur'}
+              </p>
+              <p className="text-[11px] text-[#52525B] mt-1">
+                Status menjadi <span className="font-mono font-bold">cancelled</span>.{' '}
+                {order.paymentStatus === 'paid' ? 'Pembayaran dicatat refund. ' : ''}
+                {isRetail ? (
+                  <>
+                    Stok unit produk <strong>dikembalikan utuh ke rak</strong> (Rugi Rp 0).
+                  </>
+                ) : (
+                  <>
+                    Stok bahan baku <strong>tidak dipotong / dikembalikan utuh</strong> (Waste Rp 0).
+                  </>
+                )}
+              </p>
+            </button>
 
             <button
               type="button"
-              onClick={() => !isAlreadyProcessed && setCondition('after_cooking')}
-              className={`w-full text-left p-3.5 rounded-2xl border transition-all ${
-                isAlreadyProcessed ? 'cursor-default' : 'cursor-pointer'
-              } ${
+              onClick={() => setCondition('after_cooking')}
+              className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
                 effectiveCondition === 'after_cooking'
                   ? 'bg-red-50 border-red-400'
                   : 'bg-[#FAFAFA] border-zinc-200 hover:border-zinc-300'
@@ -407,7 +372,7 @@ export function OrderCancelModal({ order, ingredients = [], businessType = 'fnb'
               <p className="text-xs font-extrabold text-red-700">
                 {isRetail
                   ? 'Kondisi B — Barang Rusak / Terbuka / Tidak Layak Jual'
-                  : 'Kondisi B — Sudah Diproses Dapur (Preparing / Ready)'}
+                  : 'Kondisi B — Sudah Terlanjur Dibuat / Diproses Dapur'}
               </p>
               <p className="text-[11px] text-[#52525B] mt-1">
                 Status menjadi <span className="font-mono font-bold">cancelled_waste</span>.{' '}

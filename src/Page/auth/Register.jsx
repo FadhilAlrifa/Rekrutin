@@ -1721,7 +1721,7 @@ export default function Register({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-2 gap-2.5">
                         <button
                           type="button"
                           onClick={() => setStaffDraft({ ...staffDraft, role: 'kasir' })}
@@ -1732,6 +1732,17 @@ export default function Register({
                           }`}
                         >
                           Kasir POS
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStaffDraft({ ...staffDraft, role: 'waiter' })}
+                          className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
+                            staffDraft.role === 'waiter'
+                              ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                              : 'bg-white text-[#52525B] border-[#E5E5E5] hover:text-[#141414]'
+                          }`}
+                        >
+                          Waiter / Pelayan
                         </button>
                         <button
                           type="button"
@@ -1871,6 +1882,8 @@ export default function Register({
                                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] shrink-0">
                                         {st.role === 'kasir'
                                           ? 'Kasir'
+                                          : st.role === 'waiter'
+                                          ? 'Waiter'
                                           : st.role === 'finance'
                                           ? 'Finance'
                                           : 'Stocker'}

@@ -1,23 +1,18 @@
 import { useState } from 'react';
 import {
-  ChefHat,
   Clock,
-  CheckCircle2,
-  Flame,
   FileEdit,
   XCircle,
   Wallet,
   Globe,
   UserCheck,
   Receipt,
-  Package,
   ArrowLeftRight,
   Search
 } from 'lucide-react';
 import {
   ORDER_CHANNEL_LABELS,
-  PAYMENT_FLOW_LABELS,
-  getOrderStatusMeta
+  PAYMENT_FLOW_LABELS
 } from '../../../utils/orderStateMachine';
 import { formatPaymentMethodLabel } from '../../../services/stockoService';
 
@@ -25,7 +20,6 @@ export default function KitchenOrdersDrawer({
   orders = [],
   merchantSettings,
   businessType = 'fnb',
-  onTransitionStatus,
   onOpenModify,
   onOpenCancel,
   onSettleOpenBill,
@@ -34,30 +28,23 @@ export default function KitchenOrdersDrawer({
   onViewReceipt
 }) {
   const isRetail = businessType === 'retail';
-  const [viewFilter, setViewFilter] = useState('active'); // 'active' | 'history'
-  const [statusPill, setStatusPill] = useState('all'); // 'all' | 'queued' | 'preparing' | 'ready' | 'unpaid'
+  const [viewFilter, setViewFilter] = useState('active'); // 'active' | 'cancelled'
+  const [paymentPill, setPaymentPill] = useState('all'); // 'all' | 'unpaid' | 'paid'
   const [searchQuery, setSearchQuery] = useState('');
 
   const activeOrders = orders.filter(
-    (o) =>
-      o.kitchenStatus !== 'served' &&
-      o.kitchenStatus !== 'cancelled' &&
-      o.kitchenStatus !== 'cancelled_waste' ||
-      (o.paymentStatus === 'unpaid' && o.kitchenStatus === 'served')
+    (o) => o.kitchenStatus !== 'cancelled' && o.kitchenStatus !== 'cancelled_waste'
   );
 
-  const historyOrders = orders.filter(
-    (o) =>
-      (o.kitchenStatus === 'served' && o.paymentStatus !== 'unpaid') ||
-      o.kitchenStatus === 'cancelled' ||
-      o.kitchenStatus === 'cancelled_waste'
+  const cancelledOrders = orders.filter(
+    (o) => o.kitchenStatus === 'cancelled' || o.kitchenStatus === 'cancelled_waste'
   );
 
-  const baseDisplayedOrders = viewFilter === 'active' ? activeOrders : historyOrders;
+  const baseDisplayedOrders = viewFilter === 'active' ? activeOrders : cancelledOrders;
   const displayedOrders = baseDisplayedOrders.filter((o) => {
-    if (viewFilter === 'active' && statusPill !== 'all') {
-      if (statusPill === 'unpaid' && o.paymentStatus !== 'unpaid') return false;
-      if (statusPill !== 'unpaid' && o.kitchenStatus !== statusPill) return false;
+    if (viewFilter === 'active' && paymentPill !== 'all') {
+      if (paymentPill === 'unpaid' && o.paymentStatus !== 'unpaid') return false;
+      if (paymentPill === 'paid' && o.paymentStatus !== 'paid') return false;
     }
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -69,12 +56,10 @@ export default function KitchenOrdersDrawer({
     return matchNumber || matchTable || matchItem;
   });
 
-  const activeStatusCounts = {
+  const paymentCounts = {
     all: activeOrders.length,
-    queued: activeOrders.filter((o) => o.kitchenStatus === 'queued').length,
-    preparing: activeOrders.filter((o) => o.kitchenStatus === 'preparing').length,
-    ready: activeOrders.filter((o) => o.kitchenStatus === 'ready').length,
-    unpaid: activeOrders.filter((o) => o.paymentStatus === 'unpaid').length
+    unpaid: activeOrders.filter((o) => o.paymentStatus === 'unpaid').length,
+    paid: activeOrders.filter((o) => o.paymentStatus === 'paid').length
   };
 
   const formatTime = (iso) => {
@@ -91,22 +76,22 @@ export default function KitchenOrdersDrawer({
       <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0">
-            {isRetail ? <Receipt size={19} /> : <ChefHat size={19} />}
+            <Receipt size={19} />
           </div>
           <div>
             <h2 className="text-sm font-extrabold text-[#141414]">
-              {isRetail ? 'Antrean Online Order & Riwayat Nota' : 'Antrean Dapur (KDS) & Open Bill'}
+              {isRetail ? 'Daftar Nota, Revisi & Retur' : 'Daftar Bill, Nota Coret & Pembatalan'}
             </h2>
             <p className="text-[11px] text-[#52525B] font-medium">
               {isRetail
-                ? 'Siapkan pesanan online, cetak ulang struk, revisi nota barang, atau proses retur.'
-                : 'Kelola status masak, pembayaran Open Bill, Nota Coret, dan pembatalan (Kondisi A/B).'}
+                ? 'Cetak ulang struk, ganti metode bayar, revisi nota barang, atau proses retur.'
+                : 'Kelola pembayaran Open Bill, ganti metode bayar, Nota Coret, dan pembatalan pesanan (Kondisi A/B).'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {merchantSettings?.closedKitchenEnabled && (
+          {merchantSettings?.closedKitchenEnabled && onReceiveClosedKitchenDemo && (
             <button
               type="button"
               onClick={onReceiveClosedKitchenDemo}
@@ -120,47 +105,45 @@ export default function KitchenOrdersDrawer({
             <button
               type="button"
               onClick={() => setViewFilter('active')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all tabular-nums ${
                 viewFilter === 'active'
                   ? 'bg-[#141414] text-[#F59E0B]'
                   : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              Aktif ({activeOrders.length})
+              Pesanan Aktif ({activeOrders.length})
             </button>
             <button
               type="button"
-              onClick={() => setViewFilter('history')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                viewFilter === 'history'
+              onClick={() => setViewFilter('cancelled')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all tabular-nums ${
+                viewFilter === 'cancelled'
                   ? 'bg-[#141414] text-[#F59E0B]'
                   : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              Selesai / Batal ({historyOrders.length})
+              Dibatalkan ({cancelledOrders.length})
             </button>
           </div>
         </div>
       </div>
 
-      {/* Filter Cepat Status & Pencarian Meja/Order (Membantu Kasir Saat Antrean Ramai) */}
+      {/* Filter Cepat Pembayaran & Pencarian Meja/Order */}
       <div className="bg-white border border-zinc-200 rounded-2xl p-3.5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         {viewFilter === 'active' ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: 'all', label: 'Semua' },
-              { id: 'queued', label: isRetail ? 'Menunggu' : 'Antrean' },
-              { id: 'preparing', label: isRetail ? 'Disiapkan' : 'Dimasak' },
-              { id: 'ready', label: isRetail ? 'Siap Diambil' : 'Siap Saji' },
-              ...(!isRetail ? [{ id: 'unpaid', label: 'Belum Bayar' }] : [])
+              ...(!isRetail ? [{ id: 'unpaid', label: 'Belum Bayar (Open Bill)' }] : []),
+              { id: 'paid', label: 'Sudah Lunas' }
             ].map((pill) => {
-              const active = statusPill === pill.id;
-              const cnt = activeStatusCounts[pill.id] || 0;
+              const active = paymentPill === pill.id;
+              const cnt = paymentCounts[pill.id] || 0;
               return (
                 <button
                   key={pill.id}
                   type="button"
-                  onClick={() => setStatusPill(pill.id)}
+                  onClick={() => setPaymentPill(pill.id)}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                     active
                       ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
@@ -175,7 +158,7 @@ export default function KitchenOrdersDrawer({
           </div>
         ) : (
           <span className="text-xs font-bold text-[#52525B] px-1">
-            Menampilkan riwayat pesanan selesai &amp; batal
+            Menampilkan riwayat pesanan yang dibatalkan (Kondisi A &amp; B)
           </span>
         )}
 
@@ -191,34 +174,23 @@ export default function KitchenOrdersDrawer({
         </div>
       </div>
 
-      {/* Grid Kartu Order */}
+      {/* Grid Kartu Bill & Nota */}
       {displayedOrders.length === 0 ? (
         <div className="bg-white border border-zinc-200 rounded-2xl p-12 text-center space-y-2">
-          {isRetail ? (
-            <Receipt size={32} className="mx-auto text-zinc-300" />
-          ) : (
-            <ChefHat size={32} className="mx-auto text-zinc-300" />
-          )}
+          <Receipt size={32} className="mx-auto text-zinc-300" />
           <p className="text-sm font-bold text-[#141414]">
             {viewFilter === 'active'
-              ? isRetail
-                ? 'Belum ada Online Order yang perlu disiapkan'
-                : 'Belum ada antrean dapur atau Open Bill aktif'
-              : isRetail
-              ? 'Belum ada riwayat nota / batal'
-              : 'Belum ada riwayat order dapur / batal'}
+              ? 'Belum ada daftar bill atau nota aktif'
+              : 'Belum ada pesanan yang dibatalkan'}
           </p>
           <p className="text-xs text-[#52525B]">
-            {isRetail
-              ? 'Transaksi kasir langsung otomatis tercatat sebagai Selesai. Gunakan Terima Online Order jika ada pesanan online.'
-              : 'Buat transaksi dari tab Katalog POS atau klik Terima Online Order.'}
+            Buat transaksi dari tab Katalog POS agar muncul di sini untuk pembayaran bill, nota coret, atau cetak ulang struk.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {displayedOrders.map((order) => {
-            const kMeta = getOrderStatusMeta(order.kitchenStatus, businessType);
-            const isClosedOrCancelled =
+            const isCancelled =
               order.kitchenStatus === 'cancelled' || order.kitchenStatus === 'cancelled_waste';
             const channelText =
               isRetail && order.orderChannel === 'take_away'
@@ -229,7 +201,7 @@ export default function KitchenOrdersDrawer({
               <div
                 key={order.id}
                 className={`bg-white border rounded-2xl p-5 shadow-sm flex flex-col justify-between space-y-4 ${
-                  order.paymentStatus === 'unpaid' && !isClosedOrCancelled
+                  order.paymentStatus === 'unpaid' && !isCancelled
                     ? 'border-[#F59E0B]'
                     : order.kitchenStatus === 'cancelled_waste'
                     ? 'border-red-200'
@@ -244,18 +216,28 @@ export default function KitchenOrdersDrawer({
                         <span className="font-mono text-xs font-extrabold text-[#141414]">
                           {order.orderNumber}
                         </span>
-                        <span className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border ${kMeta.badgeClass}`}>
-                          {kMeta.label}
-                        </span>
+                        {isCancelled && (
+                          <span
+                            className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                              order.kitchenStatus === 'cancelled_waste'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : 'bg-zinc-100 text-zinc-600 border-zinc-200'
+                            }`}
+                          >
+                            {order.kitchenStatus === 'cancelled_waste'
+                              ? 'Batal (Waste)'
+                              : 'Dibatalkan'}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#52525B] font-medium mt-1 flex items-center gap-2 flex-wrap">
-                        <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 tabular-nums">
                           <Clock size={11} /> {formatTime(order.createdAt)}
                         </span>
                         <span>•</span>
                         <span>{channelText}</span>
                         <span>•</span>
-                        <span>{order.tableNumber}</span>
+                        <span className="font-semibold text-[#141414]">{order.tableNumber}</span>
                       </p>
                     </div>
 
@@ -268,7 +250,13 @@ export default function KitchenOrdersDrawer({
                           : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
                       }`}
                     >
-                      {order.paymentStatus}
+                      {order.paymentStatus === 'unpaid'
+                        ? 'Belum Bayar'
+                        : order.paymentStatus === 'paid'
+                        ? 'Lunas'
+                        : order.paymentStatus === 'refunded'
+                        ? 'Dikembalikan'
+                        : order.paymentStatus}
                     </span>
                   </div>
 
@@ -299,14 +287,21 @@ export default function KitchenOrdersDrawer({
                   {/* Item Pesanan */}
                   <div className="bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3 space-y-1.5">
                     {(order.items || []).map((item, idx) => (
-                      <div key={idx} className="flex justify-between text-xs">
-                        <span className="font-semibold text-[#141414]">
-                          <span className="font-mono font-extrabold text-[#B45309] mr-1.5">
-                            {item.qty}x
+                      <div key={idx} className="flex justify-between items-start text-xs gap-2">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[#141414]">
+                            <span className="font-mono font-extrabold text-[#B45309] mr-1.5 tabular-nums">
+                              {item.qty}x
+                            </span>
+                            {item.name}
                           </span>
-                          {item.name}
-                        </span>
-                        <span className="font-mono font-bold text-[#52525B]">
+                          {item.note && (
+                            <p className="text-[10px] font-medium text-[#92400E] mt-0.5 leading-snug">
+                              ↳ {item.note}
+                            </p>
+                          )}
+                        </div>
+                        <span className="font-mono font-bold text-[#52525B] tabular-nums shrink-0">
                           Rp {((Number(item.price) || 0) * (Number(item.qty) || 0)).toLocaleString('id-ID')}
                         </span>
                       </div>
@@ -317,7 +312,7 @@ export default function KitchenOrdersDrawer({
                   {Array.isArray(order.revisionHistory) && order.revisionHistory.length > 0 && (
                     <div className="bg-[#FEF3C7]/60 border border-[#FDE68A] rounded-xl p-2.5 space-y-1">
                       <p className="font-mono text-[9px] font-bold uppercase text-[#B45309]">
-                        Jejak Revisi / Pembatalan ({order.revisionHistory.length})
+                        Jejak Nota Coret / Revisi ({order.revisionHistory.length})
                       </p>
                       {order.revisionHistory.slice(0, 2).map((rev) => (
                         <p key={rev.id} className="text-[10px] text-[#78350F] leading-snug">
@@ -330,9 +325,11 @@ export default function KitchenOrdersDrawer({
 
                   {/* Waste Cost Info jika Cancelled Waste */}
                   {order.kitchenStatus === 'cancelled_waste' && (
-                    <div className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] text-red-700 font-semibold">
+                    <div className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] text-red-700 font-semibold tabular-nums">
                       {isRetail ? 'Kerugian Barang Rusak / Retur:' : 'Kerugian Waste HPP Tercatat:'}{' '}
-                      <span className="font-mono font-extrabold">Rp {Number(order.wasteCost || 0).toLocaleString('id-ID')}</span>
+                      <span className="font-mono font-extrabold">
+                        Rp {Number(order.wasteCost || 0).toLocaleString('id-ID')}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -342,80 +339,31 @@ export default function KitchenOrdersDrawer({
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#52525B]">Total Tagihan</span>
                     <span
-                      className={`font-mono text-base font-extrabold ${
-                        isClosedOrCancelled ? 'line-through text-zinc-400' : 'text-[#141414]'
+                      className={`font-mono text-base font-extrabold tabular-nums ${
+                        isCancelled ? 'line-through text-zinc-400' : 'text-[#141414]'
                       }`}
                     >
                       Rp {Number(order.totalAmount || 0).toLocaleString('id-ID')}
                     </span>
                   </div>
 
-                  {!isClosedOrCancelled && (
+                  {!isCancelled && (
                     <div className="flex flex-wrap gap-1.5">
-                      {order.kitchenStatus === 'queued' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onTransitionStatus(order, 'preparing')}
-                            className="flex-1 px-3 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            {isRetail ? <Package size={13} /> : <Flame size={13} />}{' '}
-                            {isRetail ? 'Siapkan Barang' : 'Mulai Masak'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onTransitionStatus(order, 'served')}
-                            title="Langsung selesaikan pesanan dalam 1 klik"
-                            className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-600 border border-emerald-200 hover:border-emerald-600 text-emerald-700 hover:text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <CheckCircle2 size={13} /> Selesai
-                          </button>
-                        </>
-                      )}
-                      {order.kitchenStatus === 'preparing' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onTransitionStatus(order, 'ready')}
-                            className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 size={13} /> {isRetail ? 'Siap Diambil' : 'Siap Saji'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onTransitionStatus(order, 'served')}
-                            title="Langsung selesaikan penyajian dalam 1 klik"
-                            className="px-2.5 py-2 rounded-xl bg-[#FAFAFA] hover:bg-[#141414] border border-zinc-200 hover:border-[#141414] text-[#141414] hover:text-[#F59E0B] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <CheckCircle2 size={13} /> Selesai
-                          </button>
-                        </>
-                      )}
-                      {order.kitchenStatus === 'ready' && (
-                        <button
-                          type="button"
-                          onClick={() => onTransitionStatus(order, 'served')}
-                          className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <CheckCircle2 size={13} /> {isRetail ? 'Selesai / Diserahkan' : 'Selesai Saji'}
-                        </button>
-                      )}
-
                       {!isRetail && order.paymentStatus === 'unpaid' && (
                         <button
                           type="button"
                           onClick={() => onSettleOpenBill(order)}
-                          className="flex-1 px-3 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          className="flex-1 px-3 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                         >
                           <Wallet size={13} /> Bayar Bill
                         </button>
                       )}
 
-                      {order.kitchenStatus === 'served' && (
+                      {order.paymentStatus === 'paid' && (
                         <button
                           type="button"
                           onClick={() => onViewReceipt(order)}
-                          className="flex-1 px-3 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="flex-1 px-3 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Receipt size={13} /> Lihat Nota
                         </button>
@@ -435,7 +383,7 @@ export default function KitchenOrdersDrawer({
                       <button
                         type="button"
                         onClick={() => onOpenModify(order)}
-                        className="px-2.5 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                         title="Nota Coret / Tambah Item"
                       >
                         <FileEdit size={13} /> Coret
@@ -444,7 +392,7 @@ export default function KitchenOrdersDrawer({
                       <button
                         type="button"
                         onClick={() => onOpenCancel(order)}
-                        className="px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                         title="Batalkan Pesanan"
                       >
                         <XCircle size={13} /> Batal
@@ -452,11 +400,11 @@ export default function KitchenOrdersDrawer({
                     </div>
                   )}
 
-                  {isClosedOrCancelled && (
+                  {isCancelled && (
                     <button
                       type="button"
                       onClick={() => onViewReceipt(order)}
-                      className="w-full py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Receipt size={13} /> Lihat Detail Nota
                     </button>

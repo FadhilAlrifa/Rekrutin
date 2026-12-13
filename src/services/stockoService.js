@@ -1,6 +1,15 @@
 import { supabase, supabaseAdminAuth } from './supabaseClient.js';
 import { DEFAULT_SEASONAL_EVENTS } from '../utils/seasonalForecasting.js';
 import { ensureBatchesForIngredient, summarizeIngredientBatches } from '../utils/fefoBatchEngine.js';
+import {
+  loadWorkspaceTables,
+  saveWorkspaceTables,
+  loadWorkspaceWaitlist,
+  saveWorkspaceWaitlist,
+  loadWorkspaceTableRooms,
+  saveWorkspaceTableRooms,
+  mergeTableRoomsWithTables
+} from '../utils/tableQueueEngine.js';
 
 const PRICE_MAP_STORAGE_KEY = 'stocko_ingredient_prices_v1';
 const INITIAL_PRICE_MAP_STORAGE_KEY = 'stocko_ingredient_initial_prices_v1';
@@ -125,6 +134,16 @@ function saveWorkspaceManifestLocal(manifest) {
   }
 }
 
+function detectMerchantSettingsColumns(row) {
+  if (!row || typeof row !== 'object') return;
+  if (!Object.prototype.hasOwnProperty.call(row, 'fnb_service_mode')) {
+    markTableUnavailable('merchant_settings.fnb_service_mode');
+  }
+  if (!Object.prototype.hasOwnProperty.call(row, 'business_type')) {
+    markTableUnavailable('merchant_settings.business_type');
+  }
+}
+
 async function persistWorkspaceManifestToDb(manifest) {
   if (!manifest?.companyId) return;
   saveWorkspaceManifestLocal(manifest);
@@ -143,17 +162,31 @@ async function persistWorkspaceManifestToDb(manifest) {
       updated_by: JSON.stringify(manifest),
       updated_at: new Date().toISOString()
     };
-    const res = await supabase.from('merchant_settings').upsert({
-      ...row,
-      business_type: manifest.businessType || 'fnb',
-      fnb_service_mode: manifest.fnbServiceMode || 'dine_in_take_away'
-    });
-    if (res.error && String(res.error.code) === 'PGRST204') {
+
+    const payload = { ...row };
+    if (!unavailableTablesSet.has('merchant_settings.business_type')) {
+      payload.business_type = manifest.businessType || 'fnb';
+    }
+    if (!unavailableTablesSet.has('merchant_settings.fnb_service_mode')) {
+      payload.fnb_service_mode = manifest.fnbServiceMode || 'dine_in_take_away';
+    }
+
+    const res = await supabase.from('merchant_settings').upsert(payload, { onConflict: 'id' });
+    if (res.error && (String(res.error.code) === 'PGRST204' || String(res.error.code) === '42703')) {
+      markTableUnavailable('merchant_settings.fnb_service_mode');
+      const fallbackPayload = unavailableTablesSet.has('merchant_settings.business_type')
+        ? row
+        : { ...row, business_type: manifest.businessType || 'fnb' };
       const fallbackWithType = await supabase
         .from('merchant_settings')
-        .upsert({ ...row, business_type: manifest.businessType || 'fnb' });
-      if (fallbackWithType.error && String(fallbackWithType.error.code) === 'PGRST204') {
-        return supabase.from('merchant_settings').upsert(row);
+        .upsert(fallbackPayload, { onConflict: 'id' });
+      if (
+        fallbackWithType.error &&
+        (String(fallbackWithType.error.code) === 'PGRST204' ||
+          String(fallbackWithType.error.code) === '42703')
+      ) {
+        markTableUnavailable('merchant_settings.business_type');
+        return supabase.from('merchant_settings').upsert(row, { onConflict: 'id' });
       }
       return fallbackWithType;
     }
@@ -202,6 +235,7 @@ export async function fetchOrInitCompanyWorkspace({
   );
 
   if (res && !res.error && res.data?.updated_by) {
+    detectMerchantSettingsColumns(res.data);
     try {
       const parsed = JSON.parse(res.data.updated_by);
       if (parsed && parsed.companyId) {
@@ -273,6 +307,253 @@ export async function findWorkspaceForEmployeeEmail(email) {
     }
   }
   return null;
+}
+
+export async function refreshWorkspaceManifestFromDb(companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  if (!cid) return getActiveWorkspaceManifest();
+
+  const res = await runOptionalTableRead('merchant_settings', () =>
+    supabase
+      .from('merchant_settings')
+      .select('*')
+      .eq('id', `workspace:${cid}`)
+      .maybeSingle()
+  );
+
+  if (res && !res.error && res.data?.updated_by) {
+    detectMerchantSettingsColumns(res.data);
+    try {
+      const parsed = JSON.parse(res.data.updated_by);
+      if (parsed && parsed.companyId) {
+        const existingLocal = getActiveWorkspaceManifest();
+        const mergedOrderIds = Array.from(
+          new Set([
+            ...(Array.isArray(parsed.orderIds) ? parsed.orderIds : []),
+            ...(existingLocal?.companyId === cid && Array.isArray(existingLocal.orderIds)
+              ? existingLocal.orderIds
+              : [])
+          ])
+        );
+        const merged = {
+          ...createEmptyWorkspaceManifest({ companyId: cid }),
+          ...parsed,
+          orderIds: mergedOrderIds,
+          businessType: res.data.business_type || parsed.businessType || 'fnb',
+          fnbServiceMode:
+            res.data.fnb_service_mode ||
+            parsed.fnbServiceMode ||
+            (res.data.default_order_channel === 'take_away' ? 'take_away_only' : 'dine_in_take_away'),
+          paymentFlow: res.data.payment_flow || parsed.paymentFlow || 'pay_first'
+        };
+        saveWorkspaceManifestLocal(merged);
+        return merged;
+      }
+    } catch {
+      // Gunakan fallback lokal
+    }
+  }
+  return getActiveWorkspaceManifest();
+}
+
+export async function saveWorkspaceTableState(
+  companyId,
+  { tables = [], waitlist = [], rooms = null, updatedBy = '' } = {}
+) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  if (!cid) return { ok: false, updatedAt: new Date().toISOString() };
+
+  const safeTables = Array.isArray(tables) ? tables : [];
+  const safeWaitlist = Array.isArray(waitlist) ? waitlist : [];
+  const safeRooms = mergeTableRoomsWithTables(
+    Array.isArray(rooms) && rooms.length > 0 ? rooms : loadWorkspaceTableRooms(cid, safeTables),
+    safeTables
+  );
+  saveWorkspaceTables(cid, safeTables);
+  saveWorkspaceWaitlist(cid, safeWaitlist);
+  saveWorkspaceTableRooms(cid, safeRooms);
+
+  const updatedAt = new Date().toISOString();
+  const payload = {
+    version: 2,
+    companyId: cid,
+    tables: safeTables,
+    waitlist: safeWaitlist,
+    rooms: safeRooms,
+    updatedAt,
+    updatedBy: String(updatedBy || '').trim()
+  };
+
+  const res = await runOptionalTableWrite('merchant_settings', async () => {
+    return supabase.from('merchant_settings').upsert(
+      {
+        id: `tables:${cid}`,
+        default_order_channel: 'dine_in',
+        payment_flow: 'pay_first',
+        closed_kitchen_enabled: true,
+        require_cashier_shift: true,
+        updated_by: JSON.stringify(payload),
+        updated_at: updatedAt
+      },
+      { onConflict: 'id' }
+    );
+  });
+
+  return {
+    ok: Boolean(res && !res.error),
+    updatedAt,
+    error: res?.error || null
+  };
+}
+
+export async function fetchWorkspaceTableState(companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  if (!cid) {
+    const fallbackTables = loadWorkspaceTables(null);
+    return {
+      tables: fallbackTables,
+      waitlist: loadWorkspaceWaitlist(null),
+      rooms: loadWorkspaceTableRooms(null, fallbackTables),
+      updatedAt: null,
+      updatedBy: '',
+      source: 'local'
+    };
+  }
+
+  const res = await runOptionalTableRead('merchant_settings', () =>
+    supabase
+      .from('merchant_settings')
+      .select('id, updated_by, updated_at')
+      .eq('id', `tables:${cid}`)
+      .maybeSingle()
+  );
+
+  if (res && !res.error && res.data?.updated_by) {
+    try {
+      const parsed = JSON.parse(res.data.updated_by);
+      if (parsed && Array.isArray(parsed.tables)) {
+        const safeTables = parsed.tables;
+        const safeWaitlist = Array.isArray(parsed.waitlist) ? parsed.waitlist : [];
+        const safeRooms = mergeTableRoomsWithTables(
+          Array.isArray(parsed.rooms) && parsed.rooms.length > 0
+            ? parsed.rooms
+            : loadWorkspaceTableRooms(cid, safeTables),
+          safeTables
+        );
+        saveWorkspaceTables(cid, safeTables);
+        saveWorkspaceWaitlist(cid, safeWaitlist);
+        saveWorkspaceTableRooms(cid, safeRooms);
+        return {
+          tables: safeTables,
+          waitlist: safeWaitlist,
+          rooms: safeRooms,
+          updatedAt: parsed.updatedAt || res.data.updated_at || null,
+          updatedBy: parsed.updatedBy || '',
+          source: 'db'
+        };
+      }
+    } catch {
+      // Lanjut ke fallback lokal
+    }
+  }
+
+  const localTables = loadWorkspaceTables(cid);
+  const localWaitlist = loadWorkspaceWaitlist(cid);
+  const localRooms = loadWorkspaceTableRooms(cid, localTables);
+
+  // Jika baris DB belum ada, inisialisasi agar Kasir & Waiter di perangkat lain langsung terhubung
+  if (res && !res.error && !res.data) {
+    saveWorkspaceTableState(cid, {
+      tables: localTables,
+      waitlist: localWaitlist,
+      rooms: localRooms,
+      updatedBy: 'init'
+    }).catch(() => {});
+  }
+
+  return {
+    tables: localTables,
+    waitlist: localWaitlist,
+    rooms: localRooms,
+    updatedAt: null,
+    updatedBy: '',
+    source: 'local'
+  };
+}
+
+export function subscribeWorkspaceTableState(companyId, onRemoteChange) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  if (!cid || typeof onRemoteChange !== 'function') {
+    return () => {};
+  }
+
+  try {
+    const channelName = `stocko-tables-sync:${cid}:${Math.random().toString(36).slice(2, 8)}`;
+    const channel = supabase
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'merchant_settings',
+          filter: `id=eq.tables:${cid}`
+        },
+        (payload) => {
+          const row = payload?.new;
+          if (row?.updated_by) {
+            try {
+              const parsed = JSON.parse(row.updated_by);
+              if (parsed && Array.isArray(parsed.tables)) {
+                const safeRooms = mergeTableRoomsWithTables(
+                  Array.isArray(parsed.rooms) && parsed.rooms.length > 0
+                    ? parsed.rooms
+                    : loadWorkspaceTableRooms(cid, parsed.tables),
+                  parsed.tables
+                );
+                saveWorkspaceTables(cid, parsed.tables);
+                saveWorkspaceWaitlist(cid, Array.isArray(parsed.waitlist) ? parsed.waitlist : []);
+                saveWorkspaceTableRooms(cid, safeRooms);
+                onRemoteChange({
+                  source: 'tables',
+                  tables: parsed.tables,
+                  waitlist: Array.isArray(parsed.waitlist) ? parsed.waitlist : [],
+                  rooms: safeRooms,
+                  updatedAt: parsed.updatedAt || row.updated_at || new Date().toISOString(),
+                  updatedBy: parsed.updatedBy || ''
+                });
+                return;
+              }
+            } catch {
+              // Fallback ke refetch penuh
+            }
+          }
+          onRemoteChange({ source: 'tables_refetch' });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders'
+        },
+        () => {
+          onRemoteChange({ source: 'orders' });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      try {
+        supabase.removeChannel(channel);
+      } catch {
+        // Abaikan error saat unsubscribe
+      }
+    };
+  } catch {
+    return () => {};
+  }
 }
 
 export async function updateWorkspaceManifest(mutatorFn) {
@@ -680,16 +961,42 @@ export async function fetchIngredients() {
 }
 
 export async function updateIngredientStock(id, newStock, nextExpiryDate = null) {
-  if (!id || String(id).startsWith('SIM-') || String(id).startsWith('LOCITEM-')) return;
-  const payload = { stock: newStock };
+  if (!id || String(id).startsWith('SIM-') || String(id).startsWith('LOCITEM-')) return true;
+  const safeStock = Math.max(0, Number(newStock) || 0);
+  const payload = { stock: safeStock };
   if (nextExpiryDate !== null && nextExpiryDate !== undefined) {
-    payload.expiry_date = nextExpiryDate || null;
+    const cleanExp = String(nextExpiryDate).trim();
+    payload.expiry_date = cleanExp || null;
   }
-  const { error } = await supabase
+
+  let { error } = await supabase
     .from('ingredients')
     .update(payload)
     .eq('id', id);
-  if (error) console.error('Gagal memperbarui stok:', error);
+
+  // Fallback jika kolom expiry_date belum tersedia atau nilai tanggal ditolak
+  if (error && Object.prototype.hasOwnProperty.call(payload, 'expiry_date')) {
+    const retryStockOnly = await supabase
+      .from('ingredients')
+      .update({ stock: safeStock })
+      .eq('id', id);
+    error = retryStockOnly.error;
+  }
+
+  // Fallback jika kolom stock bertipe integer dan menerima angka desimal
+  if (error && String(error.code) === '22P02' && !Number.isInteger(safeStock)) {
+    const retryInt = await supabase
+      .from('ingredients')
+      .update({ stock: Math.round(safeStock) })
+      .eq('id', id);
+    error = retryInt.error;
+  }
+
+  if (error) {
+    console.error('Gagal memperbarui stok:', error);
+    return false;
+  }
+  return true;
 }
 
 export async function fetchProducts() {
@@ -1810,11 +2117,13 @@ function mapClientOrderToDb(order) {
   };
 }
 
-export async function fetchOrders() {
-  const manifest = getActiveWorkspaceManifest();
-  if (!manifest) return [];
-  const allowedOrderIds = new Set((manifest.orderIds || []).map((id) => String(id)));
-  if (allowedOrderIds.size === 0) return [];
+export async function fetchOrders({ refreshManifest = false } = {}) {
+  const cid = getActiveCompanyId();
+  const manifest = refreshManifest
+    ? await refreshWorkspaceManifestFromDb(cid)
+    : getActiveWorkspaceManifest();
+  if (!manifest && !cid) return [];
+  const allowedOrderIds = new Set((manifest?.orderIds || []).map((id) => String(id)));
 
   const res = await runOptionalTableRead('orders', () =>
     supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(100)
@@ -1822,7 +2131,11 @@ export async function fetchOrders() {
 
   if (res && !res.error && Array.isArray(res.data)) {
     const mapped = res.data
-      .filter((row) => allowedOrderIds.has(String(row.id)))
+      .filter((row) => {
+        if (allowedOrderIds.has(String(row.id))) return true;
+        if (cid && row.company_id && String(row.company_id) === String(cid)) return true;
+        return false;
+      })
       .map(mapDbOrderToClient);
     writeLocalJson(ORDERS_STORAGE_KEY, mapped);
     return mapped;

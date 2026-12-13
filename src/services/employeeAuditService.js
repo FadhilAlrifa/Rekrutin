@@ -14,7 +14,7 @@ const EMPLOYEE_SESSIONS_STORAGE_KEY = 'stocko_employee_sessions_v1';
 const unavailableTablesSet = new Set();
 
 const GENERIC_SHARED_NAME_REGEX =
-  /^(kasir|cashier|stocker|gudang|finance|keuangan|admin|superadmin|staff|karyawan|team|shared|umum|bersama|shift|akun|operator|user|demo)(\s*\d*)$/i;
+  /^(kasir|cashier|waiter|pelayan|stocker|gudang|finance|keuangan|admin|superadmin|staff|karyawan|team|shared|umum|bersama|shift|akun|operator|user|demo)(\s*\d*)$/i;
 
 function getScopedEmployeeKey(key) {
   const cid = getActiveCompanyId();
@@ -561,6 +561,195 @@ export async function updateEmployeeProfile({
 }
 
 /**
+ * Ubah kata sandi akun karyawan oleh Admin.
+ * Prioritas 1: RPC Postgres `admin_update_employee_password` (update langsung in-place di auth.users).
+ * Prioritas 2 (Fallback otomatis akun @staff.stocko.app bila RPC belum dijalankan):
+ *   Rotasi kredensial internal staff.stocko.app baru + nonaktifkan/hapus kredensial lama
+ *   agar karyawan bisa langsung login dengan username yang sama + kata sandi baru.
+ */
+export async function updateEmployeePasswordByAdmin({
+  employee,
+  newPassword,
+  fullName,
+  role,
+  outletName = 'Utama',
+  locationId = '',
+  locationType = ''
+}) {
+  if (!employee) return { success: false, message: 'Data karyawan tidak ditemukan.' };
+  if ((employee.role || '').toLowerCase() === 'superadmin') {
+    return {
+      success: false,
+      message: 'Kata sandi akun Superadmin dilindungi dan tidak dapat diubah dari daftar karyawan.'
+    };
+  }
+
+  const cleanPassword = String(newPassword || '').trim();
+  if (cleanPassword.length < 6) {
+    return { success: false, message: 'Kata sandi baru minimal 6 karakter.' };
+  }
+
+  // 1. Coba RPC in-place di Supabase terlebih dahulu
+  const isUuid =
+    typeof employee.id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(employee.id);
+
+  if (isUuid) {
+    const { error: rpcError } = await supabase.rpc('admin_update_employee_password', {
+      target_user_id: employee.id,
+      new_password: cleanPassword
+    });
+
+    if (!rpcError) {
+      return { success: true, method: 'rpc', employee };
+    }
+
+    const rpcCode = String(rpcError.code || '');
+    const rpcMsg = String(rpcError.message || '').toLowerCase();
+    const isRpcMissing =
+      rpcCode === 'PGRST202' ||
+      rpcCode === '42883' ||
+      rpcMsg.includes('could not find the function') ||
+      rpcMsg.includes('does not exist');
+
+    if (!isRpcMissing) {
+      return {
+        success: false,
+        message: rpcError.message || 'Gagal memperbarui kata sandi karyawan.'
+      };
+    }
+  }
+
+  // 2. Fallback otomatis untuk akun staf internal (@staff.stocko.app)
+  const oldEmail = String(employee.email || '').trim().toLowerCase();
+  if (!oldEmail.endsWith('@staff.stocko.app')) {
+    return {
+      success: false,
+      code: 'RPC_NOT_INSTALLED',
+      message:
+        'Fungsi database admin_update_employee_password belum dijalankan di Supabase SQL Editor. Jalankan file migrasi 20261214_admin_update_employee_password.sql terlebih dahulu.'
+    };
+  }
+
+  const resolvedName = String(fullName || employee.fullName || formatDisplayUsername(oldEmail)).trim();
+  const resolvedRole = role || employee.role || 'kasir';
+  const resolvedOutlet = outletName || employee.outletName || 'Utama';
+  const resolvedLocId = locationId !== undefined ? locationId : employee.locationId || '';
+  const resolvedLocType =
+    locationType !== undefined
+      ? locationType
+      : employee.locationType || (resolvedRole === 'kasir' ? 'outlet' : '');
+
+  const baseSlug = oldEmail.split('@')[0].split('__')[0] || 'staff';
+  const rotatedEmail = `${baseSlug}__${Date.now().toString(36)}@staff.stocko.app`;
+  const activeCompanyId = getActiveCompanyId() || '';
+  const manifest = getActiveWorkspaceManifest();
+
+  const { data: signUpData, error: signUpError } = await supabaseAdminAuth.auth.signUp({
+    email: rotatedEmail,
+    password: cleanPassword,
+    options: {
+      data: {
+        role: resolvedRole,
+        username: resolvedName,
+        full_name: resolvedName,
+        outlet_name: resolvedOutlet,
+        location_id: resolvedLocId,
+        location_type: resolvedLocType,
+        is_active: employee.isActive !== false,
+        company_id: activeCompanyId,
+        business_name: manifest?.businessName || '',
+        business_type: manifest?.businessType || 'fnb',
+        payment_flow: manifest?.paymentFlow || 'pay_first',
+        subscription_plan: manifest?.subscriptionPlan || 'pro'
+      }
+    }
+  });
+
+  if (signUpError || !signUpData?.user?.id) {
+    return {
+      success: false,
+      message:
+        signUpError?.message ||
+        'Gagal memperbarui kredensial kata sandi karyawan. Coba lagi sebentar.'
+    };
+  }
+
+  const newUserId = signUpData.user.id;
+
+  // Daftarkan email baru & bersihkan email lama dari manifest workspace
+  await registerCompanyStaffEmail(rotatedEmail);
+  await unregisterCompanyStaffEmail(oldEmail);
+
+  // Perbarui baris user_roles baru & nonaktifkan/hapus baris lama agar login tidak nyasar ke password lama
+  if (!isTableUnavailable('user_roles.extended')) {
+    await supabase
+      .from('user_roles')
+      .update({
+        company_id: activeCompanyId || null,
+        full_name: resolvedName,
+        role: resolvedRole,
+        outlet_name: resolvedOutlet,
+        location_id: resolvedLocId || null,
+        location_type: resolvedLocType,
+        is_active: employee.isActive !== false,
+        status: employee.isActive !== false ? 'active' : 'inactive'
+      })
+      .eq('id', newUserId);
+
+    if (employee.id) {
+      await supabase
+        .from('user_roles')
+        .update({
+          is_active: false,
+          status: 'inactive',
+          deactivated_reason: 'Rotasi kata sandi oleh Admin'
+        })
+        .eq('id', employee.id);
+    }
+  }
+
+  try {
+    await rawDeleteEmployeeRole(employee.id, oldEmail);
+  } catch {
+    // Abaikan jika policy DELETE belum aktif; baris lama sudah nonaktif & dihapus dari manifest
+  }
+
+  const localMap = readLocalJson(EMPLOYEE_PROFILES_STORAGE_KEY, {});
+  delete localMap[oldEmail];
+  localMap[rotatedEmail] = {
+    id: newUserId,
+    role: resolvedRole,
+    username: resolvedName,
+    fullName: resolvedName,
+    outletName: resolvedOutlet,
+    locationId: resolvedLocId,
+    locationType: resolvedLocType,
+    isActive: employee.isActive !== false,
+    status: employee.isActive !== false ? 'active' : 'inactive',
+    deactivatedAt: employee.deactivatedAt || null,
+    deactivatedReason: employee.deactivatedReason || ''
+  };
+  writeLocalJson(EMPLOYEE_PROFILES_STORAGE_KEY, localMap);
+
+  return {
+    success: true,
+    method: 'credential_rotation',
+    employee: {
+      ...employee,
+      id: newUserId,
+      email: rotatedEmail,
+      username: resolvedName,
+      fullName: resolvedName,
+      role: resolvedRole,
+      outletName: resolvedOutlet,
+      locationId: resolvedLocId,
+      locationType: resolvedLocType
+    }
+  };
+}
+
+/**
  * Cek profil & status aktif akun dari sesi login Auth.
  */
 export async function resolveAuthenticatedEmployeeProfile(user) {
@@ -613,7 +802,7 @@ export async function resolveAuthenticatedEmployeeProfile(user) {
   const hasRoleAccess =
     Boolean(dbRow?.role) ||
     Boolean(user.user_metadata?.role) ||
-    (role !== 'kasir' && role !== 'stocker' && role !== 'finance');
+    (role !== 'kasir' && role !== 'waiter' && role !== 'stocker' && role !== 'finance');
 
   let companyId = dbRow?.company_id || user.user_metadata?.company_id || null;
   if (!companyId) {

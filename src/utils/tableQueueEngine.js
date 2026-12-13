@@ -1,5 +1,37 @@
 export const TABLE_AREAS = ['Indoor', 'Outdoor', 'VIP'];
 
+export const DEFAULT_TABLE_ROOMS = [
+  {
+    id: 'room-indoor',
+    name: 'Indoor',
+    subtitle: 'Area utama ber-AC / non-smoking',
+    style: 'indoor'
+  },
+  {
+    id: 'room-outdoor',
+    name: 'Outdoor',
+    subtitle: 'Teras terbuka / area luar',
+    style: 'outdoor'
+  },
+  {
+    id: 'room-vip',
+    name: 'VIP',
+    subtitle: 'Ruang privat & kapasitas besar',
+    style: 'vip'
+  }
+];
+
+export const ROOM_PRESET_SUGGESTIONS = [
+  { name: 'Smoking Area', subtitle: 'Area khusus merokok / ventilasi terbuka', style: 'smoking' },
+  { name: 'Non-Smoking', subtitle: 'Area bebas asap rokok / ramah keluarga', style: 'indoor' },
+  { name: 'Semi-Outdoor', subtitle: 'Area teduh dengan sirkulasi udara alami', style: 'outdoor' },
+  { name: 'Rooftop', subtitle: 'Lantai atas terbuka / pemandangan luar', style: 'outdoor' },
+  { name: 'Lantai 2', subtitle: 'Area tambahan lantai atas', style: 'indoor' },
+  { name: 'Bar / Counter', subtitle: 'Kursi tinggi dekat barista / bar', style: 'smoking' },
+  { name: 'Meeting Room', subtitle: 'Ruang rapat privat / kelompok besar', style: 'vip' },
+  { name: 'Gazebo / Taman', subtitle: 'Area santai lesehan / taman', style: 'outdoor' }
+];
+
 export const TABLE_STATUS_META = {
   available: {
     id: 'available',
@@ -294,13 +326,38 @@ export function getNextQueueCode(waitlist = []) {
 }
 
 export function getNextTableNumber(tables = [], area = 'Indoor') {
-  const isVip = area === 'VIP';
-  const prefix = isVip ? 'VIP' : 'Meja';
-  const codePrefix = isVip ? 'VIP-' : 'M-';
+  const cleanArea = String(area || 'Indoor').trim();
+  const lower = cleanArea.toLowerCase();
+  const isVip = lower === 'vip' || lower.includes('vip');
+  const isSmoking = lower.includes('smok');
+  const isRooftop = lower.includes('roof');
+  const isBar = lower.includes('bar') || lower.includes('counter');
+
+  let prefix = 'Meja';
+  let codePrefix = 'M-';
+  let matcher = /^meja\s*0*(\d+)/i;
+
+  if (isVip) {
+    prefix = 'VIP';
+    codePrefix = 'VIP-';
+    matcher = /^vip\s*0*(\d+)/i;
+  } else if (isSmoking) {
+    prefix = 'SMK';
+    codePrefix = 'SMK-';
+    matcher = /^smk\s*0*(\d+)/i;
+  } else if (isRooftop) {
+    prefix = 'RT';
+    codePrefix = 'RT-';
+    matcher = /^rt\s*0*(\d+)/i;
+  } else if (isBar) {
+    prefix = 'BAR';
+    codePrefix = 'BAR-';
+    matcher = /^bar\s*0*(\d+)/i;
+  }
+
   let maxNum = 0;
   (tables || []).forEach((t) => {
-    const target = isVip ? /^vip\s*0*(\d+)/i : /^meja\s*0*(\d+)/i;
-    const m = String(t.name || '').match(target);
+    const m = String(t.name || '').match(matcher);
     if (m) maxNum = Math.max(maxNum, Number(m[1]));
   });
   const next = String(maxNum + 1).padStart(2, '0');
@@ -312,6 +369,65 @@ export function getNextTableNumber(tables = [], area = 'Indoor') {
 
 const TABLES_STORAGE_PREFIX = 'stocko_tables_layout_v1';
 const WAITLIST_STORAGE_PREFIX = 'stocko_table_waitlist_v1';
+const ROOMS_STORAGE_PREFIX = 'stocko_table_rooms_v1';
+
+export function mergeTableRoomsWithTables(rooms = [], tables = []) {
+  const base = Array.isArray(rooms) && rooms.length > 0 ? rooms : DEFAULT_TABLE_ROOMS;
+  const result = [];
+  const seen = new Set();
+
+  base.forEach((r) => {
+    const name = String(r?.name || r || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push({
+      id: r?.id || `room-${key.replace(/[^a-z0-9]+/g, '-')}`,
+      name,
+      subtitle: r?.subtitle || '',
+      style: r?.style || (key === 'vip' ? 'vip' : key === 'outdoor' ? 'outdoor' : 'indoor')
+    });
+  });
+
+  (tables || []).forEach((t) => {
+    const name = String(t?.area || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push({
+      id: `room-${key.replace(/[^a-z0-9]+/g, '-')}`,
+      name,
+      subtitle: `Area ${name}`,
+      style: key.includes('vip') ? 'vip' : key.includes('out') ? 'outdoor' : key.includes('smok') ? 'smoking' : 'indoor'
+    });
+  });
+
+  return result.length > 0 ? result : [...DEFAULT_TABLE_ROOMS];
+}
+
+export function loadWorkspaceTableRooms(companyId, tables = []) {
+  try {
+    const key = companyId ? `${ROOMS_STORAGE_PREFIX}:${companyId}` : ROOMS_STORAGE_PREFIX;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return mergeTableRoomsWithTables(DEFAULT_TABLE_ROOMS, tables);
+    const parsed = JSON.parse(raw);
+    return mergeTableRoomsWithTables(Array.isArray(parsed) ? parsed : DEFAULT_TABLE_ROOMS, tables);
+  } catch {
+    return mergeTableRoomsWithTables(DEFAULT_TABLE_ROOMS, tables);
+  }
+}
+
+export function saveWorkspaceTableRooms(companyId, rooms) {
+  try {
+    const key = companyId ? `${ROOMS_STORAGE_PREFIX}:${companyId}` : ROOMS_STORAGE_PREFIX;
+    const safeRooms = Array.isArray(rooms) && rooms.length > 0 ? rooms : DEFAULT_TABLE_ROOMS;
+    window.localStorage.setItem(key, JSON.stringify(safeRooms));
+  } catch {
+    // Abaikan jika storage dibatasi
+  }
+}
 
 export function loadWorkspaceTables(companyId) {
   try {

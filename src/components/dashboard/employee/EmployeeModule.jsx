@@ -27,7 +27,11 @@ import {
   Clock,
   MapPin,
   Edit3,
-  Landmark
+  Landmark,
+  Utensils,
+  Eye,
+  EyeOff,
+  KeyRound
 } from 'lucide-react';
 import { ROLE_META, getRoleLabel } from '../../../utils/roleAccess';
 import EnterpriseBranchModal from '../inventory/EnterpriseBranchModal';
@@ -36,6 +40,7 @@ import {
   createSingleEmployeeAccount,
   setEmployeeActiveStatus,
   updateEmployeeProfile,
+  updateEmployeePasswordByAdmin,
   deleteEmployeeRole,
   fetchEmployeeLoginSessions,
   validatePersonalEmployeeName,
@@ -123,6 +128,9 @@ export default function EmployeeModule({
 
   const activeKasirCount = planScopedEmployees.filter(
     (e) => e.role === 'kasir' && e.isActive !== false
+  ).length;
+  const activeWaiterCount = planScopedEmployees.filter(
+    (e) => e.role === 'waiter' && e.isActive !== false
   ).length;
   const activeStockerCount = planScopedEmployees.filter(
     (e) => e.role === 'stocker' && e.isActive !== false
@@ -389,7 +397,10 @@ export default function EmployeeModule({
       editRole: emp.role || 'kasir',
       editOutlet: emp.outletName || 'Utama',
       editLocationId: emp.locationId || '',
-      editLocationType: emp.locationType || ''
+      editLocationType: emp.locationType || '',
+      editPassword: '',
+      editPasswordConfirm: '',
+      showEditPassword: false
     });
   };
 
@@ -402,6 +413,20 @@ export default function EmployeeModule({
     if (isStarter && !isSuperadminTarget && editingEmp.editRole === 'stocker') {
       setEditError('Jabatan Stocker Gudang memerlukan Paket Pro / Enterprise.');
       return;
+    }
+
+    const nextPassword = String(editingEmp.editPassword || '').trim();
+    const confirmPassword = String(editingEmp.editPasswordConfirm || '').trim();
+    const wantsPasswordChange = !isSuperadminTarget && nextPassword.length > 0;
+    if (wantsPasswordChange) {
+      if (nextPassword.length < 6) {
+        setEditError('Kata sandi baru minimal 6 karakter.');
+        return;
+      }
+      if (nextPassword !== confirmPassword) {
+        setEditError('Konfirmasi kata sandi baru tidak cocok.');
+        return;
+      }
     }
 
     const matchedEditLoc =
@@ -448,6 +473,27 @@ export default function EmployeeModule({
         locationType: resolvedEditLocType,
         existingEmployees: employees
       });
+
+      if (result.success && wantsPasswordChange) {
+        const pwdRes = await updateEmployeePasswordByAdmin({
+          employee: result.employee || editingEmp,
+          newPassword: nextPassword,
+          fullName: result.employee?.fullName || editingEmp.editFullName,
+          role: editingEmp.editRole,
+          outletName: resolvedEditOutlet,
+          locationId: matchedEditLoc?.id || editingEmp.editLocationId || '',
+          locationType: resolvedEditLocType
+        });
+        if (!pwdRes.success) {
+          result = { success: false, message: pwdRes.message };
+        } else if (pwdRes.employee) {
+          result = { ...result, employee: pwdRes.employee, passwordUpdated: true };
+        }
+      }
+    }
+
+    if (result.success && isSimulationMode && wantsPasswordChange) {
+      result = { ...result, passwordUpdated: true };
     }
 
     if (!result.success) {
@@ -459,19 +505,29 @@ export default function EmployeeModule({
     await onRecordAudit?.({
       actionType: 'Account Status',
       entityType: 'employee',
-      entityId: editingEmp.id || editingEmp.email,
+      entityId: result.employee?.id || editingEmp.id || editingEmp.email,
       entityName: result.employee.fullName,
-      beforeValue: `${editingEmp.fullName || editingEmp.email} (${editingEmp.role} • ${editingEmp.outletName})`,
-      afterValue: `${result.employee.fullName} (${result.employee.role} • ${result.employee.outletName})`,
-      deltaLabel: 'Pembaruan Profil Karyawan',
-      reason: 'Edit nama lengkap, jabatan, atau penempatan outlet karyawan'
+      beforeValue: `${editingEmp.fullName || editingEmp.email} (${getRoleLabel(editingEmp.role)} • ${editingEmp.outletName})`,
+      afterValue: `${result.employee.fullName} (${getRoleLabel(result.employee.role)} • ${result.employee.outletName})${
+        result.passwordUpdated ? ' • Password Diperbarui' : ''
+      }`,
+      deltaLabel: result.passwordUpdated
+        ? 'Pembaruan Profil & Kata Sandi'
+        : 'Pembaruan Profil Karyawan',
+      reason: result.passwordUpdated
+        ? 'Edit profil dan perubahan kata sandi karyawan oleh Admin'
+        : 'Edit nama lengkap, jabatan, atau penempatan outlet karyawan'
     });
 
     await refreshEmployees();
     setIsSavingEdit(false);
     setEditingEmp(null);
-    setSuccessMsg(`Profil karyawan "${result.employee.fullName}" berhasil diperbarui!`);
-    setTimeout(() => setSuccessMsg(''), 3500);
+    setSuccessMsg(
+      result.passwordUpdated
+        ? `Profil & kata sandi baru "${result.employee.fullName}" berhasil diperbarui!`
+        : `Profil karyawan "${result.employee.fullName}" berhasil diperbarui!`
+    );
+    setTimeout(() => setSuccessMsg(''), 4000);
   };
 
   const handleConfirmDelete = async () => {
@@ -735,18 +791,18 @@ export default function EmployeeModule({
   return (
     <div className="space-y-6 pb-16">
       {/* HEADER */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 pb-5 border-b border-zinc-200">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#141414]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
+        <div className="space-y-1 min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
             Kelola Karyawan &amp; Sesi
           </h1>
-          <p className="text-xs font-medium text-[#52525B] max-w-xl">
-            Setiap kasir dan petugas gudang punya akun dengan <strong>nama lengkap masing-masing</strong> supaya setiap transaksi dan perubahan stok tercatat jelas.
+          <p className="text-xs font-medium text-[#52525B] max-w-xl leading-relaxed">
+            Setiap kasir, pelayan, dan petugas gudang punya akun dengan <strong>nama lengkap masing-masing</strong> supaya setiap transaksi dan perubahan stok tercatat jelas.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl overflow-x-auto hide-scrollbar max-w-full">
             <button
               type="button"
               onClick={() => setActiveSubTab('accounts')}
@@ -816,77 +872,88 @@ export default function EmployeeModule({
         </div>
       </div>
 
-      {/* Ringkasan Kuota & Peran Staf */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+      {/* Ringkasan Kuota & Peran Staf (2x3 Mobile • 3x2 Tablet • 6x1 Desktop — Tanpa Kartu Yatim) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] truncate">
             Total Akun
           </span>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1.5">
             {planScopedEmployees.length}
             {isStarter && <span className="text-xs font-semibold text-[#52525B] ml-1">/ 2 Maks</span>}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#D97706]">
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#D97706] truncate">
             Kasir Aktif
           </span>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1.5">
             {activeKasirCount}
             {isStarter && <span className="text-xs font-semibold text-[#52525B] ml-1">/ 1 Maks</span>}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] truncate">
             Stocker Aktif
           </span>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1.5">
             {isStarter ? (
-              <span className="text-xs font-bold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2.5 py-1 rounded-full inline-flex items-center gap-1">
-                <Lock size={11} /> Khusus Pro
+              <span className="text-[11px] font-bold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                <Lock size={10} /> Pro
               </span>
             ) : (
               activeStockerCount
             )}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-700 truncate">
+            Waiter Aktif
+          </span>
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1.5">
+            {activeWaiterCount}
+          </p>
+        </div>
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-700 truncate">
             Finance Aktif
           </span>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1">
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#141414] mt-1.5">
             {activeFinanceCount}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4 col-span-2 sm:col-span-1">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-            Nonaktif / Resign
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500 truncate">
+            Nonaktif
           </span>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-zinc-600 mt-1">{inactiveCount}</p>
+          <p className="text-2xl font-extrabold font-mono tabular-nums text-zinc-600 mt-1.5">
+            {inactiveCount}
+          </p>
         </div>
       </div>
 
       {/* Filter Bar Karyawan */}
-      <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="relative flex-1">
+      <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
+        <div className="relative flex-1 min-w-0">
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input
             type="text"
-            placeholder="Cari berdasarkan nama lengkap karyawan atau email..."
+            placeholder="Cari nama karyawan atau username..."
             value={searchName}
             onChange={(e) => setSearchName(e.target.value)}
-            className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl pl-10 pr-4 py-2 text-xs font-semibold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+            className="w-full min-h-[38px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-10 pr-4 py-2 text-xs font-semibold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3 py-2 text-xs font-bold text-[#141414] cursor-pointer"
+            className="min-h-[38px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2 text-xs font-bold text-[#141414] cursor-pointer"
           >
             <option value="Semua">Semua Role</option>
             <option value="kasir">Kasir</option>
+            <option value="waiter">Waiter</option>
             {!isStarter && <option value="stocker">Stocker</option>}
             <option value="finance">Finance</option>
             <option value="superadmin">Admin</option>
@@ -896,7 +963,7 @@ export default function EmployeeModule({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3 py-2 text-xs font-bold text-[#141414] cursor-pointer"
+              className="min-h-[38px] bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2 text-xs font-bold text-[#141414] cursor-pointer"
             >
               <option value="Semua">Semua Status</option>
               <option value="active">Aktif</option>
@@ -998,9 +1065,133 @@ export default function EmployeeModule({
 
       {/* KONTEN TAB: DAFTAR AKUN VS LOG SESI LOGIN */}
       {activeSubTab === 'accounts' ? (
-        <div className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl shadow-sm overflow-hidden">
+          {/* Tampilan Kartu Mobile (< 768px) */}
+          <div className="md:hidden divide-y divide-zinc-100">
+            {isLoading ? (
+              <div className="text-center py-10 text-[#52525B] text-xs font-bold">
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 size={16} className="animate-spin text-[#D97706]" />
+                  Memuat daftar karyawan...
+                </span>
+              </div>
+            ) : filteredEmployees.length === 0 ? (
+              <div className="text-center py-10 text-[#52525B] text-xs font-semibold">
+                Tidak ada karyawan sesuai filter.
+              </div>
+            ) : (
+              filteredEmployees.map((emp, index) => {
+                const rowKey = emp.id || emp.email || index;
+                const isRowDeleting = deletingId === (emp.id || emp.email);
+                const isSuperadmin = (emp.role || '').toLowerCase() === 'superadmin';
+                const isActive = emp.isActive !== false;
+                const roleLabel = isSuperadmin
+                  ? 'Admin'
+                  : emp.role === 'kasir'
+                  ? 'Kasir'
+                  : emp.role === 'waiter'
+                  ? 'Waiter'
+                  : emp.role === 'finance'
+                  ? 'Finance'
+                  : 'Stocker';
+
+                return (
+                  <div
+                    key={rowKey}
+                    className={`p-4 space-y-3 ${isActive ? 'bg-white' : 'bg-zinc-50/70 opacity-85'}`}
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] flex items-center justify-center text-[#141414] shrink-0">
+                          <UserCog size={18} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-[#141414] text-sm truncate">
+                            {emp.fullName || formatDisplayUsername(emp.email)}
+                          </p>
+                          <p className="text-[11px] font-mono text-[#52525B] truncate">
+                            @{formatDisplayUsername(emp.email, emp.username || emp.fullName)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`px-2 py-0.5 rounded-lg font-mono text-[10px] font-bold shrink-0 ${
+                          isActive
+                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                            : 'bg-zinc-100 border border-zinc-300 text-zinc-600'
+                        }`}
+                      >
+                        {isActive ? 'AKTIF' : 'NONAKTIF'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 flex-wrap">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-lg font-mono text-[10px] font-bold inline-flex items-center gap-1 ${
+                          isSuperadmin
+                            ? 'bg-[#141414] text-[#F59E0B]'
+                            : emp.role === 'kasir'
+                            ? 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]'
+                            : emp.role === 'waiter'
+                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                            : emp.role === 'finance'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-[#FAFAFA] text-[#141414] border border-zinc-200'
+                        }`}
+                      >
+                        {roleLabel}
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditEmployee(emp)}
+                          className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 size={12} className="text-[#D97706]" /> Edit
+                        </button>
+                        {!isSuperadmin && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStatusReason('');
+                                setStatusModalEmp(emp);
+                              }}
+                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                                isActive
+                                  ? 'bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
+                                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              }`}
+                            >
+                              {isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isRowDeleting}
+                              onClick={() => {
+                                setDeleteError(null);
+                                handleDeleteEmployee(emp);
+                              }}
+                              className="p-1.5 rounded-xl bg-red-50 border border-red-200 text-red-600 cursor-pointer disabled:opacity-50"
+                              aria-label="Hapus karyawan"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Tampilan Tabel Desktop (>= 768px) */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left border-collapse">
               <thead>
                 <tr className="bg-[#FAFAFA] border-b border-zinc-200 font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider">
                   <th className="p-4 pl-6 w-12">#</th>
@@ -1037,6 +1228,10 @@ export default function EmployeeModule({
                       ? subscriptionPlan === 'enterprise' && emp.outletName
                         ? `Kasir • ${emp.outletName}`
                         : 'Kasir'
+                      : emp.role === 'waiter'
+                      ? subscriptionPlan === 'enterprise' && emp.outletName
+                        ? `Waiter • ${emp.outletName}`
+                        : 'Waiter'
                       : emp.role === 'finance'
                       ? subscriptionPlan === 'enterprise' && emp.outletName
                         ? `Finance • ${emp.outletName}`
@@ -1085,12 +1280,20 @@ export default function EmployeeModule({
                                 ? 'bg-[#141414] text-[#F59E0B] border border-[#141414]'
                                 : emp.role === 'kasir'
                                 ? 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]'
+                                : emp.role === 'waiter'
+                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
                                 : emp.role === 'finance'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-[#FAFAFA] text-[#141414] border border-zinc-200'
                             }`}
                           >
-                            {emp.role === 'finance' ? <Landmark size={12} /> : <Briefcase size={12} />}
+                            {emp.role === 'finance' ? (
+                              <Landmark size={12} />
+                            ) : emp.role === 'waiter' ? (
+                              <Utensils size={12} />
+                            ) : (
+                              <Briefcase size={12} />
+                            )}
                             {roleLabel}
                           </span>
                         </td>
@@ -1230,6 +1433,8 @@ export default function EmployeeModule({
                           className={`inline-block font-mono text-[10px] font-bold px-2 py-0.5 rounded border ${
                             ses.role === 'kasir'
                               ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
+                              : ses.role === 'waiter'
+                              ? 'bg-sky-50 text-sky-700 border-sky-200'
                               : ses.role === 'finance'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : 'bg-[#FAFAFA] text-[#141414] border-zinc-200'
@@ -1237,6 +1442,8 @@ export default function EmployeeModule({
                         >
                           {ses.role === 'kasir'
                             ? 'Kasir'
+                            : ses.role === 'waiter'
+                            ? 'Waiter'
                             : ses.role === 'stocker'
                             ? 'Stocker'
                             : ses.role === 'finance'
@@ -1300,7 +1507,7 @@ export default function EmployeeModule({
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              className="relative w-full max-w-md bg-white rounded-3xl p-6 border border-zinc-200 shadow-2xl z-10 space-y-4"
+              className="relative w-full max-w-md bg-white rounded-3xl p-6 border border-zinc-200 shadow-2xl z-10 space-y-4 max-h-[90dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
                 <div className="flex items-center gap-3">
@@ -1312,7 +1519,7 @@ export default function EmployeeModule({
                       Edit Data Karyawan
                     </h3>
                     <p className="text-[11px] text-[#52525B] font-medium">
-                      Perbarui username atau jabatan karyawan.
+                      Perbarui username, jabatan, atau kata sandi karyawan.
                     </p>
                   </div>
                 </div>
@@ -1365,6 +1572,7 @@ export default function EmployeeModule({
                     ) : (
                       <>
                         <option value="kasir">Kasir POS</option>
+                        <option value="waiter">Waiter / Pelayan</option>
                         <option value="stocker">Stocker Gudang</option>
                         <option value="finance">Finance &amp; Keuangan</option>
                       </>
@@ -1389,6 +1597,70 @@ export default function EmployeeModule({
                         })
                     })}
                 </div>
+
+                {(editingEmp.role || '').toLowerCase() !== 'superadmin' && (
+                  <div className="pt-3 border-t border-zinc-100 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#141414]">
+                        <KeyRound size={13} className="text-[#D97706]" />
+                        Ubah Kata Sandi (Opsional)
+                      </label>
+                      <span className="font-mono text-[10px] text-[#52525B]">Min. 6 karakter</span>
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        type={editingEmp.showEditPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        placeholder="Kosongkan jika tidak ganti kata sandi"
+                        value={editingEmp.editPassword || ''}
+                        onChange={(e) =>
+                          setEditingEmp({ ...editingEmp, editPassword: e.target.value })
+                        }
+                        className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl pl-3.5 pr-10 py-2.5 text-xs font-bold text-[#141414] placeholder:font-medium placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingEmp({
+                            ...editingEmp,
+                            showEditPassword: !editingEmp.showEditPassword
+                          })
+                        }
+                        aria-label={
+                          editingEmp.showEditPassword
+                            ? 'Sembunyikan kata sandi'
+                            : 'Tampilkan kata sandi'
+                        }
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg hover:bg-zinc-200/70 text-[#52525B] flex items-center justify-center cursor-pointer"
+                      >
+                        {editingEmp.showEditPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+
+                    {(editingEmp.editPassword || '').length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#52525B] mb-1">
+                          Konfirmasi Kata Sandi Baru <span className="text-red-600">*</span>
+                        </label>
+                        <input
+                          type={editingEmp.showEditPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          required
+                          placeholder="Ketik ulang kata sandi baru"
+                          value={editingEmp.editPasswordConfirm || ''}
+                          onChange={(e) =>
+                            setEditingEmp({
+                              ...editingEmp,
+                              editPasswordConfirm: e.target.value
+                            })
+                          }
+                          className="w-full bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-[#141414] placeholder:font-medium placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
                   <button
@@ -1694,11 +1966,11 @@ export default function EmployeeModule({
                     <label className="block text-[11px] font-bold text-zinc-600 mb-2">
                       Pilih Jabatan (Hak Akses Sistem)
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
                         onClick={() => setNewEmployee({ ...newEmployee, role: 'kasir' })}
-                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-2 cursor-pointer ${
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex flex-col items-center justify-center gap-2 cursor-pointer ${
                           newEmployee.role === 'kasir'
                             ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
                             : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
@@ -1715,6 +1987,24 @@ export default function EmployeeModule({
 
                       <button
                         type="button"
+                        onClick={() => setNewEmployee({ ...newEmployee, role: 'waiter' })}
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex flex-col items-center justify-center gap-2 cursor-pointer ${
+                          newEmployee.role === 'waiter'
+                            ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                            : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
+                        }`}
+                      >
+                        <Utensils
+                          size={20}
+                          className={
+                            newEmployee.role === 'waiter' ? 'text-[#D97706]' : 'text-zinc-400'
+                          }
+                        />
+                        <span>Waiter / Pelayan</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => {
                           if (isStarter) {
                             setErrorMessage(
@@ -1724,7 +2014,7 @@ export default function EmployeeModule({
                           }
                           setNewEmployee({ ...newEmployee, role: 'stocker' });
                         }}
-                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-2 cursor-pointer relative ${
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex flex-col items-center justify-center gap-2 cursor-pointer relative ${
                           newEmployee.role === 'stocker'
                             ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
                             : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'
@@ -1747,7 +2037,7 @@ export default function EmployeeModule({
                       <button
                         type="button"
                         onClick={() => setNewEmployee({ ...newEmployee, role: 'finance' })}
-                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-2 cursor-pointer ${
+                        className={`p-3.5 rounded-2xl border-2 text-xs font-extrabold transition-colors flex flex-col items-center justify-center gap-2 cursor-pointer ${
                           newEmployee.role === 'finance'
                             ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
                             : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:bg-zinc-100'

@@ -62,7 +62,7 @@ export default function InventoryTable({
     if (!batchSummary.activeBatches.length) {
       return (
         <p className="text-[11px] font-medium text-[#52525B]">
-          Belum ada batch aktif (stok 0). Catat melalui tombol Barang Masuk untuk membuat batch FEFO baru.
+          Belum ada batch aktif (stok 0). Catat melalui tombol Barang Masuk untuk membuat batch baru.
         </p>
       );
     }
@@ -95,11 +95,11 @@ export default function InventoryTable({
                     </span>
                   ) : isFirstFefo ? (
                     <span className="font-mono text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-[#F59E0B] text-[#141414]">
-                      Prioritas FEFO #1 • Aktif POS
+                      Dipakai Lebih Dulu
                     </span>
                   ) : (
                     <span className="font-mono text-[9px] font-bold uppercase px-2 py-0.5 rounded bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B]">
-                      Antrean FEFO
+                      Antrean Berikutnya
                     </span>
                   )}
                 </div>
@@ -218,8 +218,8 @@ export default function InventoryTable({
 
   return (
     <>
-      {/* 1. MOBILE INVENTORY CARDS (< 768px) — Nyaman 1 tangan, tanpa scroll horizontal */}
-      <div className="md:hidden space-y-3">
+      {/* 1. MOBILE & TABLET INVENTORY CARDS (< 1024px) — 1 kolom di HP, 2 kolom di Tablet */}
+      <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3">
         {filteredIngredients.map((ing) => {
           const nameParts = (ing.name || '').split(' | ');
           const ingName = nameParts[0];
@@ -277,7 +277,7 @@ export default function InventoryTable({
                               : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
                           }`}
                         >
-                          <Layers size={10} /> {batchCount} Batch FEFO
+                          <Layers size={10} /> {batchCount} Batch
                           {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
                         </button>
                       )}
@@ -398,7 +398,7 @@ export default function InventoryTable({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] inline-flex items-center gap-1.5">
                       <Layers size={12} className="text-[#D97706]" />
-                      Rincian {batchSummary.batchCount} Batch FEFO
+                      Rincian {batchSummary.batchCount} Batch
                     </span>
                     <button
                       type="button"
@@ -512,15 +512,15 @@ export default function InventoryTable({
         })}
       </div>
 
-      {/* 2. DESKTOP ANALYTICS TABLE (>= 768px) */}
-      <div className="hidden md:block overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[680px] lg:min-w-0">
+      {/* 2. DESKTOP ANALYTICS TABLE (>= 1024px) */}
+      <div className="hidden lg:block overflow-x-auto">
+        <table className="w-full text-left border-collapse min-w-[780px] xl:min-w-0">
           <thead>
             <tr className="border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
               <th className="pb-3 px-2.5">Bahan Gudang</th>
-              <th className="pb-3 px-2.5">Stok Siap Pakai &amp; Buffer</th>
+              <th className="pb-3 px-2.5">Stok &amp; Batas Min</th>
               <th className="pb-3 px-2.5">Harga Bahan</th>
-              <th className="pb-3 px-2.5">Kedaluwarsa (FEFO)</th>
+              <th className="pb-3 px-2.5">Kedaluwarsa</th>
               <th className="pb-3 px-2.5">Status</th>
               <th className="pb-3 px-2.5 text-right">Aksi</th>
             </tr>
@@ -581,9 +581,9 @@ export default function InventoryTable({
                                   ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
                                   : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A] hover:bg-[#FDE68A]'
                               }`}
-                              title="Klik untuk membuka rincian batch FEFO"
+                              title="Klik untuk membuka rincian batch"
                             >
-                              {batchCount} Batch FEFO {isExpanded ? '▴' : '▾'}
+                              {batchCount} Batch {isExpanded ? '▴' : '▾'}
                             </button>
                           )}
                         </div>
@@ -713,7 +713,7 @@ export default function InventoryTable({
                         onClick={() => toggleExpand(ing.id)}
                         className="mt-0.5 text-[10px] font-bold text-[#B45309] hover:underline cursor-pointer inline-flex items-center gap-0.5 tabular-nums"
                       >
-                        {isExpanded ? 'Tutup rincian batch' : `Lihat ${batchCount} batch FEFO`}
+                        {isExpanded ? 'Tutup rincian batch' : `Lihat ${batchCount} batch`}
                         {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
                       </button>
                     )}
@@ -805,7 +805,7 @@ export default function InventoryTable({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] inline-flex items-center gap-1.5">
                             <Layers size={12} className="text-[#D97706]" />
-                            Rincian Batch FEFO — {ingName} ({batchSummary.batchCount} batch aktif • Layak: {usableStock} {ing.unit}
+                            Rincian Batch — {ingName} ({batchSummary.batchCount} batch aktif • Layak: {usableStock} {ing.unit}
                             {expiredStock > 0 ? ` • Expired: ${expiredStock} ${ing.unit}` : ''})
                           </span>
                           <button

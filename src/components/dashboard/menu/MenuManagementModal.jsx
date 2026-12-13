@@ -1,6 +1,24 @@
 import { useState, useMemo } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { Plus, Search, LayoutGrid, Coffee, Utensils, Croissant, Cake, History, TrendingUp, TrendingDown } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  LayoutGrid,
+  List,
+  Coffee,
+  Utensils,
+  Croissant,
+  Cake,
+  History,
+  TrendingUp,
+  TrendingDown,
+  Edit3,
+  Trash2,
+  X,
+  AlertTriangle,
+  CheckCircle2,
+  UtensilsCrossed
+} from 'lucide-react';
 import { supabase } from '../../../services/supabaseClient';
 import {
   syncMenuRecipesToDb,
@@ -8,7 +26,7 @@ import {
   updateRetailProductStock,
   unregisterCompanyProductId
 } from '../../../services/stockoService';
-import { calculateMenuCogs } from '../../../utils/cogsCalculator';
+import { calculateMenuCogs, evaluateMenuStockStatus } from '../../../utils/cogsCalculator';
 import { useNotify } from '../../common/NotificationContext';
 import MenuCard from './MenuCard';
 import MenuFormModal from './MenuFormModal';
@@ -33,6 +51,9 @@ export default function MenuManagementModule({
   const { showAlert, showConfirm, showToast } = useNotify();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('Semua');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'healthy' | 'critical' | 'low_stock'
+  const [sortBy, setSortBy] = useState('default'); // 'default' | 'price_desc' | 'margin_desc' | 'margin_asc'
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'table'
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const isRetail = businessType === 'retail';
@@ -97,20 +118,32 @@ export default function MenuManagementModule({
     }));
   }, [isRetail, isStarter, products]);
 
+  const enrichedProducts = useMemo(() => {
+    return products.map((p) => ({
+      product: p,
+      cogs: calculateMenuCogs(p, ingredients, businessType),
+      stock: evaluateMenuStockStatus(p, ingredients, businessType, isStarter)
+    }));
+  }, [products, ingredients, businessType, isStarter]);
+
   const cogsSummary = useMemo(() => {
-    const calculated = products.map((p) => calculateMenuCogs(p, ingredients, businessType));
     const avgMargin =
-      calculated.length > 0
+      enrichedProducts.length > 0
         ? Number(
             (
-              calculated.reduce((sum, item) => sum + item.grossMarginPct, 0) / calculated.length
+              enrichedProducts.reduce((sum, item) => sum + item.cogs.grossMarginPct, 0) /
+              enrichedProducts.length
             ).toFixed(1)
           )
         : 0;
-    const criticalCount = calculated.filter((item) => item.grossMarginPct < 30).length;
-    const healthyCount = calculated.filter((item) => item.grossMarginPct > 50).length;
-    return { avgMargin, criticalCount, healthyCount };
-  }, [products, ingredients, businessType]);
+    const criticalCount = enrichedProducts.filter((item) => item.cogs.grossMarginPct < 30).length;
+    const healthyCount = enrichedProducts.filter((item) => item.cogs.grossMarginPct > 50).length;
+    const stockIssueCount = enrichedProducts.filter(
+      (item) => item.stock.status === 'out' || item.stock.status === 'low'
+    ).length;
+    const availableCount = enrichedProducts.filter((item) => item.stock.status !== 'out').length;
+    return { avgMargin, criticalCount, healthyCount, stockIssueCount, availableCount };
+  }, [enrichedProducts]);
 
   const handleOpenAddModal = () => {
     setEditingProduct(null);
@@ -350,84 +383,177 @@ export default function MenuManagementModule({
 
   const activeFilterCategory = categories.some((c) => c.name === activeCategory) ? activeCategory : 'Semua';
 
-  const filteredProducts = products.filter((p) => {
-    const matchCat = activeFilterCategory === 'Semua' || normalizeMenuCategory(p.category) === activeFilterCategory;
-    const q = searchQuery.toLowerCase();
-    const matchSearch =
-      p.name.toLowerCase().includes(q) ||
-      (p.sku || '').toLowerCase().includes(q) ||
-      (p.variantLabel || '').toLowerCase().includes(q);
-    return matchCat && matchSearch;
-  });
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = enrichedProducts.filter(({ product: p, cogs, stock }) => {
+      const normalizedCat =
+        isStarter && !isRetail && (p.category === 'Bakery' || p.category === 'Dessert')
+          ? 'Makanan'
+          : p.category;
+      const matchCat =
+        activeFilterCategory === 'Semua' || normalizedCat === activeFilterCategory;
+      const matchSearch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.variantLabel || '').toLowerCase().includes(q);
+      const matchStatus =
+        statusFilter === 'all'
+          ? true
+          : statusFilter === 'healthy'
+          ? cogs.grossMarginPct > 50
+          : statusFilter === 'critical'
+          ? cogs.grossMarginPct < 30
+          : statusFilter === 'low_stock'
+          ? stock.status === 'out' || stock.status === 'low'
+          : true;
+      return matchCat && matchSearch && matchStatus;
+    });
+
+    if (sortBy === 'price_desc') {
+      return [...list].sort((a, b) => Number(b.product.price || 0) - Number(a.product.price || 0));
+    }
+    if (sortBy === 'margin_desc') {
+      return [...list].sort((a, b) => b.cogs.grossMarginPct - a.cogs.grossMarginPct);
+    }
+    if (sortBy === 'margin_asc') {
+      return [...list].sort((a, b) => a.cogs.grossMarginPct - b.cogs.grossMarginPct);
+    }
+    return list;
+  }, [enrichedProducts, activeFilterCategory, searchQuery, statusFilter, sortBy, isStarter, isRetail]);
 
   return (
     <div className="space-y-6 pb-16">
-      {/* Banner Header Modern */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 pb-5 border-b border-zinc-200">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#141414]">
-            {isRetail
-              ? 'Kelola Produk & Stok Ritel'
-              : subscriptionPlan === 'starter'
-              ? 'Kelola Menu Dasar'
-              : 'Kelola Menu, Resep & Modal'}
-          </h1>
-          <p className="text-[#52525B] text-[13px] font-medium mt-1">
-            {isRetail
-              ? 'Atur nama barang, varian, jumlah stok, harga beli, dan keuntungan per produk.'
-              : subscriptionPlan === 'starter'
-              ? 'Atur daftar menu dan harga jual untuk kasir dasar.'
-              : 'Atur daftar menu, takaran resep bahan baku, dan lihat keuntungan kotor per porsi.'}
-          </p>
+      {/* Header Editorial Bersih */}
+      <div className="bg-white border border-[#E5E5E5] rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0">
+            <UtensilsCrossed size={20} />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#141414]">
+              {isRetail
+                ? 'Daftar Produk & Stok'
+                : subscriptionPlan === 'starter'
+                ? 'Daftar Menu & Porsi'
+                : 'Daftar Menu & Resep'}
+            </h1>
+            <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-0.5 leading-relaxed">
+              {isRetail
+                ? 'Kelola daftar produk toko, harga jual, harga beli, dan ketersediaan stok dengan rapi.'
+                : subscriptionPlan === 'starter'
+                ? 'Atur daftar menu, harga jual, dan jumlah porsi harian untuk kasir.'
+                : 'Atur menu, takaran bahan resep, dan pantau keuntungan setiap porsi secara otomatis.'}
+            </p>
+          </div>
         </div>
         {canEditMenu && (
           <button
+            type="button"
             onClick={handleOpenAddModal}
-            className="bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold text-xs px-5 py-2.5 rounded-xl shadow-sm cursor-pointer flex items-center gap-2 shrink-0 active:scale-[0.98] transition-all"
+            className="bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold text-xs px-5 py-2.5 min-h-[42px] rounded-xl shadow-sm cursor-pointer inline-flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] transition-all"
           >
-            <Plus size={16} /> {isRetail ? 'Tambah Produk Ritel' : 'Tambah Menu Baru'}
+            <Plus size={16} /> {isRetail ? 'Tambah Produk Baru' : 'Tambah Menu Baru'}
           </button>
         )}
       </div>
 
-      {/* Ringkasan HPP & Margin Katalog */}
-      {subscriptionPlan !== 'starter' && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-              {isRetail ? 'Total SKU Ritel Aktif' : 'Total Menu Aktif'}
-            </span>
-            <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1">{products.length}</p>
-            <span className="text-[11px] font-medium text-[#52525B] block mt-0.5">
-              {cogsSummary.healthyCount} item margin sehat (&gt; 50%)
-            </span>
-          </div>
-          <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#D97706]">
-              Rata-Rata Gross Margin
-            </span>
-            <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1">{cogsSummary.avgMargin}%</p>
-            <span className="text-[11px] font-medium text-[#52525B] block mt-0.5">
-              {isRetail ? 'Harga Jual vs Harga Beli terbaru' : 'Berdasarkan harga bahan baku terbaru'}
-            </span>
-          </div>
-          <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-red-600">
-              Margin Kritis (&lt; 30%)
-            </span>
-            <p className={`text-2xl font-extrabold font-mono mt-1 ${cogsSummary.criticalCount > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
-              {cogsSummary.criticalCount}
-            </p>
-            <span className="text-[11px] font-medium text-[#52525B] block mt-0.5">
-              {cogsSummary.criticalCount > 0 ? 'Perlu evaluasi harga jual' : 'Tidak ada margin kritis'}
-            </span>
-          </div>
-        </div>
-      )}
+      {/* Ringkasan KPI Interaktif (Klik untuk Filter Langsung) */}
+      <div className={`grid grid-cols-2 ${isStarter ? 'sm:grid-cols-2' : 'lg:grid-cols-4'} gap-3`}>
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`text-left bg-white rounded-2xl p-4 border-2 transition-colors cursor-pointer ${
+            statusFilter === 'all' ? 'border-[#141414]' : 'border-[#E5E5E5] hover:border-zinc-300'
+          }`}
+        >
+          <span className="text-[11px] font-bold text-[#52525B] block">
+            {isRetail ? 'Total Produk' : 'Total Menu'}
+          </span>
+          <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1 tabular-nums">
+            {products.length}
+          </p>
+          <span className="text-[11px] font-medium text-emerald-700 block mt-0.5 tabular-nums">
+            {cogsSummary.availableCount} siap dijual
+          </span>
+        </button>
 
-      {/* Filter Kategori & Pencarian */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center p-1 bg-zinc-200/70 rounded-xl overflow-x-auto hide-scrollbar w-fit max-w-full">
+        {!isStarter && (
+          <>
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'healthy' ? 'all' : 'healthy')}
+              className={`text-left bg-white rounded-2xl p-4 border-2 transition-colors cursor-pointer ${
+                statusFilter === 'healthy'
+                  ? 'border-emerald-500'
+                  : 'border-[#E5E5E5] hover:border-zinc-300'
+              }`}
+            >
+              <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1.5">
+                <CheckCircle2 size={12} /> Untung Sehat
+              </span>
+              <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1 tabular-nums">
+                {cogsSummary.healthyCount}
+              </p>
+              <span className="text-[11px] font-medium text-[#52525B] block mt-0.5 tabular-nums">
+                Rata-rata margin {cogsSummary.avgMargin}%
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'critical' ? 'all' : 'critical')}
+              className={`text-left bg-white rounded-2xl p-4 border-2 transition-colors cursor-pointer ${
+                statusFilter === 'critical'
+                  ? 'border-red-500'
+                  : 'border-[#E5E5E5] hover:border-zinc-300'
+              }`}
+            >
+              <span className="text-[11px] font-bold text-red-600 flex items-center gap-1.5">
+                <AlertTriangle size={12} /> Perlu Cek Harga
+              </span>
+              <p
+                className={`text-2xl font-extrabold font-mono mt-1 tabular-nums ${
+                  cogsSummary.criticalCount > 0 ? 'text-red-600' : 'text-emerald-700'
+                }`}
+              >
+                {cogsSummary.criticalCount}
+              </p>
+              <span className="text-[11px] font-medium text-[#52525B] block mt-0.5">
+                {cogsSummary.criticalCount > 0 ? 'Untung tipis (< 30%)' : 'Semua harga aman'}
+              </span>
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'low_stock' ? 'all' : 'low_stock')}
+          className={`text-left bg-white rounded-2xl p-4 border-2 transition-colors cursor-pointer ${
+            statusFilter === 'low_stock'
+              ? 'border-[#F59E0B]'
+              : 'border-[#E5E5E5] hover:border-zinc-300'
+          }`}
+        >
+          <span className="text-[11px] font-bold text-[#B45309] flex items-center gap-1.5">
+            <AlertTriangle size={12} /> Stok Menipis / Habis
+          </span>
+          <p
+            className={`text-2xl font-extrabold font-mono mt-1 tabular-nums ${
+              cogsSummary.stockIssueCount > 0 ? 'text-[#B45309]' : 'text-emerald-700'
+            }`}
+          >
+            {cogsSummary.stockIssueCount}
+          </p>
+          <span className="text-[11px] font-medium text-[#52525B] block mt-0.5">
+            {cogsSummary.stockIssueCount > 0 ? 'Klik untuk lihat daftarnya' : 'Semua bahan aman'}
+          </span>
+        </button>
+      </div>
+
+      {/* Toolbar Kategori, Pencarian, Urutkan & Mode Tampilan */}
+      <div className="bg-white border border-[#E5E5E5] rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center p-1 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl overflow-x-auto hide-scrollbar w-fit max-w-full">
           {categories.map((cat) => {
             const isActive = activeFilterCategory === cat.name;
             const catCount =
@@ -437,13 +563,18 @@ export default function MenuManagementModule({
             return (
               <button
                 key={cat.name}
+                type="button"
                 onClick={() => setActiveCategory(cat.name)}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   isActive ? 'bg-[#141414] text-white shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
                 }`}
               >
                 <span>{cat.name}</span>
-                <span className={`font-mono text-[10px] ${isActive ? 'text-[#F59E0B]' : 'text-zinc-400'}`}>
+                <span
+                  className={`font-mono text-[10px] tabular-nums ${
+                    isActive ? 'text-[#F59E0B]' : 'text-zinc-400'
+                  }`}
+                >
                   {catCount}
                 </span>
               </button>
@@ -451,26 +582,235 @@ export default function MenuManagementModule({
           })}
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="text"
-            placeholder={isRetail ? 'Cari produk, SKU, atau varian...' : 'Cari nama menu...'}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-zinc-200 text-[#141414] text-[13px] rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-medium shadow-sm"
-          />
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="text"
+              placeholder={isRetail ? 'Cari nama atau kode produk...' : 'Cari nama menu...'}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 bg-[#FAFAFA] focus:bg-white border border-[#E5E5E5] text-[#141414] text-xs rounded-xl pl-9 pr-8 focus:outline-none focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-medium"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-[#141414] cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Urutkan menu"
+            className="h-9 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 text-xs font-bold text-[#141414] focus:outline-none focus:border-[#F59E0B] cursor-pointer"
+          >
+            <option value="default">Urutan Terbaru</option>
+            <option value="price_desc">Harga Tertinggi</option>
+            {!isStarter && <option value="margin_desc">Untung Tertinggi</option>}
+            {!isStarter && <option value="margin_asc">Untung Terendah</option>}
+          </select>
+
+          <div
+            className="h-9 flex items-center bg-[#FAFAFA] border border-[#E5E5E5] p-0.5 rounded-xl shrink-0"
+            role="group"
+            aria-label="Pilih tampilan daftar"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              title="Tampilan Kartu"
+              className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                viewMode === 'grid'
+                  ? 'bg-[#141414] text-[#F59E0B]'
+                  : 'text-[#52525B] hover:text-[#141414]'
+              }`}
+            >
+              <LayoutGrid size={13} />
+              <span className="hidden sm:inline">Kartu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              title="Tampilan Tabel"
+              className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                viewMode === 'table'
+                  ? 'bg-[#141414] text-[#F59E0B]'
+                  : 'text-[#52525B] hover:text-[#141414]'
+              }`}
+            >
+              <List size={13} />
+              <span className="hidden sm:inline">Tabel</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Grid Kartu Menu / Produk */}
-      {filteredProducts.length === 0 ? (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-16 text-center text-[#52525B] text-xs font-bold">
-          Tidak ada produk ditemukan dalam kategori ini.
+      {/* Daftar Menu: Empty State / Grid Kartu / Tabel Eksekutif */}
+      {filteredEntries.length === 0 ? (
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl p-12 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#FAFAFA] border border-[#E5E5E5] text-zinc-400 flex items-center justify-center mx-auto">
+            <UtensilsCrossed size={22} />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-extrabold text-[#141414]">
+              {products.length === 0
+                ? isRetail
+                  ? 'Belum ada produk di katalog'
+                  : 'Belum ada menu yang ditambahkan'
+                : 'Tidak ada menu yang cocok dengan filter'}
+            </p>
+            <p className="text-xs text-[#52525B] max-w-md mx-auto">
+              {products.length === 0
+                ? 'Mulai tambahkan menu pertama Anda agar langsung bisa dipesan di kasir.'
+                : 'Coba ubah kata kunci pencarian atau pilih "Semua" untuk menampilkan seluruh katalog.'}
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            {products.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setActiveCategory('Semua');
+                  setStatusFilter('all');
+                }}
+                className="px-4 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-xs font-bold text-[#141414] cursor-pointer"
+              >
+                Tampilkan Semua
+              </button>
+            )}
+            {canEditMenu && (
+              <button
+                type="button"
+                onClick={handleOpenAddModal}
+                className="px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-xs font-extrabold text-[#141414] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={14} /> {isRetail ? 'Tambah Produk' : 'Tambah Menu'}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="bg-white border border-[#E5E5E5] rounded-2xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#FAFAFA] border-b border-[#E5E5E5] font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                  <th className="py-3 px-4">{isRetail ? 'Produk' : 'Menu'}</th>
+                  <th className="py-3 px-4">Harga Jual</th>
+                  {!isStarter && <th className="py-3 px-4">{isRetail ? 'Harga Beli' : 'Modal Bahan'}</th>}
+                  {!isStarter && <th className="py-3 px-4">Keuntungan</th>}
+                  <th className="py-3 px-4">Ketersediaan</th>
+                  {canEditMenu && <th className="py-3 px-4 text-right">Aksi</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {filteredEntries.map(({ product: prod, cogs, stock }) => {
+                  const unitLabel = isRetail || prod.productMode === 'retail' ? prod.unit || 'pcs' : 'porsi';
+                  const missingNames = stock.missingIngredientNames || [];
+                  return (
+                    <tr key={prod.id} className="hover:bg-[#FAFAFA] transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3 min-w-[180px]">
+                          <img
+                            src={prod.image || getProductFallbackImage(prod.name, prod.category)}
+                            alt={prod.name}
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = getProductFallbackImage(prod.name, prod.category);
+                            }}
+                            className="w-10 h-10 rounded-xl object-cover border border-[#E5E5E5] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-extrabold text-[#141414] text-[13px] truncate">
+                              {prod.name}
+                            </p>
+                            <p className="text-[11px] text-[#52525B] font-medium truncate">
+                              {normalizeMenuCategory(prod.category)}
+                              {!isRetail && !isStarter && Array.isArray(prod.recipe)
+                                ? ` • ${prod.recipe.filter((r) => r.name).length} bahan`
+                                : ''}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono font-extrabold text-[#141414] tabular-nums whitespace-nowrap">
+                        Rp {Number(prod.price || 0).toLocaleString('id-ID')}
+                      </td>
+                      {!isStarter && (
+                        <td className="py-3 px-4 font-mono font-bold text-[#52525B] tabular-nums whitespace-nowrap">
+                          Rp {cogs.cogs.toLocaleString('id-ID')}
+                        </td>
+                      )}
+                      {!isStarter && (
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className={`font-mono font-extrabold tabular-nums ${cogs.status.textClass}`}>
+                              Rp {cogs.grossProfit.toLocaleString('id-ID')}
+                            </span>
+                            <span
+                              className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border tabular-nums ${cogs.status.badgeClass}`}
+                            >
+                              {cogs.grossMarginPct}%
+                            </span>
+                          </div>
+                        </td>
+                      )}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {stock.status === 'out' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold">
+                            <AlertTriangle size={11} />
+                            {missingNames.length > 0 ? `Habis: ${missingNames.join(', ')}` : 'Habis'}
+                          </span>
+                        ) : stock.status === 'low' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] text-[11px] font-bold tabular-nums">
+                            Menipis • {stock.maxPortions} {unitLabel}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold tabular-nums">
+                            {stock.maxPortions >= 999
+                              ? 'Tersedia'
+                              : `${stock.maxPortions} ${unitLabel}`}
+                          </span>
+                        )}
+                      </td>
+                      {canEditMenu && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(prod)}
+                              className="px-3 py-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#141414] hover:text-white border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Edit3 size={12} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(prod.id)}
+                              title="Hapus"
+                              className="p-1.5 rounded-lg bg-white hover:bg-red-600 hover:text-white border border-[#E5E5E5] hover:border-red-600 text-red-600 cursor-pointer transition-colors"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredProducts.map((prod, idx) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filteredEntries.map(({ product: prod }, idx) => (
             <MenuCard
               key={prod.id}
               prod={prod}

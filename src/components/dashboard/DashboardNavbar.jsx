@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Store,
   Package,
   Bell,
   BarChart3,
   UtensilsCrossed,
-  ArrowLeft,
+  LogOut,
   QrCode,
   Menu,
   X,
@@ -16,9 +16,21 @@ import {
   CalendarRange,
   ClipboardList,
   LayoutGrid,
-  Warehouse
+  Warehouse,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { canRoleAccessTab, ROLE_META } from '../../utils/roleAccess';
+
+function getInitials(name = '') {
+  const cleaned = String(name || '').trim();
+  if (!cleaned) return 'ST';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}
 
 export default function DashboardNavbar({
   activeTab,
@@ -31,6 +43,7 @@ export default function DashboardNavbar({
   fnbServiceMode = 'dine_in_take_away',
   onBackToLanding,
   userRole = 'superadmin',
+  operatorName = '',
   isSimulationMode = false,
   canSwitchRole = false,
   onSwitchRole,
@@ -40,11 +53,22 @@ export default function DashboardNavbar({
   enterpriseLocations = [],
   activeLocationId = '',
   onSelectEnterpriseLocation,
-  enterprisePendingCount = 0
+  enterprisePendingCount = 0,
+  isCollapsed = false,
+  onToggleCollapse
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const isStarter = subscriptionPlan === 'starter';
   const isEnterprise = subscriptionPlan === 'enterprise';
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
 
   const navSections = [
     {
@@ -159,90 +183,143 @@ export default function DashboardNavbar({
     }))
     .filter((section) => section.items.length > 0);
 
+  const activeNavItem = visibleSections
+    .flatMap((section) => section.items)
+    .find((item) => item.id === activeTab);
+
   const planLabels = {
-    starter: { name: 'Starter', desc: 'Kasir & Menu Dasar' },
-    pro: { name: 'Pro / Business', desc: 'Stok Resep Otomatis' },
-    enterprise: { name: 'Enterprise', desc: 'Banyak Cabang' }
+    starter: { name: 'Starter', short: 'Starter', desc: 'Kasir & Menu Dasar' },
+    pro: { name: 'Pro', short: 'Pro', desc: 'Stok Resep Otomatis' },
+    enterprise: { name: 'Enterprise', short: 'Enterprise', desc: 'Kelola Banyak Cabang' }
+  };
+
+  const mobileRoleNames = {
+    superadmin: 'Admin',
+    kasir: 'Kasir',
+    waiter: 'Pelayan',
+    stocker: 'Gudang',
+    finance: 'Keuangan'
   };
 
   const roleLabels = ROLE_META;
+  const activeRoleLabel = roleLabels[userRole]?.label || userRole;
+  const activePlan = planLabels[subscriptionPlan] || planLabels.pro;
+  const displayName =
+    !isSimulationMode && String(operatorName || '').trim()
+      ? String(operatorName).trim()
+      : activeRoleLabel;
+  const displayInitials = getInitials(displayName);
 
   return (
     <>
-      {/* Top Mobile Bar & Hamburger Button */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-zinc-200 px-3.5 sm:px-4 flex items-center justify-between gap-2 z-30 shadow-sm">
-        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+      {/* Top Mobile Bar — Fixed di atas untuk layar HP & Tablet */}
+      <header className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md border-b border-[#E5E5E5] px-3.5 sm:px-4 flex items-center justify-between gap-2.5 z-30">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <img src="/logo-stocko.png" alt="Stocko Logo" className="w-8 h-8 object-contain shrink-0" />
-          <span className="font-extrabold text-base text-[#141414] tracking-tight shrink-0">
-            Stocko<span className="text-[#F59E0B]">.</span>
-          </span>
-          {userRole === 'stocker' ? (
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider bg-[#141414] text-[#F59E0B] px-2.5 py-0.5 rounded-full truncate">
-              ROLE: INVENTORY
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="font-extrabold text-base text-[#141414] tracking-tight shrink-0">
+              Stocko<span className="text-[#F59E0B]">.</span>
             </span>
-          ) : userRole === 'finance' ? (
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider bg-[#141414] text-[#F59E0B] px-2.5 py-0.5 rounded-full truncate">
-              ROLE: FINANCE
-            </span>
-          ) : (
-            <span className="font-mono text-[10px] font-bold uppercase bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-2 py-0.5 rounded-full truncate">
-              {planLabels[subscriptionPlan]?.name}
-            </span>
-          )}
+            {activeNavItem && (
+              <>
+                <span className="text-zinc-300 text-sm shrink-0">/</span>
+                <span className="text-xs font-semibold text-[#52525B] truncate">
+                  {activeNavItem.label}
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className="w-11 h-11 shrink-0 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 rounded-xl flex items-center justify-center text-[#141414] cursor-pointer active:scale-95 transition-all"
-          aria-label="Toggle Menu"
-        >
-          {isOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden sm:inline-flex items-center text-[11px] font-bold bg-[#FAFAFA] text-[#141414] border border-[#E5E5E5] px-2.5 py-1 rounded-lg">
+            {mobileRoleNames[userRole] || activeRoleLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsOpen(!isOpen)}
+            className="w-10 h-10 shrink-0 bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] rounded-xl flex items-center justify-center text-[#141414] cursor-pointer active:scale-95 transition-all"
+            aria-label={isOpen ? 'Tutup Menu' : 'Buka Menu'}
+            aria-expanded={isOpen}
+          >
+            {isOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
+        </div>
+      </header>
 
       {/* Backdrop Overlay Gelap di Mobile */}
       {isOpen && (
         <div
           onClick={() => setIsOpen(false)}
-          className="lg:hidden fixed inset-0 bg-zinc-950/40 z-40 transition-opacity"
+          className="lg:hidden fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px] z-40 transition-opacity"
+          aria-hidden="true"
         />
       )}
 
-      {/* Sidebar Utama */}
+      {/* Sidebar Utama — Arsitektur Fixed 3-Zona (Header Tetap • Menu Scroll • Akun & Keluar Tetap) */}
       <aside
-        className={`w-72 bg-white border-r border-[#E5E5E5] flex flex-col justify-between p-4 shrink-0 fixed top-0 left-0 h-screen z-50 select-none transition-transform duration-300 ease-in-out overflow-y-auto hide-scrollbar ${
-          isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        className={`bg-white border-r border-[#E5E5E5] flex flex-col shrink-0 fixed top-0 left-0 h-[100dvh] z-50 select-none transition-[width,transform] duration-200 ease-out overflow-hidden ${
+          isCollapsed ? 'w-72 lg:w-[76px]' : 'w-72 lg:w-64'
+        } ${isOpen ? 'translate-x-0 shadow-2xl lg:shadow-none' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div className="space-y-4">
-          {/* Brand Header (Desktop & Mobile Drawer) */}
-          <div className="flex items-center justify-between px-1.5 pt-0.5 pb-3 border-b border-zinc-100">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <img src="/logo-stocko.png" alt="Stocko Logo" className="w-9 h-9 object-contain shrink-0" />
-              <div className="min-w-0">
-                <span className="font-extrabold text-lg text-[#141414] tracking-tight block leading-none">
+        {/* ZONA 1: Header Brand Tetap (Fixed Top) */}
+        <div
+          className={`shrink-0 border-b border-[#E5E5E5] bg-white flex items-center ${
+            isCollapsed
+              ? 'h-16 px-4 justify-between gap-2 lg:h-auto lg:py-3.5 lg:px-2 lg:flex-col lg:justify-center lg:gap-2.5'
+              : 'h-16 px-4 justify-between gap-2'
+          }`}
+        >
+          <div className={`flex items-center gap-2.5 min-w-0 ${isCollapsed ? 'lg:justify-center' : ''}`}>
+            <img src="/logo-stocko.png" alt="Stocko Logo" className="w-8 h-8 object-contain shrink-0" />
+            <div className={`min-w-0 ${isCollapsed ? 'lg:hidden' : ''}`}>
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold text-[17px] text-[#141414] tracking-tight leading-none">
                   Stocko<span className="text-[#F59E0B]">.</span>
                 </span>
-                <span className="font-mono text-[10px] font-medium text-[#52525B] mt-1 block truncate">
-                  {planLabels[subscriptionPlan]?.desc}
+                <span className="font-mono text-[9px] font-bold uppercase tracking-wider bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-1.5 py-0.5 rounded-md leading-none shrink-0">
+                  {activePlan.short}
                 </span>
               </div>
+              <span className="text-[11px] font-medium text-[#52525B] mt-1 block truncate leading-none">
+                {activePlan.desc}
+              </span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="lg:hidden w-8 h-8 rounded-lg border border-zinc-200 bg-[#FAFAFA] flex items-center justify-center text-[#52525B] hover:text-[#141414] cursor-pointer"
-              aria-label="Tutup Menu"
-            >
-              <X size={16} />
-            </button>
           </div>
 
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title={isCollapsed ? 'Perlebar Sidebar' : 'Perkecil Sidebar'}
+              aria-label={isCollapsed ? 'Perlebar Sidebar' : 'Perkecil Sidebar'}
+              className={`hidden lg:flex rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] hover:bg-[#141414] hover:border-[#141414] text-[#52525B] hover:text-[#F59E0B] items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                isCollapsed ? 'w-10 h-8' : 'w-8 h-8'
+              }`}
+            >
+              {isCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            className="lg:hidden w-8 h-8 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] hover:bg-zinc-100 flex items-center justify-center text-[#52525B] hover:text-[#141414] cursor-pointer shrink-0 transition-colors"
+            aria-label="Tutup Menu"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* ZONA 2: Area Navigasi Tengah (Hanya bagian ini yang scroll) */}
+        <div
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain hide-scrollbar space-y-4 ${
+            isCollapsed ? 'px-3 py-3.5 lg:px-2 lg:py-3' : 'px-3 py-3.5'
+          }`}
+        >
           {/* Simulasi Switcher Role (HANYA MODE SIMULASI) */}
           {isSimulationMode && canSwitchRole && onSwitchRole && (
-            <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-2">
+            <div className={`bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-2 ${isCollapsed ? 'lg:hidden' : ''}`}>
               <div className="flex items-center justify-between px-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] flex items-center gap-1.5">
                   <Users size={12} className="text-[#D97706]" /> Tampilan Role
@@ -255,6 +332,9 @@ export default function DashboardNavbar({
                 {[
                   { id: 'superadmin', label: 'Admin' },
                   { id: 'kasir', label: 'Kasir' },
+                  ...(businessType === 'fnb' && fnbServiceMode !== 'take_away_only'
+                    ? [{ id: 'waiter', label: 'Waiter' }]
+                    : []),
                   { id: 'stocker', label: 'Stocker', lockedInStarter: isStarter },
                   { id: 'finance', label: 'Finance' }
                 ].map((r) => {
@@ -350,13 +430,13 @@ export default function DashboardNavbar({
           {!isSimulationMode &&
             isEnterprise &&
             (userRole === 'stocker' || userRole === 'kasir' || userRole === 'finance') && (
-              <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-1">
+              <div className={`bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2.5 space-y-0.5 ${isCollapsed ? 'lg:hidden' : ''}`}>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] block">
-                  {userRole === 'stocker' ? 'Penempatan Stocker Aktif' : 'Cabang Tugas Aktif'}
+                  {userRole === 'stocker' ? 'Penempatan Gudang' : 'Cabang Tugas'}
                 </span>
-                <p className="text-xs font-extrabold text-[#141414]">
+                <p className="text-xs font-bold text-[#141414] truncate">
                   {userRole === 'stocker' && activeLocationType === 'warehouse'
-                    ? 'Gudang Pusat (Warehouse)'
+                    ? 'Gudang Pusat'
                     : enterpriseLocations.find((l) => l.id === activeLocationId)?.name ||
                       'Cabang Outlet'}
                 </p>
@@ -365,7 +445,7 @@ export default function DashboardNavbar({
 
           {/* Simulasi Switcher Paket Langganan (HANYA MODE SIMULASI) */}
           {isSimulationMode && setSubscriptionPlan && (
-            <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-2">
+            <div className={`bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-3 space-y-2 ${isCollapsed ? 'lg:hidden' : ''}`}>
               <div className="flex items-center justify-between px-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] flex items-center gap-1.5">
                   <SlidersHorizontal size={12} className="text-[#D97706]" /> Paket Aktif
@@ -400,25 +480,20 @@ export default function DashboardNavbar({
             </div>
           )}
 
-          {/* Ringkasan Paket Langganan Ringkas (KHUSUS AKUN ASLI / TERDAFTAR) */}
-          {!isSimulationMode && (
-            <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                Paket Aktif
-              </span>
-              <span className="font-mono text-[10px] font-extrabold uppercase bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-2.5 py-0.5 rounded-full shrink-0">
-                {planLabels[subscriptionPlan]?.name || subscriptionPlan}
-              </span>
-            </div>
-          )}
-
           {/* Navigasi Menu Terstruktur per Kategori */}
-          <nav className="space-y-4 pt-0.5" aria-label="Menu Utama">
-            {visibleSections.map((section) => (
+          <nav className={isCollapsed ? 'space-y-4 lg:space-y-2' : 'space-y-4'} aria-label="Menu Utama">
+            {visibleSections.map((section, sIdx) => (
               <div key={section.title} className="space-y-1">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400 px-3 pb-1">
+                <p
+                  className={`text-[10px] font-bold uppercase tracking-[0.12em] text-zinc-400 px-2.5 pb-1 ${
+                    isCollapsed ? 'lg:hidden' : ''
+                  }`}
+                >
                   {section.title}
                 </p>
+                {isCollapsed && sIdx > 0 && (
+                  <div className="hidden lg:block w-7 h-px bg-[#E5E5E5] mx-auto my-2" />
+                )}
 
                 {section.items.map((item) => {
                   const Icon = item.icon;
@@ -430,35 +505,51 @@ export default function DashboardNavbar({
                       key={item.id}
                       type="button"
                       title={item.label}
+                      aria-label={item.label}
+                      aria-current={isActive ? 'page' : undefined}
                       onClick={() => {
                         setActiveTab(item.id);
                         setIsOpen(false);
                       }}
-                      className={`w-full group px-3 py-2 rounded-xl text-[13px] text-left transition-all duration-200 flex items-center justify-between gap-2 cursor-pointer relative active:scale-[0.98] ${
+                      className={`group rounded-xl text-[13px] text-left transition-colors duration-150 flex items-center cursor-pointer relative active:scale-[0.98] ${
+                        isCollapsed
+                          ? 'w-full px-3 py-2.5 justify-between gap-2.5 lg:w-11 lg:h-10 lg:mx-auto lg:px-0 lg:py-0 lg:justify-center'
+                          : 'w-full px-3 py-2.5 justify-between gap-2.5'
+                      } ${
                         isActive
-                          ? 'bg-[#141414] text-white font-bold shadow-sm'
-                          : 'text-[#52525B] hover:text-[#141414] hover:bg-[#FAFAFA] font-semibold'
+                          ? 'bg-[#141414] text-white font-semibold'
+                          : 'text-[#52525B] hover:text-[#141414] hover:bg-[#FAFAFA] font-medium'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div
+                        className={`flex items-center min-w-0 ${
+                          isCollapsed ? 'gap-2.5 flex-1 lg:flex-none lg:gap-0 lg:justify-center' : 'gap-2.5 flex-1'
+                        }`}
+                      >
                         <div
                           className={`shrink-0 transition-colors ${
                             isActive ? 'text-[#F59E0B]' : 'text-zinc-400 group-hover:text-[#141414]'
                           }`}
                         >
-                          <Icon size={16} strokeWidth={isActive ? 2.4 : 2} />
+                          <Icon size={isCollapsed ? 18 : 16} strokeWidth={isActive ? 2.3 : 1.9} />
                         </div>
                         <span
                           className={`tracking-tight truncate leading-snug ${
                             isLocked && !isActive ? 'opacity-70' : ''
-                          }`}
+                          } ${isCollapsed ? 'lg:hidden' : ''}`}
                         >
                           {item.label}
                         </span>
                       </div>
 
+                      {isCollapsed && item.count > 0 && (
+                        <span className="hidden lg:flex absolute top-0.5 right-0.5 bg-red-600 text-white text-[9px] font-bold min-w-[16px] h-[16px] px-1 rounded-full items-center justify-center tabular-nums ring-2 ring-white">
+                          {item.count > 99 ? '99+' : item.count}
+                        </span>
+                      )}
+
                       {(isLocked || item.count > 0) && (
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className={`flex items-center gap-1.5 shrink-0 ${isCollapsed ? 'lg:hidden' : ''}`}>
                           {isLocked ? (
                             <span
                               className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-md inline-flex items-center gap-0.5 border ${
@@ -471,8 +562,8 @@ export default function DashboardNavbar({
                             </span>
                           ) : (
                             item.count > 0 && (
-                              <span className="bg-red-600 text-white text-[10px] font-bold min-w-[18px] h-[18px] px-1.5 rounded-full flex items-center justify-center">
-                                {item.count}
+                              <span className="bg-red-600 text-white text-[10px] font-bold min-w-[18px] h-[18px] px-1.5 rounded-full flex items-center justify-center tabular-nums">
+                                {item.count > 99 ? '99+' : item.count}
                               </span>
                             )
                           )}
@@ -486,30 +577,61 @@ export default function DashboardNavbar({
           </nav>
         </div>
 
-        {/* Bagian Bawah: Info Sesi Aktif & Tombol Keluar / Beranda */}
-        <div className="pt-3.5 border-t border-[#E5E5E5] mt-4 space-y-2.5">
-          <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#52525B] block">
-                Sesi Aktif
-              </span>
-              <span className="text-xs font-extrabold text-[#141414] block truncate">
-                {roleLabels[userRole]?.label || userRole}
-              </span>
+        {/* ZONA 3: Dock Akun & Tombol Keluar Tetap (Fixed Bottom — tidak pernah ikut ter-scroll) */}
+        <div
+          className={`shrink-0 border-t border-[#E5E5E5] bg-[#FAFAFA] ${
+            isCollapsed ? 'p-3 lg:p-2.5' : 'p-3'
+          }`}
+        >
+          {/* Mode Lebar & Mobile Drawer */}
+          <div className={`space-y-2.5 ${isCollapsed ? 'lg:hidden' : ''}`}>
+            <div className="flex items-center gap-2.5 px-1">
+              <div
+                aria-hidden="true"
+                className="w-9 h-9 rounded-xl bg-[#141414] text-[#F59E0B] font-extrabold text-xs tracking-wide flex items-center justify-center shrink-0"
+              >
+                {displayInitials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-bold text-[#141414] truncate leading-tight">
+                  {displayName}
+                </p>
+                <p className="text-[11px] font-medium text-[#52525B] truncate leading-tight mt-0.5">
+                  {activeRoleLabel} • {activePlan.short}
+                </p>
+              </div>
             </div>
-            <span className="font-mono text-[9px] font-bold uppercase bg-white border border-[#E5E5E5] text-[#52525B] px-2 py-0.5 rounded-md shrink-0">
-              {roleLabels[userRole]?.badge || 'Staff'}
-            </span>
+
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="w-full h-9 px-3 rounded-xl bg-white border border-[#E5E5E5] text-[#52525B] hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+            >
+              <LogOut size={14} className="shrink-0" />
+              <span>Keluar</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onBackToLanding}
-            className="w-full group bg-white hover:bg-[#141414] text-[#141414] hover:text-white py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer border border-[#E5E5E5]"
-          >
-            <ArrowLeft size={14} className="transition-transform group-hover:-translate-x-1" />
-            <span>Keluar ke Beranda</span>
-          </button>
+          {/* Mode Ringkas Desktop (Icon Rail) */}
+          {isCollapsed && (
+            <div className="hidden lg:flex flex-col items-center gap-2">
+              <div
+                title={`${displayName} (${activeRoleLabel} • ${activePlan.short})`}
+                className="w-10 h-10 rounded-xl bg-[#141414] text-[#F59E0B] font-extrabold text-xs tracking-wide flex items-center justify-center cursor-default"
+              >
+                {displayInitials}
+              </div>
+              <button
+                type="button"
+                onClick={onBackToLanding}
+                title="Keluar"
+                aria-label="Keluar"
+                className="w-10 h-10 rounded-xl bg-white border border-[#E5E5E5] text-[#52525B] hover:bg-red-50 hover:border-red-200 hover:text-red-700 flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+              >
+                <LogOut size={16} />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
     </>

@@ -170,29 +170,29 @@ export default function AlertsModule({
   return (
     <div className="space-y-6 pb-16">
       {/* 1. Header Editorial */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 pb-5 border-b border-zinc-200">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#141414]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
             {isRetail ? 'Peringatan Stok & Kedaluwarsa Produk' : 'Peringatan Bahan Gudang'}
           </h1>
-          <p className="text-[#52525B] text-[13px] font-medium mt-1">
+          <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
             {isRetail
               ? 'Pantau produk minimarket/toko yang stoknya menipis, habis, atau mendekati tanggal kedaluwarsa.'
               : 'Pantau bahan baku yang stoknya menipis, mendekati kedaluwarsa, atau sudah lewat tanggal simpan.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {enrichedAlerts.length > 0 && (
-            <span className="bg-red-50 text-red-700 border border-red-200 font-mono text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-2">
-              <AlertTriangle size={14} /> {enrichedAlerts.length} Isu Aktif
+            <span className="bg-red-50 text-red-700 border border-red-200 font-mono text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-2 whitespace-nowrap tabular-nums">
+              <AlertTriangle size={14} /> {enrichedAlerts.length} Perlu Dicek
             </span>
           )}
           {setActiveTab && (
             <button
               type="button"
               onClick={handleOpenInventory}
-              className="bg-[#141414] hover:bg-zinc-800 text-white text-xs font-bold px-4 py-2 rounded-xl inline-flex items-center gap-2 cursor-pointer transition-colors"
+              className="bg-[#141414] hover:bg-zinc-800 text-white text-xs font-bold px-4 py-2 rounded-xl inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
             >
               <span>{isRetail ? 'Kelola Stok Produk' : 'Kelola di Gudang'}</span>
               <ArrowRight size={14} className="text-[#F59E0B]" />

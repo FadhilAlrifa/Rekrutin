@@ -1,6 +1,7 @@
 export const ROLE_IDS = {
   SUPERADMIN: 'superadmin',
   KASIR: 'kasir',
+  WAITER: 'waiter',
   STOCKER: 'stocker',
   FINANCE: 'finance'
 };
@@ -19,10 +20,19 @@ export const ROLE_META = {
     id: 'kasir',
     label: 'Kasir',
     fullLabel: 'Kasir (POS)',
-    badge: 'POS & Menu',
-    shortDesc: 'Transaksi POS',
+    badge: 'POS & Meja',
+    shortDesc: 'Transaksi POS & Bill',
     accessSummary:
-      'Fokus operasional kasir (POS), transaksi harian, antrean dapur/open bill, serta pengelolaan daftar menu.'
+      'Fokus pelayanan kasir (POS), daftar bill, nota coret, pembatalan, pantau denah meja, serta pengelolaan daftar menu.'
+  },
+  waiter: {
+    id: 'waiter',
+    label: 'Waiter',
+    fullLabel: 'Waiter / Pelayan',
+    badge: 'Denah Meja',
+    shortDesc: 'Cek & bersihkan meja',
+    accessSummary:
+      'Fokus lapangan restoran: memantau & memperbarui status meja (Terisi, Perlu Dibersihkan, Tersedia, Pindah Meja) serta mengelola antrean tamu (Waitlist). Tidak memiliki akses pembayaran kasir, laporan keuangan, maupun gudang.'
   },
   stocker: {
     id: 'stocker',
@@ -84,6 +94,10 @@ export function getAllowedTabsForRole(
       : ['pos', 'menu-management'];
   }
 
+  if (role === 'waiter') {
+    return supportsDineInTables ? ['tables'] : ['pos'];
+  }
+
   if (role === 'stocker') {
     if (isEnterprise) {
       return ['warehouse', 'alerts'];
@@ -104,9 +118,14 @@ export function canRoleAccessTab(role, tabId, options = {}) {
 
 export function getDefaultTabForRole(
   role,
-  { businessType = 'fnb', subscriptionPlan = 'pro' } = {}
+  { businessType = 'fnb', fnbServiceMode = 'dine_in_take_away', subscriptionPlan = 'pro' } = {}
 ) {
   if (role === 'finance') return 'reporting';
+  if (role === 'waiter') {
+    const supportsDineInTables =
+      businessType === 'fnb' && fnbServiceMode !== 'take_away_only';
+    return supportsDineInTables ? 'tables' : 'pos';
+  }
   if (role === 'stocker') {
     if (subscriptionPlan === 'enterprise') return 'warehouse';
     return businessType === 'retail' ? 'menu-management' : 'inventory';

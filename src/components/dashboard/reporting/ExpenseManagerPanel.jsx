@@ -193,7 +193,7 @@ export default function ExpenseManagerPanel({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div>
                 <label className="block text-[11px] font-bold text-[#52525B] mb-1.5 flex items-center gap-1">
                   <Calendar size={12} className="text-[#D97706]" /> Tanggal <span className="text-red-600">*</span>

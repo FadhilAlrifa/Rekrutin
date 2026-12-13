@@ -10,6 +10,7 @@ import {
   ReceiptText,
   Package,
   Landmark,
+  Utensils,
   Eye,
   EyeOff,
   RefreshCw,
@@ -44,12 +45,22 @@ const LOGIN_ROLES = [
   {
     id: 'kasir',
     label: 'Kasir',
-    desc: 'Transaksi POS',
-    fullDesc: 'Transaksi POS',
+    desc: 'POS & Bill',
+    fullDesc: 'Transaksi POS & Open Bill',
     inputLabel: 'Username / Email Kasir',
     placeholder: 'Contoh: budi_kasir',
     inputType: 'text',
     icon: ReceiptText
+  },
+  {
+    id: 'waiter',
+    label: 'Waiter',
+    desc: 'Denah meja',
+    fullDesc: 'Status meja & antrean',
+    inputLabel: 'Username / Email Waiter',
+    placeholder: 'Contoh: siti_waiter',
+    inputType: 'text',
+    icon: Utensils
   },
   {
     id: 'stocker',
@@ -257,7 +268,7 @@ export default function Login({
       </header>
 
       {/* KONTEN UTAMA (posisi top stabil agar header tidak bergeser saat state berubah) */}
-      <main className="flex-1 w-full max-w-[500px] mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-8">
+      <main className="flex-1 w-full max-w-[540px] mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-8">
         <motion.div
           initial="hidden"
           animate="show"
@@ -301,7 +312,7 @@ export default function Login({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-stretch">
               {LOGIN_ROLES.map((roleItem) => {
                 const active = selectedRole === roleItem.id;
                 const Icon = roleItem.icon;
@@ -310,7 +321,7 @@ export default function Login({
                     key={roleItem.id}
                     type="button"
                     onClick={() => handleSelectRole(roleItem.id)}
-                    className={`h-[88px] sm:h-[96px] p-2.5 rounded-2xl border-2 text-center transition-colors duration-150 cursor-pointer flex flex-col items-center justify-center gap-2 ${
+                    className={`h-[84px] sm:h-[92px] p-2 rounded-2xl border-2 text-center transition-colors duration-150 cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
                       active
                         ? 'bg-[#FEF3C7]/45 border-[#F59E0B] text-[#141414] shadow-sm'
                         : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:border-zinc-300 hover:bg-white'

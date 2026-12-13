@@ -126,7 +126,7 @@ export default function MenuEngineeringMatrix({
             Belum ada data transaksi untuk menampilkan grafik perbandingan volume vs profit.
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 pt-2">
+          <div className="flex items-stretch gap-2.5 overflow-x-auto hide-scrollbar pb-1 lg:grid lg:grid-cols-7 lg:overflow-visible pt-2">
             {analysis.trendSeries.map((day) => {
               const qtyPct = Math.max(10, Math.round((day.qtySold / maxTrendQty) * 100));
               const profitPct = Math.max(10, Math.round((Math.max(0, day.totalProfit) / maxTrendProfit) * 100));
@@ -134,7 +134,7 @@ export default function MenuEngineeringMatrix({
               return (
                 <div
                   key={day.dateLabel}
-                  className="bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3 flex flex-col justify-between gap-3"
+                  className="min-w-[104px] lg:min-w-0 shrink-0 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3 flex flex-col justify-between gap-3"
                 >
                   <div className="h-28 flex items-end justify-center gap-2 pt-2">
                     <div className="flex flex-col items-center h-full justify-end flex-1">

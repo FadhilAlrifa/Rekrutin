@@ -182,57 +182,57 @@ export default function AuditTrailModule({
   return (
     <div className="space-y-6 pb-16">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b border-zinc-200">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#141414]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
             Catatan Aktivitas &amp; Riwayat
           </h1>
-          <p className="text-[#52525B] text-[13px] font-medium mt-1">
+          <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
             Pantau setiap transaksi kasir, keluar-masuk stok gudang, revisi nota, dan pembatalan lengkap dengan <strong>nama lengkap petugasnya</strong>.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
           {onRefresh && (
             <button
               type="button"
               onClick={onRefresh}
               disabled={isRefreshing}
-              className="bg-white hover:bg-zinc-100 border border-zinc-200 text-[#141414] font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              className="bg-white hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
-              Muat Ulang
+              Perbarui
             </button>
           )}
-          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
+          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl overflow-x-auto hide-scrollbar max-w-full">
           <button
             type="button"
             onClick={() => setActiveSubTab('audit')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeSubTab === 'audit'
                 ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
                 : 'text-[#52525B] hover:text-[#141414]'
             }`}
           >
-            <ClipboardList size={14} /> Audit Aktivitas ({filteredAuditLogs.length})
+            <ClipboardList size={14} /> Catatan Aktivitas ({filteredAuditLogs.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('movements')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeSubTab === 'movements'
                 ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
                 : 'text-[#52525B] hover:text-[#141414]'
             }`}
           >
-            <Package size={14} /> Stock Movements ({filteredMovements.length})
+            <Package size={14} /> Keluar-Masuk Stok ({filteredMovements.length})
           </button>
           </div>
         </div>
       </div>
 
       {/* KPI Ringkas Akuntabilitas */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
             Total Jejak Audit

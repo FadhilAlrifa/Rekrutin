@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Lock,
@@ -58,6 +58,9 @@ import {
   setActiveCompanyId,
   getActiveCompanyId,
   fetchOrInitCompanyWorkspace,
+  fetchWorkspaceTableState,
+  saveWorkspaceTableState,
+  subscribeWorkspaceTableState,
   saveWorkspaceBranchPrices,
   updateRetailProductStock,
   fetchRetailPurchasePriceHistory,
@@ -104,15 +107,20 @@ import {
   getRoleLabel
 } from './utils/roleAccess';
 import {
+  DEFAULT_TABLE_ROOMS,
   createDefaultTables,
   createSimulationTablesAndWaitlist,
   normalizeTableMatch,
   findBestMatchingWaitlist,
   getNextQueueCode,
+  getNextTableNumber,
   loadWorkspaceTables,
   saveWorkspaceTables,
   loadWorkspaceWaitlist,
-  saveWorkspaceWaitlist
+  saveWorkspaceWaitlist,
+  loadWorkspaceTableRooms,
+  saveWorkspaceTableRooms,
+  mergeTableRoomsWithTables
 } from './utils/tableQueueEngine';
 import { checkExpiryStatus } from './utils/inventoryStatus';
 import { deductBatchesFefo, restoreBatchesFefo } from './utils/fefoBatchEngine';
@@ -142,6 +150,7 @@ function AppContent() {
   const { showToast } = useNotify();
   const [currentView, setCurrentView] = useState('landing');
   const [activeTab, setActiveTab] = useState('pos');
+  const [sidebarPreference, setSidebarPreference] = useState('auto');
 
   const [products, setProducts] = useState([]);
   const [ingredients, setIngredients] = useState([]);
@@ -167,6 +176,14 @@ function AppContent() {
   const [staffProfiles, setStaffProfiles] = useState([]);
   const [tables, setTables] = useState(() => createDefaultTables());
   const [waitlist, setWaitlist] = useState([]);
+  const [tableRooms, setTableRooms] = useState(() => [...DEFAULT_TABLE_ROOMS]);
+  const [activeCompanyId, setActiveCompanyIdState] = useState(() => getActiveCompanyId() || '');
+  const [tableSyncMeta, setTableSyncMeta] = useState({ syncing: false, lastSyncedAt: null });
+  const tablesRef = useRef(tables);
+  const waitlistRef = useRef(waitlist);
+  const tableRoomsRef = useRef(tableRooms);
+  const tableLocalWriteTsRef = useRef(0);
+  const isSyncingTablesRef = useRef(false);
   const [posTableDraft, setPosTableDraft] = useState('');
   const [isRefreshingAudit, setIsRefreshingAudit] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
@@ -187,6 +204,18 @@ function AppContent() {
     currentViewRef.current = currentView;
   }, [currentView]);
 
+  useEffect(() => {
+    tablesRef.current = tables;
+  }, [tables]);
+
+  useEffect(() => {
+    waitlistRef.current = waitlist;
+  }, [waitlist]);
+
+  useEffect(() => {
+    tableRoomsRef.current = tableRooms;
+  }, [tableRooms]);
+
   const refreshAuditData = async () => {
     setIsRefreshingAudit(true);
     clearUnavailableTablesCache();
@@ -200,6 +229,68 @@ function AppContent() {
     if (staffRes?.success && Array.isArray(staffRes.data)) setStaffProfiles(staffRes.data);
     setIsRefreshingAudit(false);
   };
+
+  const syncTablesAndOrders = useCallback(
+    async ({ silent = true, force = false } = {}) => {
+      if (isSimulationMode) return;
+      const cid = activeCompanyId || getActiveCompanyId();
+      if (!cid) return;
+      if (isSyncingTablesRef.current && !force) return;
+
+      isSyncingTablesRef.current = true;
+      if (!silent) {
+        setTableSyncMeta((prev) => ({ ...prev, syncing: true }));
+      }
+      try {
+        const [remoteTableState, remoteOrders] = await Promise.all([
+          fetchWorkspaceTableState(cid),
+          fetchOrders({ refreshManifest: true })
+        ]);
+
+        const recentlyWroteLocally = new Date().getTime() - tableLocalWriteTsRef.current < 1500;
+        const remoteUpdatedMs = remoteTableState?.updatedAt
+          ? new Date(remoteTableState.updatedAt).getTime()
+          : 0;
+        const shouldApplyRemoteTables =
+          remoteTableState &&
+          Array.isArray(remoteTableState.tables) &&
+          (force ||
+            !recentlyWroteLocally ||
+            (remoteUpdatedMs > 0 && remoteUpdatedMs >= tableLocalWriteTsRef.current));
+
+        if (shouldApplyRemoteTables) {
+          const syncedRooms = mergeTableRoomsWithTables(
+            Array.isArray(remoteTableState.rooms) && remoteTableState.rooms.length > 0
+              ? remoteTableState.rooms
+              : tableRoomsRef.current,
+            remoteTableState.tables
+          );
+          tablesRef.current = remoteTableState.tables;
+          waitlistRef.current = Array.isArray(remoteTableState.waitlist)
+            ? remoteTableState.waitlist
+            : [];
+          tableRoomsRef.current = syncedRooms;
+          setTables(remoteTableState.tables);
+          setWaitlist(waitlistRef.current);
+          setTableRooms(syncedRooms);
+        }
+
+        if (Array.isArray(remoteOrders)) {
+          setOrders(remoteOrders);
+        }
+
+        setTableSyncMeta({
+          syncing: false,
+          lastSyncedAt: new Date().toISOString()
+        });
+      } catch {
+        setTableSyncMeta((prev) => ({ ...prev, syncing: false }));
+      } finally {
+        isSyncingTablesRef.current = false;
+      }
+    },
+    [activeCompanyId, isSimulationMode]
+  );
 
   const [enterpriseLocations, setEnterpriseLocations] = useState([]);
   const [locationStocks, setLocationStocks] = useState([]);
@@ -224,6 +315,9 @@ function AppContent() {
     setActiveTab(tabId);
     if (tabId === 'audit-trail') {
       refreshAuditData();
+    }
+    if ((tabId === 'tables' || tabId === 'pos') && !isSimulationMode) {
+      syncTablesAndOrders({ silent: true });
     }
   };
 
@@ -323,8 +417,16 @@ function AppContent() {
     setExpenses([]);
     setDailySalesRows([]);
     setStaffProfiles([]);
-    setTables(createDefaultTables());
+    const defaultTables = createDefaultTables();
+    const defaultRooms = [...DEFAULT_TABLE_ROOMS];
+    tablesRef.current = defaultTables;
+    waitlistRef.current = [];
+    tableRoomsRef.current = defaultRooms;
+    setTables(defaultTables);
     setWaitlist([]);
+    setTableRooms(defaultRooms);
+    setActiveCompanyIdState('');
+    setTableSyncMeta({ syncing: false, lastSyncedAt: null });
     setPosTableDraft('');
     setEnterpriseLocations([]);
     setBranchPrices({});
@@ -333,23 +435,81 @@ function AppContent() {
   };
 
   const persistTablesState = (updater) => {
-    setTables((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      if (!isSimulationMode) {
-        saveWorkspaceTables(getActiveCompanyId(), next);
+    const prev = tablesRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    tablesRef.current = next;
+    setTables(next);
+    if (!isSimulationMode) {
+      const cid = activeCompanyId || getActiveCompanyId();
+      saveWorkspaceTables(cid, next);
+      if (cid) {
+        tableLocalWriteTsRef.current = new Date().getTime();
+        saveWorkspaceTableState(cid, {
+          tables: next,
+          waitlist: waitlistRef.current,
+          rooms: tableRoomsRef.current,
+          updatedBy: `${currentOperator?.name || 'Staf'} (${userRole})`
+        })
+          .then((res) => {
+            if (res?.updatedAt) {
+              setTableSyncMeta((m) => ({ ...m, lastSyncedAt: res.updatedAt }));
+            }
+          })
+          .catch(() => {});
       }
-      return next;
-    });
+    }
   };
 
   const persistWaitlistState = (updater) => {
-    setWaitlist((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      if (!isSimulationMode) {
-        saveWorkspaceWaitlist(getActiveCompanyId(), next);
+    const prev = waitlistRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    waitlistRef.current = next;
+    setWaitlist(next);
+    if (!isSimulationMode) {
+      const cid = activeCompanyId || getActiveCompanyId();
+      saveWorkspaceWaitlist(cid, next);
+      if (cid) {
+        tableLocalWriteTsRef.current = new Date().getTime();
+        saveWorkspaceTableState(cid, {
+          tables: tablesRef.current,
+          waitlist: next,
+          rooms: tableRoomsRef.current,
+          updatedBy: `${currentOperator?.name || 'Staf'} (${userRole})`
+        })
+          .then((res) => {
+            if (res?.updatedAt) {
+              setTableSyncMeta((m) => ({ ...m, lastSyncedAt: res.updatedAt }));
+            }
+          })
+          .catch(() => {});
       }
-      return next;
-    });
+    }
+  };
+
+  const persistTableRoomsState = (updater) => {
+    const prev = tableRoomsRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    tableRoomsRef.current = next;
+    setTableRooms(next);
+    if (!isSimulationMode) {
+      const cid = activeCompanyId || getActiveCompanyId();
+      saveWorkspaceTableRooms(cid, next);
+      if (cid) {
+        tableLocalWriteTsRef.current = new Date().getTime();
+        saveWorkspaceTableState(cid, {
+          tables: tablesRef.current,
+          waitlist: waitlistRef.current,
+          rooms: next,
+          updatedBy: `${currentOperator?.name || 'Staf'} (${userRole})`
+        })
+          .then((res) => {
+            if (res?.updatedAt) {
+              setTableSyncMeta((m) => ({ ...m, lastSyncedAt: res.updatedAt }));
+            }
+          })
+          .catch(() => {});
+      }
+    }
   };
 
   const syncTableOnOrderCreated = ({ tableNumber, orderChannel, orderId = null, guestName = '' }) => {
@@ -469,6 +629,117 @@ function AppContent() {
 
   const handleDeleteTable = (tableId) => {
     persistTablesState((prev) => prev.filter((t) => t.id !== tableId));
+  };
+
+  const handleAddTableRoom = ({ name, subtitle = '', style = 'indoor', initialTablesCount = 0 }) => {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return false;
+    const exists = tableRoomsRef.current.some(
+      (r) => String(r.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (exists) {
+      showToast({
+        title: `Ruangan "${cleanName}" sudah ada`,
+        message: 'Gunakan nama ruangan atau area lain.',
+        variant: 'warning'
+      });
+      return false;
+    }
+
+    const nowTs = new Date().getTime();
+    const newRoom = {
+      id: `room-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${nowTs}`,
+      name: cleanName,
+      subtitle: String(subtitle || '').trim() || `Area ${cleanName}`,
+      style: style || 'indoor'
+    };
+
+    const nextRooms = [...tableRoomsRef.current, newRoom];
+    tableRoomsRef.current = nextRooms;
+    setTableRooms(nextRooms);
+
+    const countToSeed = Math.max(0, Math.min(8, Number(initialTablesCount) || 0));
+    let nextTables = tablesRef.current;
+    if (countToSeed > 0) {
+      const seeded = [...tablesRef.current];
+      for (let i = 0; i < countToSeed; i += 1) {
+        const sug = getNextTableNumber(seeded, cleanName);
+        seeded.push({
+          id: `tbl-${nowTs}-${i + 1}`,
+          code: sug.code,
+          name: sug.name,
+          area: cleanName,
+          capacity: style === 'vip' ? 6 : 4,
+          status: 'available',
+          guestName: '',
+          partySize: 0,
+          occupiedSince: null,
+          activeOrderId: null,
+          activeOrderIds: [],
+          notes: ''
+        });
+      }
+      nextTables = seeded;
+      tablesRef.current = nextTables;
+      setTables(nextTables);
+    }
+
+    if (!isSimulationMode) {
+      const cid = activeCompanyId || getActiveCompanyId();
+      saveWorkspaceTableRooms(cid, nextRooms);
+      if (countToSeed > 0) saveWorkspaceTables(cid, nextTables);
+      if (cid) {
+        tableLocalWriteTsRef.current = nowTs;
+        saveWorkspaceTableState(cid, {
+          tables: nextTables,
+          waitlist: waitlistRef.current,
+          rooms: nextRooms,
+          updatedBy: `${currentOperator?.name || 'Staf'} (${userRole})`
+        }).catch(() => {});
+      }
+    }
+
+    showToast({
+      title: `Ruangan "${cleanName}" ditambahkan`,
+      message:
+        countToSeed > 0
+          ? `${countToSeed} meja awal otomatis dibuat di ruangan ${cleanName}.`
+          : `Anda dapat langsung menambahkan meja ke ruangan ${cleanName}.`,
+      variant: 'success'
+    });
+    return true;
+  };
+
+  const handleDeleteTableRoom = (roomName) => {
+    const cleanName = String(roomName || '').trim();
+    if (!cleanName) return;
+    const tablesInRoom = tablesRef.current.filter(
+      (t) => String(t.area || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (tablesInRoom.length > 0) {
+      showToast({
+        title: `Ruangan "${cleanName}" masih berisi ${tablesInRoom.length} meja`,
+        message: 'Pindahkan atau hapus meja di ruangan ini terlebih dahulu sebelum menghapus ruangan.',
+        variant: 'warning'
+      });
+      return;
+    }
+    if (tableRoomsRef.current.length <= 1) {
+      showToast({
+        title: 'Minimal harus ada 1 ruangan',
+        message: 'Denah meja membutuhkan setidaknya satu area/ruangan aktif.',
+        variant: 'warning'
+      });
+      return;
+    }
+    persistTableRoomsState((prev) =>
+      prev.filter((r) => String(r.name || '').trim().toLowerCase() !== cleanName.toLowerCase())
+    );
+    showToast({
+      title: `Ruangan "${cleanName}" dihapus`,
+      message: 'Daftar ruangan pada denah meja telah diperbarui.',
+      variant: 'info'
+    });
   };
 
   const handleUpdateTableStatus = (tableId, nextStatus, details = {}) => {
@@ -1114,6 +1385,7 @@ function AppContent() {
       const roleLabels = {
         superadmin: 'Admin',
         kasir: 'Kasir',
+        waiter: 'Waiter',
         stocker: 'Stocker',
         finance: 'Finance'
       };
@@ -1160,6 +1432,7 @@ function AppContent() {
     );
 
     const resolvedCompanyId = profile.companyId || user.user_metadata?.company_id || user.id;
+    setActiveCompanyIdState(resolvedCompanyId);
     const workspace = await fetchOrInitCompanyWorkspace({
       companyId: resolvedCompanyId,
       adminId: profile.role === 'superadmin' ? user.id : resolvedCompanyId,
@@ -1215,19 +1488,21 @@ function AppContent() {
       retailHistoryRes,
       dbTransactions,
       dbDailySales,
-      dbExpenses
+      dbExpenses,
+      dbTableState
     ] = await Promise.all([
       fetchProducts(),
       fetchIngredients(),
       fetchPriceHistory(),
-      fetchOrders(),
+      fetchOrders({ refreshManifest: true }),
       fetchAuditLogs(),
       fetchStockMovements(),
       fetchStaffProfiles(),
       fetchRetailPurchasePriceHistory(),
       fetchTransactions(),
       fetchDailySalesHistory(),
-      fetchExpenses()
+      fetchExpenses(),
+      fetchWorkspaceTableState(resolvedCompanyId)
     ]);
 
     const safeProducts = Array.isArray(dbProducts) ? dbProducts : [];
@@ -1248,8 +1523,28 @@ function AppContent() {
     setTransactions(Array.isArray(dbTransactions) ? dbTransactions : []);
     setExpenses(Array.isArray(dbExpenses) ? dbExpenses : []);
     setDailySalesRows(Array.isArray(dbDailySales) ? dbDailySales : []);
-    setTables(loadWorkspaceTables(resolvedCompanyId));
-    setWaitlist(loadWorkspaceWaitlist(resolvedCompanyId));
+    const initialTables = Array.isArray(dbTableState?.tables)
+      ? dbTableState.tables
+      : loadWorkspaceTables(resolvedCompanyId);
+    const initialWaitlist = Array.isArray(dbTableState?.waitlist)
+      ? dbTableState.waitlist
+      : loadWorkspaceWaitlist(resolvedCompanyId);
+    const initialRooms = mergeTableRoomsWithTables(
+      Array.isArray(dbTableState?.rooms) && dbTableState.rooms.length > 0
+        ? dbTableState.rooms
+        : loadWorkspaceTableRooms(resolvedCompanyId, initialTables),
+      initialTables
+    );
+    tablesRef.current = initialTables;
+    waitlistRef.current = initialWaitlist;
+    tableRoomsRef.current = initialRooms;
+    setTables(initialTables);
+    setWaitlist(initialWaitlist);
+    setTableRooms(initialRooms);
+    setTableSyncMeta({
+      syncing: false,
+      lastSyncedAt: dbTableState?.updatedAt || new Date().toISOString()
+    });
     setPosTableDraft('');
     setStockLogs([]);
     setCurrentOperator({
@@ -1261,7 +1556,7 @@ function AppContent() {
       locationId: profile.locationId || '',
       locationType: profile.locationType || 'outlet',
       shiftActive: true,
-      isAuthenticatedEmployee: ['kasir', 'stocker', 'finance'].includes(profile.role)
+      isAuthenticatedEmployee: ['kasir', 'waiter', 'stocker', 'finance'].includes(profile.role)
     });
 
     if (resolvedPlan === 'enterprise') {
@@ -1517,6 +1812,90 @@ function AppContent() {
       }
     };
   }, []);
+
+  // Sinkronisasi Real-Time Denah Meja, Antrean (Waitlist), & Pesanan (Orders) lintas Kasir, Waiter & Admin
+  useEffect(() => {
+    if (currentView !== 'app' || isSimulationMode || !activeCompanyId) return undefined;
+
+    const unsubscribeRealtime = subscribeWorkspaceTableState(activeCompanyId, (evt) => {
+      if (evt?.source === 'tables' && Array.isArray(evt.tables)) {
+        const remoteUpdatedMs = evt.updatedAt ? new Date(evt.updatedAt).getTime() : Date.now();
+        const recentlyWroteLocally = Date.now() - tableLocalWriteTsRef.current < 1200;
+        if (!recentlyWroteLocally || remoteUpdatedMs >= tableLocalWriteTsRef.current) {
+          const syncedRooms = mergeTableRoomsWithTables(
+            Array.isArray(evt.rooms) && evt.rooms.length > 0 ? evt.rooms : tableRoomsRef.current,
+            evt.tables
+          );
+          tablesRef.current = evt.tables;
+          waitlistRef.current = Array.isArray(evt.waitlist) ? evt.waitlist : [];
+          tableRoomsRef.current = syncedRooms;
+          setTables(evt.tables);
+          setWaitlist(waitlistRef.current);
+          setTableRooms(syncedRooms);
+          setTableSyncMeta((prev) => ({
+            ...prev,
+            lastSyncedAt: evt.updatedAt || new Date().toISOString()
+          }));
+        }
+        return;
+      }
+      syncTablesAndOrders({ silent: true });
+    });
+
+    const isLiveFloorTab =
+      activeTab === 'tables' ||
+      activeTab === 'pos' ||
+      activeTab === 'self-order' ||
+      userRole === 'waiter';
+
+    const pollIntervalMs = isLiveFloorTab ? 5000 : 15000;
+    const pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      syncTablesAndOrders({ silent: true });
+    }, pollIntervalMs);
+
+    const handleStorageSync = (e) => {
+      if (!e?.key) return;
+      if (e.key.includes('stocko_tables_layout_v1:') && e.key.endsWith(`:${activeCompanyId}`)) {
+        const freshTables = loadWorkspaceTables(activeCompanyId);
+        tablesRef.current = freshTables;
+        setTables(freshTables);
+        setTableSyncMeta((prev) => ({ ...prev, lastSyncedAt: new Date().toISOString() }));
+      } else if (
+        e.key.includes('stocko_table_waitlist_v1:') &&
+        e.key.endsWith(`:${activeCompanyId}`)
+      ) {
+        const freshWaitlist = loadWorkspaceWaitlist(activeCompanyId);
+        waitlistRef.current = freshWaitlist;
+        setWaitlist(freshWaitlist);
+        setTableSyncMeta((prev) => ({ ...prev, lastSyncedAt: new Date().toISOString() }));
+      } else if (
+        e.key.includes('stocko_table_rooms_v1:') &&
+        e.key.endsWith(`:${activeCompanyId}`)
+      ) {
+        const freshRooms = loadWorkspaceTableRooms(activeCompanyId, tablesRef.current);
+        tableRoomsRef.current = freshRooms;
+        setTableRooms(freshRooms);
+        setTableSyncMeta((prev) => ({ ...prev, lastSyncedAt: new Date().toISOString() }));
+      }
+    };
+
+    const handleVisibilityRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncTablesAndOrders({ silent: true });
+      }
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+
+    return () => {
+      unsubscribeRealtime?.();
+      clearInterval(pollTimer);
+      window.removeEventListener('storage', handleStorageSync);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+    };
+  }, [currentView, isSimulationMode, activeCompanyId, activeTab, userRole, syncTablesAndOrders]);
 
   const checkExpiryAlert = (dateString) => {
     const status = checkExpiryStatus(dateString);
@@ -2684,6 +3063,7 @@ function AppContent() {
     const roleNames = {
       superadmin: 'Admin',
       kasir: 'Kasir',
+      waiter: 'Waiter / Pelayan',
       stocker: 'Petugas Gudang',
       finance: 'Staf Finance'
     };
@@ -2720,7 +3100,13 @@ function AppContent() {
             : 'outlet'
       })
     ) {
-      setActiveTab(getDefaultTabForRole(nextRole, { businessType, subscriptionPlan }));
+      setActiveTab(
+        getDefaultTabForRole(nextRole, {
+          businessType,
+          fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away',
+          subscriptionPlan
+        })
+      );
     }
   };
 
@@ -3878,6 +4264,14 @@ function AppContent() {
           ? activeTab
           : getDefaultTabForRole(userRole, { businessType, subscriptionPlan });
 
+        const isSidebarCollapsed =
+          sidebarPreference === 'collapsed'
+            ? true
+            : sidebarPreference === 'expanded'
+            ? false
+            : effectiveActiveTab === 'pos' || userRole === 'kasir';
+        const isPosFullWorkspace = effectiveActiveTab === 'pos';
+
         return (
           <motion.div
             key="app"
@@ -3899,6 +4293,7 @@ function AppContent() {
                 businessType={businessType}
                 fnbServiceMode={merchantSettings?.fnbServiceMode || 'dine_in_take_away'}
                 userRole={userRole}
+                operatorName={currentOperator?.name || ''}
                 isSimulationMode={isSimulationMode}
                 canSwitchRole={isSimulationMode}
                 onSwitchRole={isSimulationMode ? handleSwitchSimulationRole : undefined}
@@ -3921,6 +4316,10 @@ function AppContent() {
                         (t) =>
                           t.status === 'in_transit' || t.status === 'discrepancy_pending'
                       ).length
+                }
+                isCollapsed={isSidebarCollapsed}
+                onToggleCollapse={() =>
+                  setSidebarPreference(isSidebarCollapsed ? 'expanded' : 'collapsed')
                 }
                 onBackToLanding={async () => {
                   if (activeSessionIdRef.current) {
@@ -3949,13 +4348,25 @@ function AppContent() {
 
               {/* Konten Utama */}
               <main
-                className={`flex-1 min-w-0 w-full min-h-screen transition-all duration-300 ${
+                className={`flex-1 min-w-0 w-full transition-all duration-200 ${
                   activeTab === 'self-order' && subscriptionPlan !== 'starter'
-                    ? 'p-0 ml-0'
-                    : 'p-4 sm:p-6 md:p-10 pt-20 lg:pt-8 lg:ml-72'
+                    ? 'min-h-screen p-0 ml-0'
+                    : isPosFullWorkspace
+                    ? `min-h-screen lg:h-screen lg:overflow-hidden pt-16 lg:pt-0 ${
+                        isSidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-64'
+                      }`
+                    : `min-h-screen p-3.5 sm:p-5 md:p-6 lg:p-7 xl:p-8 pt-20 lg:pt-7 ${
+                        isSidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-64'
+                      }`
                 }`}
               >
-                <div className="max-w-7xl mx-auto w-full min-w-0 space-y-6">
+                <div
+                  className={
+                    isPosFullWorkspace
+                      ? 'w-full min-w-0 lg:h-full lg:flex lg:flex-col'
+                      : 'max-w-7xl mx-auto w-full min-w-0 space-y-6'
+                  }
+                >
                   {/* BAR KHUSUS PAKET ENTERPRISE: HANYA UNTUK ADMIN (SUPERADMIN) */}
                   {subscriptionPlan === 'enterprise' &&
                     userRole === 'superadmin' &&
@@ -3963,7 +4374,9 @@ function AppContent() {
                     <motion.div
                       initial={{ opacity: 0, y: -10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      className="bg-[#111111] text-[#FAFAFA] rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-zinc-800 shadow-sm"
+                      className={`bg-[#111111] text-[#FAFAFA] rounded-2xl px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-zinc-800 shadow-sm ${
+                        isPosFullWorkspace ? 'mx-4 mt-3 shrink-0' : ''
+                      }`}
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
@@ -4017,14 +4430,18 @@ function AppContent() {
                     subscriptionPlan !== 'starter' && (() => {
                       const topReminder = activeHolidayReminders[0];
                       return (
-                        <div className="bg-white border-2 border-[#F59E0B] rounded-2xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
-                          <div className="flex items-start gap-3.5">
+                        <div
+                          className={`bg-white border-2 border-[#F59E0B] rounded-2xl px-4 sm:px-5 py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3 shadow-sm ${
+                            isPosFullWorkspace ? 'mx-4 mt-3 shrink-0' : ''
+                          }`}
+                        >
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
                               <CalendarClock size={20} />
                             </div>
-                            <div className="space-y-1">
+                            <div className="space-y-1 min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-[#F59E0B] text-[#141414]">
+                                <span className="font-mono text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-[#F59E0B] text-[#141414] whitespace-nowrap">
                                   {topReminder.countdownBadge} Menuju Hari H
                                 </span>
                                 <span className="text-xs sm:text-sm font-extrabold text-[#141414]">
@@ -4040,11 +4457,11 @@ function AppContent() {
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
                             <button
                               type="button"
                               onClick={() => setSelectedReminderEvent(topReminder)}
-                              className="px-3.5 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              className="px-3.5 py-2 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                             >
                               <History size={13} className="text-[#D97706]" />
                               Lihat Tahun Lalu
@@ -4053,7 +4470,7 @@ function AppContent() {
                               <button
                                 type="button"
                                 onClick={() => setActiveTab('inventory')}
-                                className="px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+                                className="px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
                               >
                                 Cek Harga Bahan <ArrowRight size={13} />
                               </button>
@@ -4062,7 +4479,7 @@ function AppContent() {
                               type="button"
                               onClick={() => setDismissedReminderBanner(true)}
                               aria-label="Tutup banner pengingat hari besar"
-                              className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-[#141414] flex items-center justify-center cursor-pointer transition-colors"
+                              className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-[#141414] flex items-center justify-center cursor-pointer transition-colors shrink-0"
                             >
                               <X size={15} />
                             </button>
@@ -4118,7 +4535,11 @@ function AppContent() {
                   {subscriptionPlan === 'starter' &&
                     starterLowStockProducts.length > 0 &&
                     (userRole === 'superadmin' || userRole === 'kasir') && (
-                      <div className="bg-[#FEF3C7] border border-[#FDE68A] rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div
+                        className={`bg-[#FEF3C7] border border-[#FDE68A] rounded-2xl px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isPosFullWorkspace ? 'mx-4 mt-3 shrink-0' : ''
+                        }`}
+                      >
                         <div className="flex items-start sm:items-center gap-3">
                           <div className="w-9 h-9 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
                             <AlertTriangle size={18} />
@@ -4249,10 +4670,11 @@ function AppContent() {
                   <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
                     <motion.div
                       key={`${effectiveActiveTab}-${subscriptionPlan}`}
-                      initial={{ opacity: 0, y: 15 }}
+                      initial={{ opacity: 0, y: isPosFullWorkspace ? 0 : 12 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -15 }}
-                      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                      exit={{ opacity: 0, y: isPosFullWorkspace ? 0 : -12 }}
+                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                      className={isPosFullWorkspace ? 'flex-1 min-h-0 lg:flex lg:flex-col' : undefined}
                     >
                       {effectiveActiveTab === 'pos' &&
                         canRoleAccessTab(userRole, 'pos', {
@@ -4304,9 +4726,12 @@ function AppContent() {
                           <TableQueueModule
                             tables={tables}
                             waitlist={waitlist}
+                            rooms={tableRooms}
                             orders={orders}
                             merchantSettings={merchantSettings}
                             userRole={userRole}
+                            onAddRoom={handleAddTableRoom}
+                            onDeleteRoom={handleDeleteTableRoom}
                             onAddTable={handleAddTable}
                             onUpdateTable={handleUpdateTable}
                             onDeleteTable={handleDeleteTable}
@@ -4317,7 +4742,9 @@ function AppContent() {
                             onCancelWaitlistGuest={handleCancelWaitlistGuest}
                             onOpenPosForTable={handleOpenPosForTable}
                             onSettleOpenBill={handleSettleOpenBill}
-                            onTransitionOrderKitchenStatus={handleTransitionOrderKitchenStatus}
+                            lastSyncedAt={tableSyncMeta.lastSyncedAt}
+                            isSyncingTables={tableSyncMeta.syncing}
+                            onSyncTables={() => syncTablesAndOrders({ silent: false, force: true })}
                           />
                         )}
 

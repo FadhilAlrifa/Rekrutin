@@ -22,7 +22,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
   const cardPct = totalPayAmount > 0 || totalPayCount > 0 ? Math.max(0, 100 - qrisPct - cashPct) : 0;
   
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
       
       {/* 1. Pendapatan Hari Ini (Dengan Tren) */}
       <motion.div 

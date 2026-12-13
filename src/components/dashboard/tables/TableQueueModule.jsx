@@ -19,12 +19,15 @@ import {
   Armchair,
   RotateCcw,
   Wallet,
-  Flame
+  RefreshCw,
+  DoorOpen
 } from 'lucide-react';
 import SettleBillModal from '../pos/SettleBillModal';
 import {
-  TABLE_AREAS,
+  DEFAULT_TABLE_ROOMS,
+  ROOM_PRESET_SUGGESTIONS,
   TABLE_STATUS_META,
+  mergeTableRoomsWithTables,
   normalizeTableMatch,
   getElapsedMinutes,
   formatDurationBadge,
@@ -33,7 +36,6 @@ import {
   findRecommendedTablesForGuest,
   getNextTableNumber
 } from '../../../utils/tableQueueEngine';
-import { getOrderStatusMeta } from '../../../utils/orderStateMachine';
 import { useNotify } from '../../common/NotificationContext';
 
 const PAX_PRESETS = [2, 4, 6, 8];
@@ -41,9 +43,11 @@ const PAX_PRESETS = [2, 4, 6, 8];
 export default function TableQueueModule({
   tables = [],
   waitlist = [],
+  rooms = DEFAULT_TABLE_ROOMS,
   orders = [],
-  merchantSettings,
   userRole = 'superadmin',
+  onAddRoom,
+  onDeleteRoom,
   onAddTable,
   onUpdateTable,
   onDeleteTable,
@@ -54,9 +58,14 @@ export default function TableQueueModule({
   onCancelWaitlistGuest,
   onOpenPosForTable,
   onSettleOpenBill,
-  onTransitionOrderKitchenStatus
+  lastSyncedAt = null,
+  isSyncingTables = false,
+  onSyncTables
 }) {
   const { showConfirm, showToast } = useNotify();
+  const isWaiter = userRole === 'waiter';
+  const canManageLayout = userRole === 'superadmin' || userRole === 'kasir';
+  const canUsePosOrPay = userRole === 'superadmin' || userRole === 'kasir';
 
   const [selectedArea, setSelectedArea] = useState('Semua');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -66,12 +75,11 @@ export default function TableQueueModule({
 
   // Modals
   const [waitlistModalOpen, setWaitlistModalOpen] = useState(false);
-  const [tableModalState, setTableModalState] = useState(null); // null | { mode: 'add' } | { mode: 'edit', table }
+  const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const [tableModalState, setTableModalState] = useState(null); // null | { mode: 'add', defaultArea? } | { mode: 'edit', table }
   const [seatModalState, setSeatModalState] = useState(null); // null | { mode: 'walkin' | 'reserve', table } | { mode: 'waitlist', guest }
   const [movingTable, setMovingTable] = useState(null);
   const [settlingBillOrder, setSettlingBillOrder] = useState(null);
-
-  const isPayLater = merchantSettings?.paymentFlow === 'pay_later';
 
   // Refresh durasi duduk & tunggu setiap 30 detik secara ringan
   useEffect(() => {
@@ -161,27 +169,38 @@ export default function TableQueueModule({
     return null;
   })();
 
+  const effectiveRooms = useMemo(
+    () => mergeTableRoomsWithTables(rooms, tables),
+    [rooms, tables]
+  );
+
+  const areaNames = useMemo(() => effectiveRooms.map((r) => r.name), [effectiveRooms]);
+
+  const effectiveSelectedArea =
+    selectedArea === 'Semua' || areaNames.includes(selectedArea) ? selectedArea : 'Semua';
+
   const filteredTables = useMemo(() => {
     return tables.filter((t) => {
-      const areaOk = selectedArea === 'Semua' || t.area === selectedArea;
+      const areaOk = effectiveSelectedArea === 'Semua' || t.area === effectiveSelectedArea;
       const statusOk = statusFilter === 'all' || t.status === statusFilter;
       return areaOk && statusOk;
     });
-  }, [tables, selectedArea, statusFilter]);
+  }, [tables, effectiveSelectedArea, statusFilter]);
 
   const groupedByArea = useMemo(() => {
     const groups = new Map();
     const areasOrder =
-      selectedArea === 'Semua'
-        ? [...TABLE_AREAS, ...new Set(filteredTables.map((t) => t.area).filter((a) => !TABLE_AREAS.includes(a)))]
-        : [selectedArea];
+      effectiveSelectedArea === 'Semua' ? areaNames : [effectiveSelectedArea];
 
     areasOrder.forEach((area) => {
       const items = filteredTables.filter((t) => t.area === area);
-      if (items.length > 0) groups.set(area, items);
+      // Tampilkan juga ruangan yang belum punya meja saat statusFilter === 'all' agar user bisa langsung isi meja
+      if (items.length > 0 || statusFilter === 'all') {
+        groups.set(area, items);
+      }
     });
     return Array.from(groups.entries());
-  }, [filteredTables, selectedArea]);
+  }, [filteredTables, effectiveSelectedArea, areaNames, statusFilter]);
 
   const handleMarkTableClean = (table) => {
     onUpdateTableStatus?.(table.id, 'available');
@@ -210,7 +229,7 @@ export default function TableQueueModule({
       const orderCodes = unpaidOrders.map((o) => o.orderNumber).join(', ');
       showConfirm({
         title: `${table.name} Masih Memiliki Tagihan Belum Lunas`,
-        message: `${unpaidOrders.length} pesanan (${orderCodes}) senilai Rp ${totalUnpaid.toLocaleString('id-ID')} masih berstatus UNPAID. Tetap tandai tamu pulang & meja perlu dibersihkan?`,
+        message: `${unpaidOrders.length} pesanan (${orderCodes}) senilai Rp ${totalUnpaid.toLocaleString('id-ID')} masih belum dibayar. Tetap tandai tamu pulang & meja perlu dibersihkan?`,
         confirmLabel: 'Ya, Tandai Perlu Dibersihkan',
         cancelLabel: 'Kembali',
         variant: 'warning',
@@ -229,7 +248,7 @@ export default function TableQueueModule({
     onUpdateTableStatus?.(table.id, 'cleaning');
     showToast({
       title: `${table.name} — Perlu Dibersihkan`,
-      message: 'Tamu selesai. Klik 1-tap "Selesai Bersih" saat meja siap digunakan lagi.',
+      message: 'Tamu selesai. Klik "Selesai Bersih" saat meja siap digunakan kembali.',
       variant: 'info'
     });
   };
@@ -250,9 +269,6 @@ export default function TableQueueModule({
     : [];
   const activeSelectedUnpaidOrders = activeSelectedOrders.filter(
     (o) => o.paymentStatus === 'unpaid'
-  );
-  const activeSelectedPendingKitchenOrders = activeSelectedOrders.filter(
-    (o) => o.kitchenStatus !== 'served'
   );
   const activeSelectedTotalAmount = activeSelectedOrders.reduce(
     (sum, o) => sum + (Number(o.totalAmount) || 0),
@@ -280,38 +296,45 @@ export default function TableQueueModule({
       ? findBestMatchingWaitlist(activeSelectedTable, waitingList)
       : null;
 
-  const handleServeAllTableOrders = async () => {
-    if (!onTransitionOrderKitchenStatus || activeSelectedPendingKitchenOrders.length === 0) return;
-    for (const ord of activeSelectedPendingKitchenOrders) {
-      await onTransitionOrderKitchenStatus(ord, 'served');
-    }
-    showToast({
-      title: `Semua pesanan ${activeSelectedTable?.name} selesai saji`,
-      message: `${activeSelectedPendingKitchenOrders.length} pesanan diperbarui ke status Selesai Saji.`,
-      variant: 'success'
-    });
-  };
-
   const getRoomClusterMeta = (areaName) => {
-    if (areaName === 'VIP') {
+    const roomObj = effectiveRooms.find((r) => r.name === areaName);
+    const style =
+      roomObj?.style ||
+      (areaName === 'VIP'
+        ? 'vip'
+        : areaName === 'Outdoor'
+        ? 'outdoor'
+        : String(areaName || '').toLowerCase().includes('smok')
+        ? 'smoking'
+        : 'indoor');
+
+    if (style === 'vip') {
       return {
-        title: 'Ruangan VIP',
-        subtitle: 'Ruang privat & kapasitas besar',
+        title: areaName.toLowerCase().startsWith('ruang') ? areaName : `Ruangan ${areaName}`,
+        subtitle: roomObj?.subtitle || 'Ruang privat & kapasitas besar',
         frameClass: 'bg-white border-2 border-[#141414]',
         headerBadgeClass: 'bg-[#141414] text-[#F59E0B] border-[#141414]'
       };
     }
-    if (areaName === 'Outdoor') {
+    if (style === 'smoking') {
       return {
-        title: 'Area Outdoor',
-        subtitle: 'Teras terbuka & smoking area',
+        title: areaName,
+        subtitle: roomObj?.subtitle || 'Area khusus merokok / ventilasi terbuka',
+        frameClass: 'bg-white border-2 border-[#F59E0B]',
+        headerBadgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
+      };
+    }
+    if (style === 'outdoor') {
+      return {
+        title: areaName.toLowerCase().startsWith('area') ? areaName : `Area ${areaName}`,
+        subtitle: roomObj?.subtitle || 'Teras terbuka / area luar',
         frameClass: 'bg-white border-2 border-dashed border-zinc-300',
         headerBadgeClass: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
       };
     }
     return {
-      title: `Ruangan ${areaName}`,
-      subtitle: 'Area utama ber-AC / indoor',
+      title: areaName.toLowerCase().startsWith('ruang') ? areaName : `Ruangan ${areaName}`,
+      subtitle: roomObj?.subtitle || 'Area utama ber-AC / non-smoking',
       frameClass: 'bg-white border-2 border-[#E5E5E5]',
       headerBadgeClass: 'bg-[#FAFAFA] text-[#141414] border-[#E5E5E5]'
     };
@@ -320,32 +343,69 @@ export default function TableQueueModule({
   return (
     <div className="space-y-6 pb-16">
       {/* 1. HEADER & ACTION BAR */}
-      <div className="bg-white border border-[#E5E5E5] rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
+      <div className="bg-white border border-[#E5E5E5] rounded-2xl p-4 sm:p-5 lg:p-6 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0 flex-1">
           <div className="w-11 h-11 rounded-xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0">
             <LayoutGrid size={21} />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#141414] tracking-tight">
                 Denah &amp; Antrean Meja
               </h1>
-              <span className="font-mono text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">
-                {isPayLater ? 'Auto-Clean Saat Bayar Bill' : 'Timer Durasi & 1-Tap Bersih'}
-              </span>
+              {isWaiter && (
+                <span className="font-mono text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">
+                  Pelayan
+                </span>
+              )}
             </div>
             <p className="text-xs text-[#52525B] font-medium max-w-2xl leading-relaxed">
-              Kelola ketersediaan meja per area, antrean tamu (waitlist), perpindahan meja, dan sinkronisasi langsung dengan Kasir (POS) &amp; QR Self-Order.
+              {isWaiter
+                ? 'Pantau ketersediaan meja, tandai meja selesai dibersihkan, pindahkan meja tamu, dan kelola daftar antrean.'
+                : 'Kelola ketersediaan meja per ruangan, daftar antrean tamu, perpindahan meja, dan pesanan yang sedang berlangsung.'}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {(userRole === 'superadmin' || userRole === 'kasir') && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onSyncTables && (
             <button
               type="button"
-              onClick={() => setTableModalState({ mode: 'add' })}
-              className="px-4 py-2.5 min-h-[42px] rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              onClick={() => onSyncTables()}
+              disabled={isSyncingTables}
+              title={
+                lastSyncedAt
+                  ? `Terakhir diperbarui pukul ${new Date(lastSyncedAt).toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}`
+                  : 'Perbarui data meja terbaru'
+              }
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap"
+            >
+              <RefreshCw size={14} className={isSyncingTables ? 'animate-spin text-[#F59E0B]' : ''} />
+              {isSyncingTables ? 'Memuat...' : 'Perbarui'}
+            </button>
+          )}
+          {canManageLayout && onAddRoom && (
+            <button
+              type="button"
+              onClick={() => setRoomModalOpen(true)}
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <DoorOpen size={15} className="text-[#D97706]" /> Tambah Ruangan
+            </button>
+          )}
+          {canManageLayout && (
+            <button
+              type="button"
+              onClick={() =>
+                setTableModalState({
+                  mode: 'add',
+                  defaultArea: effectiveSelectedArea !== 'Semua' ? effectiveSelectedArea : areaNames[0] || 'Indoor'
+                })
+              }
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Plus size={15} /> Tambah Meja
             </button>
@@ -353,9 +413,9 @@ export default function TableQueueModule({
           <button
             type="button"
             onClick={() => setWaitlistModalOpen(true)}
-            className="px-4 py-2.5 min-h-[42px] rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+            className="px-4 py-2 min-h-[40px] rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
           >
-            <UserPlus size={15} /> Masuk Antrean (Waitlist)
+            <UserPlus size={15} /> Tambah Antrean
           </button>
         </div>
       </div>
@@ -462,8 +522,8 @@ export default function TableQueueModule({
       {/* 4. FILTER BAR AREA & STATUS */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center p-1 bg-zinc-200/70 rounded-xl overflow-x-auto hide-scrollbar w-fit max-w-full">
-          {['Semua', ...TABLE_AREAS].map((area) => {
-            const active = selectedArea === area;
+          {['Semua', ...areaNames].map((area) => {
+            const active = effectiveSelectedArea === area;
             const areaCount =
               area === 'Semua'
                 ? tables.length
@@ -581,10 +641,56 @@ export default function TableQueueModule({
                         <span className="font-mono text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 tabular-nums">
                           {areaAvailable}/{areaTables.length} Kosong
                         </span>
+                        {canManageLayout && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTableModalState({ mode: 'add', defaultArea: areaName })
+                            }
+                            title={`Tambah meja di ${areaName}`}
+                            className="px-2.5 py-1 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[10px] font-extrabold text-[#141414] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Plus size={11} /> Meja
+                          </button>
+                        )}
+                        {canManageLayout &&
+                          onDeleteRoom &&
+                          tables.filter((t) => t.area === areaName).length === 0 &&
+                          effectiveRooms.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteRoom(areaName)}
+                              title={`Hapus ruangan kosong ${areaName}`}
+                              className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer transition-colors"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
                       </div>
                     </div>
 
                     {/* Grid Kotak-Kotak Meja Berwarna di Dalam Ruangan */}
+                    {areaTables.length === 0 ? (
+                      <div className="bg-[#FAFAFA] border border-dashed border-[#E5E5E5] rounded-xl p-6 text-center space-y-2">
+                        <p className="text-xs font-bold text-[#141414]">
+                          Belum ada meja di {clusterMeta.title}
+                        </p>
+                        <p className="text-[11px] text-[#52525B]">
+                          Tambahkan meja baru agar ruangan ini dapat langsung dipakai di POS &amp; Antrean.
+                        </p>
+                        {canManageLayout && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTableModalState({ mode: 'add', defaultArea: areaName })
+                            }
+                            className="mt-1 px-3.5 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Plus size={13} /> Tambah Meja di {areaName}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 pt-1">
                       {areaTables.map((table) => {
                         const statusMeta =
@@ -684,7 +790,7 @@ export default function TableQueueModule({
                                     : linkedOrders.length > 0 && table.status === 'occupied'
                                     ? `${linkedOrders.length} order • ${totalItemCount} item`
                                     : table.guestName ||
-                                      (table.status === 'reserved' ? 'Reservasi' : 'Walk-in')}
+                                      (table.status === 'reserved' ? 'Reservasi' : 'Tamu Langsung')}
                                 </p>
                               </div>
 
@@ -702,7 +808,7 @@ export default function TableQueueModule({
                                         : 'bg-emerald-600 text-white'
                                     }`}
                                   >
-                                    {hasUnpaid ? 'BILL' : 'PAID'}
+                                    {hasUnpaid ? 'Tagihan' : 'Lunas'}
                                   </span>
                                 )}
                               </div>
@@ -724,6 +830,7 @@ export default function TableQueueModule({
                         );
                       })}
                     </div>
+                    )}
                   </section>
                 );
               })}
@@ -755,16 +862,18 @@ export default function TableQueueModule({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTableModalState({ mode: 'edit', table: activeSelectedTable })
-                  }
-                  title="Edit / Hapus Meja"
-                  className="w-8 h-8 rounded-lg bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                >
-                  <Edit3 size={14} />
-                </button>
+                {canManageLayout && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTableModalState({ mode: 'edit', table: activeSelectedTable })
+                    }
+                    title="Edit / Hapus Meja"
+                    className="w-8 h-8 rounded-lg bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Edit3 size={14} />
+                  </button>
+                )}
               </div>
 
               {/* Detail Status Meja Terpilih */}
@@ -772,7 +881,7 @@ export default function TableQueueModule({
                 <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3.5 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-extrabold text-[#141414] truncate">
-                      {activeSelectedTable.guestName || 'Tamu Walk-in'}
+                      {activeSelectedTable.guestName || 'Tamu Langsung'}
                       {activeSelectedTable.partySize > 0 && (
                         <span className="text-[#52525B] font-semibold ml-1 tabular-nums">
                           ({activeSelectedTable.partySize} org)
@@ -791,116 +900,68 @@ export default function TableQueueModule({
                         <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#52525B] tabular-nums">
                           Rincian Pesanan ({activeSelectedOrders.length} Order • {activeSelectedTotalItems} Item)
                         </span>
-                        {activeSelectedPendingKitchenOrders.length > 0 && onTransitionOrderKitchenStatus && (
-                          <button
-                            type="button"
-                            onClick={handleServeAllTableOrders}
-                            className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer transition-colors"
-                          >
-                            ✓ Selesaikan Semua
-                          </button>
-                        )}
                       </div>
 
                       <div className="space-y-2 max-h-[260px] overflow-y-auto pr-0.5 hide-scrollbar">
-                        {activeSelectedOrders.map((ord, idx) => {
-                          const kMeta = getOrderStatusMeta(ord.kitchenStatus, 'fnb');
-                          const isPending = ord.kitchenStatus !== 'served';
-                          return (
-                            <div
-                              key={ord.id || idx}
-                              className="bg-white border border-[#E5E5E5] rounded-xl p-2.5 space-y-2"
-                            >
-                              <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                                <span className="font-mono text-[10px] font-extrabold text-[#141414]">
-                                  {idx === 0 ? 'Pesanan #1' : `Tambahan #${idx + 1}`}{' '}
-                                  <span className="text-[#52525B] font-semibold">({ord.orderNumber})</span>
-                                </span>
-                                <div className="flex items-center gap-1">
-                                  <span
-                                    className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded border ${kMeta.badgeClass}`}
-                                  >
-                                    {kMeta.label}
-                                  </span>
-                                  <span
-                                    className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase ${
-                                      ord.paymentStatus === 'paid'
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                        : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
-                                    }`}
-                                  >
-                                    {ord.paymentStatus}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Daftar Item Menu pada Order ini */}
-                              <div className="space-y-1 border-t border-zinc-100 pt-1.5">
-                                {(ord.items || []).map((it, iIdx) => (
-                                  <div
-                                    key={iIdx}
-                                    className="flex items-center justify-between gap-2 text-[11px]"
-                                  >
-                                    <span className="font-semibold text-[#141414] truncate">
-                                      <span className="font-mono font-extrabold text-[#B45309] mr-1 tabular-nums">
-                                        {it.qty}x
-                                      </span>
-                                      {it.name}
-                                    </span>
-                                    <span className="font-mono font-bold text-[#52525B] shrink-0 tabular-nums">
-                                      Rp {((Number(it.price) || 0) * (Number(it.qty) || 0)).toLocaleString('id-ID')}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-
-                              {/* Tombol Aksi Cepat Status Dapur / Bayar Per Order */}
-                              {(isPending || ord.paymentStatus === 'unpaid') && (
-                                <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-zinc-100">
-                                  {isPending && onTransitionOrderKitchenStatus && (
-                                    <>
-                                      {ord.kitchenStatus === 'queued' && (
-                                        <button
-                                          type="button"
-                                          onClick={() => onTransitionOrderKitchenStatus(ord, 'preparing')}
-                                          className="px-2 py-1 rounded-lg bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <Flame size={11} /> Masak
-                                        </button>
-                                      )}
-                                      {ord.kitchenStatus === 'preparing' && (
-                                        <button
-                                          type="button"
-                                          onClick={() => onTransitionOrderKitchenStatus(ord, 'ready')}
-                                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <CheckCircle2 size={11} /> Siap Saji
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => onTransitionOrderKitchenStatus(ord, 'served')}
-                                        title="Selesaikan pesanan dalam 1 klik"
-                                        className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 border border-emerald-200 hover:border-emerald-600 text-emerald-700 hover:text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                      >
-                                        <CheckCircle2 size={11} /> Selesai Saji
-                                      </button>
-                                    </>
-                                  )}
-                                  {ord.paymentStatus === 'unpaid' && onSettleOpenBill && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setSettlingBillOrder(ord)}
-                                      className="ml-auto px-2 py-1 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Wallet size={11} /> Bayar
-                                    </button>
-                                  )}
-                                </div>
-                              )}
+                        {activeSelectedOrders.map((ord, idx) => (
+                          <div
+                            key={ord.id || idx}
+                            className="bg-white border border-[#E5E5E5] rounded-xl p-2.5 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                              <span className="font-mono text-[10px] font-extrabold text-[#141414]">
+                                {idx === 0 ? 'Pesanan #1' : `Tambahan #${idx + 1}`}{' '}
+                                <span className="text-[#52525B] font-semibold">({ord.orderNumber})</span>
+                              </span>
+                              <span
+                                className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase ${
+                                  ord.paymentStatus === 'paid'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
+                                }`}
+                              >
+                                {ord.paymentStatus === 'unpaid'
+                                  ? 'Belum Bayar'
+                                  : ord.paymentStatus === 'paid'
+                                  ? 'Lunas'
+                                  : ord.paymentStatus}
+                              </span>
                             </div>
-                          );
-                        })}
+
+                            {/* Daftar Item Menu pada Order ini */}
+                            <div className="space-y-1 border-t border-zinc-100 pt-1.5">
+                              {(ord.items || []).map((it, iIdx) => (
+                                <div
+                                  key={iIdx}
+                                  className="flex items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <span className="font-semibold text-[#141414] truncate">
+                                    <span className="font-mono font-extrabold text-[#B45309] mr-1 tabular-nums">
+                                      {it.qty}x
+                                    </span>
+                                    {it.name}
+                                  </span>
+                                  <span className="font-mono font-bold text-[#52525B] shrink-0 tabular-nums">
+                                    Rp {((Number(it.price) || 0) * (Number(it.qty) || 0)).toLocaleString('id-ID')}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Tombol Bayar Per Order (Khusus Admin & Kasir) */}
+                            {canUsePosOrPay && ord.paymentStatus === 'unpaid' && onSettleOpenBill && (
+                              <div className="flex justify-end pt-1.5 border-t border-zinc-100">
+                                <button
+                                  type="button"
+                                  onClick={() => setSettlingBillOrder(ord)}
+                                  className="px-2.5 py-1 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Wallet size={11} /> Bayar Bill
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
 
                       <div className="flex items-center justify-between text-xs pt-1.5 border-t border-zinc-200/80">
@@ -965,7 +1026,7 @@ export default function TableQueueModule({
                     </div>
                   ) : (
                     <p className="text-xs font-semibold text-emerald-900">
-                      Meja bersih &amp; siap digunakan untuk tamu walk-in, reservasi, atau langsung buka POS.
+                      Meja bersih &amp; siap digunakan untuk tamu langsung, reservasi, atau mulai pesan di kasir.
                     </p>
                   )}
                 </div>
@@ -994,19 +1055,23 @@ export default function TableQueueModule({
                         <CheckCircle2 size={14} /> Dudukkan {activeSelectedWaitlistMatch.queueCode}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onOpenPosForTable?.(activeSelectedTable)}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Store size={13} /> Buka POS
-                    </button>
+                    {canUsePosOrPay && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPosForTable?.(activeSelectedTable)}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Store size={13} /> Buka POS
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
                         setSeatModalState({ mode: 'walkin', table: activeSelectedTable })
                       }
-                      className="px-3 py-2.5 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-bold cursor-pointer transition-colors"
+                      className={`${
+                        canUsePosOrPay ? 'px-3' : 'flex-1 px-3'
+                      } py-2.5 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-bold cursor-pointer transition-colors`}
                     >
                       Tandai Duduk / Reservasi
                     </button>
@@ -1015,7 +1080,7 @@ export default function TableQueueModule({
 
                 {activeSelectedTable.status === 'occupied' && (
                   <>
-                    {activeSelectedUnpaidOrders.length > 0 && onSettleOpenBill && (
+                    {canUsePosOrPay && activeSelectedUnpaidOrders.length > 0 && onSettleOpenBill && (
                       <button
                         type="button"
                         onClick={() => setSettlingBillOrder(activeSelectedUnpaidOrders[0])}
@@ -1025,17 +1090,21 @@ export default function TableQueueModule({
                         {Number(activeSelectedUnpaidOrders[0].totalAmount || 0).toLocaleString('id-ID')})
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onOpenPosForTable?.(activeSelectedTable)}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-[#141414] hover:bg-zinc-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Store size={13} /> + Tambah Pesanan
-                    </button>
+                    {canUsePosOrPay && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPosForTable?.(activeSelectedTable)}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-[#141414] hover:bg-zinc-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Store size={13} /> + Tambah Pesanan
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setMovingTable(activeSelectedTable)}
-                      className="px-3.5 py-2.5 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className={`${
+                        canUsePosOrPay ? 'px-3.5' : 'flex-1 px-3.5'
+                      } py-2.5 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors`}
                     >
                       <ArrowRightLeft size={13} /> Pindah Meja
                     </button>
@@ -1070,7 +1139,7 @@ export default function TableQueueModule({
                         });
                         showToast({
                           title: `Tamu reservasi duduk di ${activeSelectedTable.name}`,
-                          message: 'Timer durasi duduk dimulai.',
+                          message: 'Meja mulai digunakan oleh tamu.',
                           variant: 'success'
                         });
                       }}
@@ -1096,7 +1165,7 @@ export default function TableQueueModule({
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100">
               <div>
                 <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
-                  <Users size={16} className="text-[#D97706]" /> Antrean Meja (Waitlist)
+                  <Users size={16} className="text-[#D97706]" /> Daftar Antrean Meja
                 </h2>
                 <p className="text-[11px] text-[#52525B] font-medium mt-0.5">
                   Cocokkan kapasitas kursi secara otomatis saat meja kosong.
@@ -1280,15 +1349,30 @@ export default function TableQueueModule({
       </div>
 
       {/* ================= MODALS ================= */}
+      {roomModalOpen && (
+        <RoomFormModal
+          existingRooms={effectiveRooms}
+          onClose={() => setRoomModalOpen(false)}
+          onSave={(payload) => {
+            const ok = onAddRoom?.(payload);
+            if (ok !== false) {
+              setSelectedArea(payload.name);
+              setRoomModalOpen(false);
+            }
+          }}
+        />
+      )}
+
       {waitlistModalOpen && (
         <AddWaitlistModal
+          areaNames={areaNames}
           onClose={() => setWaitlistModalOpen(false)}
           onSubmit={(payload) => {
             onAddWaitlist?.(payload);
             setWaitlistModalOpen(false);
             showToast({
               title: `${payload.guestName} masuk antrean`,
-              message: `Tamu ${payload.partySize} orang (Area: ${payload.preferredArea}) tercatat di waitlist.`,
+              message: `Tamu ${payload.partySize} orang (Area: ${payload.preferredArea}) tercatat di daftar antrean.`,
               variant: 'success'
             });
           }}
@@ -1299,6 +1383,16 @@ export default function TableQueueModule({
         <TableFormModal
           mode={tableModalState.mode}
           table={tableModalState.table}
+          defaultArea={tableModalState.defaultArea}
+          areaNames={areaNames}
+          onOpenAddRoom={
+            canManageLayout && onAddRoom
+              ? () => {
+                  setTableModalState(null);
+                  setRoomModalOpen(true);
+                }
+              : undefined
+          }
           existingTables={tables}
           onClose={() => setTableModalState(null)}
           onSave={(payload) => {
@@ -1352,6 +1446,7 @@ export default function TableQueueModule({
         <SeatGuestModal
           state={seatModalState}
           tables={tables}
+          canOpenPos={canUsePosOrPay}
           onClose={() => setSeatModalState(null)}
           onConfirm={({ tableId, guestName, partySize, mode, notes, openPosAfter }) => {
             const targetTable = tables.find((t) => t.id === tableId);
@@ -1366,7 +1461,7 @@ export default function TableQueueModule({
             } else {
               const nextStatus = mode === 'reserve' ? 'reserved' : 'occupied';
               onUpdateTableStatus?.(tableId, nextStatus, {
-                guestName: guestName.trim() || (mode === 'reserve' ? 'Reservasi' : 'Tamu Walk-in'),
+                guestName: guestName.trim() || (mode === 'reserve' ? 'Reservasi' : 'Tamu Langsung'),
                 partySize: Number(partySize) || targetTable.capacity,
                 notes: notes.trim()
               });
@@ -1427,7 +1522,7 @@ export default function TableQueueModule({
 
 /* ==================== SUB-MODALS ==================== */
 
-function AddWaitlistModal({ onClose, onSubmit }) {
+function AddWaitlistModal({ areaNames = ['Indoor', 'Outdoor', 'VIP'], onClose, onSubmit }) {
   const [guestName, setGuestName] = useState('');
   const [partySize, setPartySize] = useState(2);
   const [preferredArea, setPreferredArea] = useState('Bebas');
@@ -1525,13 +1620,13 @@ function AddWaitlistModal({ onClose, onSubmit }) {
             <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1.5">
               Preferensi Area
             </label>
-            <div className="grid grid-cols-4 gap-2">
-              {['Bebas', ...TABLE_AREAS].map((area) => (
+            <div className="flex flex-wrap gap-2">
+              {['Bebas', ...areaNames].map((area) => (
                 <button
                   key={area}
                   type="button"
                   onClick={() => setPreferredArea(area)}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border-2 cursor-pointer transition-colors ${
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border-2 cursor-pointer transition-colors ${
                     preferredArea === area
                       ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
                       : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B]'
@@ -1591,11 +1686,27 @@ function AddWaitlistModal({ onClose, onSubmit }) {
   );
 }
 
-function TableFormModal({ mode, table, existingTables, onClose, onSave, onDelete }) {
-  const initialSuggestion = getNextTableNumber(existingTables, 'Indoor');
+function TableFormModal({
+  mode,
+  table,
+  defaultArea,
+  areaNames = ['Indoor', 'Outdoor', 'VIP'],
+  onOpenAddRoom,
+  existingTables,
+  onClose,
+  onSave,
+  onDelete
+}) {
+  const initialArea =
+    mode === 'edit'
+      ? table.area
+      : defaultArea && areaNames.includes(defaultArea)
+      ? defaultArea
+      : areaNames[0] || 'Indoor';
+  const initialSuggestion = getNextTableNumber(existingTables, initialArea);
   const [name, setName] = useState(mode === 'edit' ? table.name : initialSuggestion.name);
   const [code, setCode] = useState(mode === 'edit' ? table.code : initialSuggestion.code);
-  const [area, setArea] = useState(mode === 'edit' ? table.area : 'Indoor');
+  const [area, setArea] = useState(initialArea);
   const [capacity, setCapacity] = useState(mode === 'edit' ? table.capacity : 4);
 
   const handleAreaChange = (nextArea) => {
@@ -1642,16 +1753,27 @@ function TableFormModal({ mode, table, existingTables, onClose, onSave, onDelete
 
         <div className="p-5 space-y-4 overflow-y-auto">
           <div>
-            <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1.5">
-              Area Penempatan
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {TABLE_AREAS.map((a) => (
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B]">
+                Ruangan / Area Penempatan
+              </label>
+              {onOpenAddRoom && (
+                <button
+                  type="button"
+                  onClick={onOpenAddRoom}
+                  className="text-[11px] font-extrabold text-[#B45309] hover:text-[#141414] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Plus size={12} /> Ruangan Baru
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {areaNames.map((a) => (
                 <button
                   key={a}
                   type="button"
                   onClick={() => handleAreaChange(a)}
-                  className={`py-2 rounded-xl text-xs font-bold border-2 cursor-pointer transition-colors ${
+                  className={`py-2 px-3.5 rounded-xl text-xs font-bold border-2 cursor-pointer transition-colors ${
                     area === a
                       ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
                       : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B]'
@@ -1663,8 +1785,8 @@ function TableFormModal({ mode, table, existingTables, onClose, onSave, onDelete
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1">
                 Nama Meja *
               </label>
@@ -1756,7 +1878,203 @@ function TableFormModal({ mode, table, existingTables, onClose, onSave, onDelete
   );
 }
 
-function SeatGuestModal({ state, tables, onClose, onConfirm }) {
+function RoomFormModal({ existingRooms = [], onClose, onSave }) {
+  const [name, setName] = useState('');
+  const [subtitle, setSubtitle] = useState('');
+  const [style, setStyle] = useState('smoking');
+  const [initialTablesCount, setInitialTablesCount] = useState(2);
+
+  const existingNamesSet = new Set(
+    existingRooms.map((r) => String(r.name || '').trim().toLowerCase())
+  );
+
+  const handleApplyPreset = (preset) => {
+    setName(preset.name);
+    setSubtitle(preset.subtitle);
+    setStyle(preset.style || 'indoor');
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onSave({
+      name: name.trim(),
+      subtitle: subtitle.trim(),
+      style,
+      initialTablesCount
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#141414]/55 backdrop-blur-[2px] p-0 sm:p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full sm:max-w-lg bg-white border border-[#E5E5E5] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden"
+      >
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1">
+          <span className="w-10 h-1 rounded-full bg-zinc-200" />
+        </div>
+        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+              <DoorOpen size={17} />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-[#141414]">Tambah Ruangan / Area</h3>
+              <p className="text-xs text-[#52525B]">
+                Buat zona baru seperti Smoking Area, Non-Smoking, Rooftop, atau Lantai 2.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-lg hover:bg-[#FAFAFA] flex items-center justify-center text-[#52525B] cursor-pointer shrink-0"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4 overflow-y-auto">
+          <div>
+            <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1.5">
+              Pilihan Cepat Populer
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {ROOM_PRESET_SUGGESTIONS.map((preset) => {
+                const alreadyExists = existingNamesSet.has(preset.name.toLowerCase());
+                const isPicked = name.trim().toLowerCase() === preset.name.toLowerCase();
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    disabled={alreadyExists}
+                    onClick={() => handleApplyPreset(preset)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                      alreadyExists
+                        ? 'bg-zinc-100 border-zinc-200 text-zinc-400 cursor-not-allowed line-through'
+                        : isPicked
+                        ? 'bg-[#141414] border-[#141414] text-[#F59E0B] cursor-pointer'
+                        : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#141414] hover:border-[#F59E0B] hover:bg-[#FEF3C7] cursor-pointer'
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1">
+                Nama Ruangan / Area *
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Contoh: Smoking Indoor"
+                className="w-full bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1">
+                Keterangan Singkat
+              </label>
+              <input
+                type="text"
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                placeholder="Contoh: Khusus merokok, ada exhaust"
+                className="w-full bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1.5">
+              Gaya Bingkai Denah
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { id: 'indoor', label: 'Indoor / AC' },
+                { id: 'smoking', label: 'Smoking' },
+                { id: 'outdoor', label: 'Outdoor' },
+                { id: 'vip', label: 'VIP / Privat' }
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStyle(opt.id)}
+                  className={`py-2 px-2.5 rounded-xl text-xs font-bold border-2 cursor-pointer transition-colors ${
+                    style === opt.id
+                      ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
+                      : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-mono font-bold uppercase text-[#52525B] mb-1.5">
+              Buat Meja Awal Otomatis
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { count: 0, label: 'Kosong dulu' },
+                { count: 2, label: '+2 Meja' },
+                { count: 4, label: '+4 Meja' },
+                { count: 6, label: '+6 Meja' }
+              ].map((opt) => (
+                <button
+                  key={opt.count}
+                  type="button"
+                  onClick={() => setInitialTablesCount(opt.count)}
+                  className={`py-2 px-2 rounded-xl text-xs font-extrabold border-2 cursor-pointer transition-colors tabular-nums ${
+                    initialTablesCount === opt.count
+                      ? 'bg-[#141414] border-[#141414] text-[#F59E0B]'
+                      : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="px-5 py-4 border-t border-[#E5E5E5] bg-[#FAFAFA] flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 min-h-[42px] rounded-xl bg-white border border-[#E5E5E5] text-xs font-bold text-[#52525B] cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={!name.trim()}
+            className="px-5 py-2.5 min-h-[42px] rounded-xl bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 text-[#141414] text-xs font-extrabold cursor-pointer transition-colors"
+          >
+            Simpan Ruangan
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function SeatGuestModal({ state, tables, canOpenPos = true, onClose, onConfirm }) {
   const isWaitlist = state.mode === 'waitlist';
   const recTables = isWaitlist
     ? findRecommendedTablesForGuest(state.guest, tables)
@@ -1769,7 +2087,7 @@ function SeatGuestModal({ state, tables, onClose, onConfirm }) {
     isWaitlist ? state.guest.partySize : state.table?.capacity || 2
   );
   const [notes, setNotes] = useState(isWaitlist ? state.guest.notes || '' : '');
-  const [openPosAfter, setOpenPosAfter] = useState(true);
+  const [openPosAfter, setOpenPosAfter] = useState(canOpenPos);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -1780,7 +2098,7 @@ function SeatGuestModal({ state, tables, onClose, onConfirm }) {
       partySize,
       mode: isWaitlist ? 'walkin' : seatType,
       notes,
-      openPosAfter: seatType === 'reserve' && !isWaitlist ? false : openPosAfter
+      openPosAfter: !canOpenPos || (seatType === 'reserve' && !isWaitlist) ? false : openPosAfter
     });
   };
 
@@ -1884,7 +2202,7 @@ function SeatGuestModal({ state, tables, onClose, onConfirm }) {
                     type="text"
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="Walk-in / Nama pemesan"
+                    placeholder="Contoh: Ibu Rina / Tamu Langsung"
                     className="w-full bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2 text-xs font-semibold text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B]"
                   />
                 </div>
@@ -1919,7 +2237,7 @@ function SeatGuestModal({ state, tables, onClose, onConfirm }) {
             </>
           )}
 
-          {(isWaitlist || seatType === 'walkin') && (
+          {canOpenPos && (isWaitlist || seatType === 'walkin') && (
             <label className="flex items-center gap-2.5 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 py-2.5 cursor-pointer">
               <input
                 type="checkbox"

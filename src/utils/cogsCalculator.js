@@ -314,6 +314,10 @@ export function evaluateMenuStockStatus(
         status: 'out',
         maxPortions: 0,
         hasLowBufferIngredient: true,
+        missingIngredients: [],
+        missingIngredientNames: [],
+        missingSummary: '',
+        lowIngredients: [],
         label: 'Habis'
       };
     }
@@ -323,6 +327,10 @@ export function evaluateMenuStockStatus(
         status: 'low',
         maxPortions: currentStock,
         hasLowBufferIngredient: true,
+        missingIngredients: [],
+        missingIngredientNames: [],
+        missingSummary: '',
+        lowIngredients: [],
         label: `Menipis • Sisa ${currentStock} ${unit}`
       };
     }
@@ -331,6 +339,10 @@ export function evaluateMenuStockStatus(
       status: 'available',
       maxPortions: currentStock,
       hasLowBufferIngredient: false,
+      missingIngredients: [],
+      missingIngredientNames: [],
+      missingSummary: '',
+      lowIngredients: [],
       label: `Stok: ${currentStock} ${unit}`
     };
   }
@@ -340,44 +352,84 @@ export function evaluateMenuStockStatus(
       status: 'available',
       maxPortions: 999,
       hasLowBufferIngredient: false,
+      missingIngredients: [],
+      missingIngredientNames: [],
+      missingSummary: '',
+      lowIngredients: [],
       label: 'Tersedia'
     };
   }
 
   let minPortions = Infinity;
   let hasLowBufferIngredient = false;
+  const missingIngredients = [];
+  const lowIngredients = [];
 
   for (const req of recipe) {
+    const reqName = cleanIngredientName(req?.name) || 'Bahan Resep';
     const foundIng = findMatchingIngredient(req, ingredients);
-    if (!foundIng || Number(foundIng.stock) <= 0) {
-      return {
-        status: 'out',
-        maxPortions: 0,
-        hasLowBufferIngredient: true,
-        label: 'Habis'
-      };
+
+    if (!foundIng) {
+      minPortions = 0;
+      hasLowBufferIngredient = true;
+      missingIngredients.push({
+        name: reqName,
+        stock: 0,
+        unit: req?.unit || '',
+        neededQty: Number(req?.qty) || 0,
+        neededUnit: req?.unit || '',
+        reason: 'tidak_terdaftar'
+      });
+      continue;
+    }
+
+    const ingCleanName = cleanIngredientName(foundIng.name) || reqName;
+    const ingStock = Math.max(0, Number(foundIng.stock) || 0);
+    const perPortion = calculateDeductionInStorageUnit(req.qty, req.unit, foundIng.unit);
+
+    if (ingStock <= 0 || (perPortion > 0 && ingStock < perPortion)) {
+      minPortions = 0;
+      hasLowBufferIngredient = true;
+      missingIngredients.push({
+        name: ingCleanName,
+        stock: ingStock,
+        unit: foundIng.unit || '',
+        neededQty: Number(req?.qty) || 0,
+        neededUnit: req?.unit || foundIng.unit || '',
+        reason: ingStock <= 0 ? 'habis' : 'kurang'
+      });
+      continue;
     }
 
     const threshold = Number(foundIng.minLimit ?? foundIng.min_stock_threshold ?? 0);
-    if (Number(foundIng.stock) <= threshold) {
+    if (ingStock <= threshold) {
       hasLowBufferIngredient = true;
+      lowIngredients.push(ingCleanName);
     }
 
-    const perPortion = calculateDeductionInStorageUnit(req.qty, req.unit, foundIng.unit);
     if (perPortion > 0) {
-      const possible = Math.floor(Number(foundIng.stock) / perPortion);
+      const possible = Math.floor(ingStock / perPortion);
       if (possible < minPortions) minPortions = possible;
+      if (possible <= 5 && !lowIngredients.includes(ingCleanName)) {
+        lowIngredients.push(ingCleanName);
+      }
     }
   }
 
   if (minPortions === Infinity) minPortions = 999;
+  const missingIngredientNames = Array.from(new Set(missingIngredients.map((m) => m.name)));
+  const missingSummary = missingIngredientNames.join(', ');
 
-  if (minPortions <= 0) {
+  if (minPortions <= 0 || missingIngredients.length > 0) {
     return {
       status: 'out',
       maxPortions: 0,
       hasLowBufferIngredient: true,
-      label: 'Habis'
+      missingIngredients,
+      missingIngredientNames,
+      missingSummary,
+      lowIngredients,
+      label: missingSummary ? `Habis: ${missingSummary}` : 'Habis'
     };
   }
 
@@ -386,6 +438,10 @@ export function evaluateMenuStockStatus(
       status: 'low',
       maxPortions: minPortions,
       hasLowBufferIngredient: true,
+      missingIngredients: [],
+      missingIngredientNames: [],
+      missingSummary: '',
+      lowIngredients,
       label: minPortions < 999 ? `Menipis • Sisa ${minPortions}` : 'Bahan Menipis'
     };
   }
@@ -394,6 +450,10 @@ export function evaluateMenuStockStatus(
     status: 'available',
     maxPortions: minPortions,
     hasLowBufferIngredient: false,
+    missingIngredients: [],
+    missingIngredientNames: [],
+    missingSummary: '',
+    lowIngredients: [],
     label: minPortions < 999 ? `Maks: ${minPortions}` : 'Tersedia'
   };
 }

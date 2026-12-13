@@ -186,18 +186,18 @@ export default function SeasonalAnalyticsModule({
   return (
     <div className="space-y-6 pb-16">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b border-zinc-200">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#141414]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
             Analisis Hari Besar &amp; Perkiraan Stok
           </h1>
-          <p className="text-[#52525B] text-[13px] font-medium mt-1">
+          <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
             Lihat riwayat penjualan harian sampai tahunan, tandai momen hari besar, dan perkirakan stok bahan yang perlu disiapkan.
           </p>
         </div>
 
         {/* Multi-Period Selector */}
-        <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl shrink-0">
+        <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl shrink-0 overflow-x-auto hide-scrollbar w-fit max-w-full">
           {[
             { id: 'daily', label: 'Harian' },
             { id: 'weekly', label: 'Mingguan' },
@@ -208,7 +208,7 @@ export default function SeasonalAnalyticsModule({
               key={g.id}
               type="button"
               onClick={() => setGranularity(g.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                 granularity === g.id
                   ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
                   : 'text-[#52525B] hover:text-[#141414]'
@@ -221,7 +221,7 @@ export default function SeasonalAnalyticsModule({
       </div>
 
       {/* KPI Ringkas Periode */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
             Total Omzet Bersih ({granularity.toUpperCase()})
