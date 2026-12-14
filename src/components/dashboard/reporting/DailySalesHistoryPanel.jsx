@@ -7,7 +7,6 @@ import {
   Filter,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   ChevronRight
 } from 'lucide-react';
 import {
@@ -131,7 +130,7 @@ export default function DailySalesHistoryPanel({
                   : 'bg-[#FAFAFA] border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              <Sparkles size={13} /> Hari Besar / Libur
+              <CalendarDays size={13} /> Hari Besar / Libur
             </button>
 
             {hasActiveFilter && (

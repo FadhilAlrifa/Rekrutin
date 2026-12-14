@@ -21,7 +21,7 @@ function MagneticCtaButton({ children, onClick, className, cursorLabel }) {
   const springY = useSpring(y, { stiffness: 180, damping: 22, mass: 0.4 });
 
   const handleMouseMove = (e) => {
-    if (!ref.current) return;
+    if (!ref.current || window.innerWidth < 1024) return;
     const rect = ref.current.getBoundingClientRect();
     x.set((e.clientX - (rect.left + rect.width / 2)) * 0.24);
     y.set((e.clientY - (rect.top + rect.height / 2)) * 0.24);
@@ -41,7 +41,7 @@ function MagneticCtaButton({ children, onClick, className, cursorLabel }) {
       onMouseLeave={handleMouseLeave}
       data-cursor={cursorLabel}
       style={{ x: springX, y: springY }}
-      whileTap={{ scale: 0.97 }}
+      whileTap={{ scale: 0.98 }}
       className={`${className} gpu-accelerated`}
     >
       {children}
@@ -56,15 +56,15 @@ export default function CTA({ onOpenApp, onOpenRegister }) {
   useGSAP(
     () => {
       animateZoomSlideUpOnScroll('.cta-card-reveal', sectionRef.current, {
-        y: 30,
-        scale: 0.97,
-        duration: 0.9
+        y: 24,
+        scale: 0.98,
+        duration: 0.8
       });
       animateMaskedWordsOnScroll(headingRef.current);
       animateSlideUpOnScroll('.cta-reveal', sectionRef.current, {
-        y: 24,
-        duration: 0.85,
-        stagger: 0.08
+        y: 20,
+        duration: 0.75,
+        stagger: 0.06
       });
     },
     { scope: sectionRef }
@@ -73,17 +73,17 @@ export default function CTA({ onOpenApp, onOpenRegister }) {
   return (
     <section
       ref={sectionRef}
-      className="relative py-24 md:py-32 overflow-hidden bg-white"
+      className="relative py-14 sm:py-20 md:py-28 overflow-hidden bg-white"
     >
       <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 text-center">
-        <div className="cta-card-reveal bg-[#FAFAFA] border border-zinc-200 rounded-3xl p-8 sm:p-14 md:p-20 relative overflow-hidden space-y-7 gpu-accelerated">
+        <div className="cta-card-reveal bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl sm:rounded-3xl p-6 sm:p-12 md:p-16 relative overflow-hidden space-y-5 sm:space-y-7 gpu-accelerated">
           <span className="cta-reveal text-xs text-[#D97706] font-bold block gpu-accelerated">
             Siap Dicoba
           </span>
 
           <h2
             ref={headingRef}
-            className="text-4xl sm:text-6xl font-extrabold text-[#141414] tracking-tight leading-[1.08] max-w-3xl mx-auto"
+            className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-[#141414] tracking-tight leading-[1.08] max-w-3xl mx-auto"
           >
             <MaskedWords
               segments={[
@@ -94,15 +94,15 @@ export default function CTA({ onOpenApp, onOpenRegister }) {
             />
           </h2>
 
-          <p className="cta-reveal text-sm sm:text-base text-[#52525B] font-medium max-w-xl mx-auto leading-relaxed gpu-accelerated">
+          <p className="cta-reveal text-xs sm:text-base text-[#52525B] font-medium max-w-xl mx-auto leading-relaxed gpu-accelerated">
             Catat penjualan kasir, potong stok bahan baku otomatis, dan pantau tanggal kedaluwarsa dalam satu aplikasi.
           </p>
 
-          <div className="cta-reveal flex flex-col sm:flex-row items-center justify-center gap-4 pt-2 gpu-accelerated">
+          <div className="cta-reveal flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 pt-1 gpu-accelerated">
             <MagneticCtaButton
               onClick={onOpenRegister}
               cursorLabel="Start"
-              className="w-full sm:w-auto bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold px-9 py-4 rounded-full text-xs sm:text-sm transition-colors cursor-pointer shadow-sm"
+              className="w-full sm:w-auto bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold px-7 sm:px-9 h-12 sm:h-14 rounded-full text-xs sm:text-sm transition-colors cursor-pointer"
             >
               Mulai Uji Coba Gratis 14 Hari
             </MagneticCtaButton>
@@ -110,21 +110,21 @@ export default function CTA({ onOpenApp, onOpenRegister }) {
             <MagneticCtaButton
               onClick={onOpenApp}
               cursorLabel="Try POS"
-              className="w-full sm:w-auto bg-white hover:bg-zinc-100 text-[#141414] border border-zinc-300 font-bold px-9 py-4 rounded-full text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto bg-white hover:bg-zinc-100 text-[#141414] border border-zinc-300 font-bold px-7 sm:px-9 h-12 sm:h-14 rounded-full text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <Store size={16} className="text-[#D97706]" /> Buka Simulasi POS
             </MagneticCtaButton>
           </div>
 
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-6 font-mono text-[11px] text-[#52525B]">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-[11px] text-[#52525B]">
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 size={14} className="text-emerald-600" /> Aktivasi Kode OTP Email
+              <CheckCircle2 size={13} className="text-emerald-600 shrink-0" /> Aktivasi Kode OTP Email
             </span>
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 size={14} className="text-emerald-600" /> Simulasi Tanpa Login
+              <CheckCircle2 size={13} className="text-emerald-600 shrink-0" /> Simulasi Tanpa Login
             </span>
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 size={14} className="text-emerald-600" /> Bebas Biaya Setup
+              <CheckCircle2 size={13} className="text-emerald-600 shrink-0" /> Bebas Biaya Setup
             </span>
           </div>
         </div>

@@ -29,7 +29,7 @@ function MagneticButton({ children, onClick, className, cursorLabel }) {
   const springY = useSpring(y, { stiffness: 180, damping: 22, mass: 0.4 });
 
   const handleMouseMove = (e) => {
-    if (!ref.current) return;
+    if (!ref.current || window.innerWidth < 1024) return;
     const rect = ref.current.getBoundingClientRect();
     x.set((e.clientX - (rect.left + rect.width / 2)) * 0.24);
     y.set((e.clientY - (rect.top + rect.height / 2)) * 0.24);
@@ -49,7 +49,7 @@ function MagneticButton({ children, onClick, className, cursorLabel }) {
       onMouseLeave={handleMouseLeave}
       data-cursor={cursorLabel}
       style={{ x: springX, y: springY }}
-      whileTap={{ scale: 0.97 }}
+      whileTap={{ scale: 0.98 }}
       className={`${className} gpu-accelerated`}
     >
       {children}
@@ -61,7 +61,7 @@ const DEMO_MENUS = [
   {
     id: 'kopi',
     name: 'Kopi Susu Aren',
-    category: 'Signature Coffee',
+    category: 'Kopi',
     price: 22000,
     image: 'https://images.unsplash.com/photo-1541167760496-1628856ab772?auto=format&fit=crop&w=400&q=80',
     recipeText: '18g Kopi • 120ml Susu • 25ml Aren',
@@ -71,7 +71,7 @@ const DEMO_MENUS = [
   {
     id: 'matcha',
     name: 'Matcha Oat Latte',
-    category: 'Artisan Tea',
+    category: 'Non-Kopi',
     price: 28000,
     image: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=400&q=80',
     recipeText: '150ml Susu • 15ml Aren',
@@ -81,7 +81,7 @@ const DEMO_MENUS = [
   {
     id: 'croissant',
     name: 'Butter Croissant',
-    category: 'Fresh Bakery',
+    category: 'Bakery',
     price: 25000,
     image: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=400&q=80',
     recipeText: '10g Kopi Espresso Glaze',
@@ -111,76 +111,88 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
 
   useGSAP(
     () => {
-      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
+      const mm = gsap.matchMedia();
 
-      // 1. Badge atas
-      tl.fromTo(
-        '.hero-eyebrow',
-        { y: 20, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.7 },
-        0
-      )
-        // 2. Judul Utama (Masked Word Slide-Up + Slight Rotation)
-        .fromTo(
-          '.hero-mask-word',
-          { yPercent: 110, rotate: 2, opacity: 0 },
-          { yPercent: 0, rotate: 0, opacity: 1, duration: 0.9, stagger: 0.06 },
-          0.1
-        )
-        // 3. Subjudul / Paragraf Deskripsi (delay 0.25)
-        .fromTo(
-          '.hero-subtitle',
-          { y: 24, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.85 },
-          0.25
-        )
-        // 4. Tombol CTA & Bukti Sosial (stagger 0.1)
-        .fromTo(
-          '.hero-cta-reveal',
-          { y: 22, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.8, stagger: 0.1 },
-          0.4
-        )
-        // 5. Studio Mockup Window
-        .fromTo(
-          studioWindowRef.current,
-          { y: 30, opacity: 0, scale: 0.97 },
-          { y: 0, opacity: 1, scale: 1, duration: 0.9 },
-          0.55
-        )
-        // 6. Floating Stat Badges di dalam Studio Showcase
-        .fromTo(
-          '.hero-float-badge',
-          { scale: 0.92, y: 20, opacity: 0 },
-          { scale: 1, y: 0, opacity: 1, duration: 0.8, stagger: 0.08 },
-          0.7
+      // Mobile & Tablet: transisi masuk super tenang, tanpa parallax & 3D tilt agar tidak pusing
+      mm.add('(max-width: 1023px)', () => {
+        gsap.fromTo(
+          ['.hero-eyebrow', '.hero-mask-word', '.hero-subtitle', '.hero-cta-reveal', studioWindowRef.current],
+          { y: 12, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.4, stagger: 0.04, ease: 'power2.out' }
         );
-
-      // Scroll-Driven Parallax pada Studio Window
-      gsap.to(studioWindowRef.current, {
-        y: -28,
-        ease: 'none',
-        scrollTrigger: {
-          trigger: heroRef.current,
-          start: 'top top',
-          end: 'bottom top',
-          scrub: 1
-        }
       });
 
-      // Cursor-Responsive 3D Tilt (GPU-Composited quickTo)
-      const rotX = gsap.quickTo(studioWindowRef.current, 'rotationX', { duration: 0.6, ease: 'power3.out' });
-      const rotY = gsap.quickTo(studioWindowRef.current, 'rotationY', { duration: 0.6, ease: 'power3.out' });
+      // Desktop (>= 1024px): editorial reveal penuh + parallax ringan + 3D tilt halus
+      mm.add('(min-width: 1024px)', () => {
+        const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
 
-      const handlePointerMove = (e) => {
-        const nx = (e.clientX / window.innerWidth - 0.5) * 2;
-        const ny = (e.clientY / window.innerHeight - 0.5) * 2;
-        rotY(nx * 2.2);
-        rotX(-ny * 1.8);
-      };
+        tl.fromTo(
+          '.hero-eyebrow',
+          { y: 20, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.7 },
+          0
+        )
+          .fromTo(
+            '.hero-mask-word',
+            { yPercent: 110, rotate: 2, opacity: 0 },
+            { yPercent: 0, rotate: 0, opacity: 1, duration: 0.9, stagger: 0.06 },
+            0.1
+          )
+          .fromTo(
+            '.hero-subtitle',
+            { y: 24, opacity: 0 },
+            { y: 0, opacity: 1, duration: 0.85 },
+            0.25
+          )
+          .fromTo(
+            '.hero-cta-reveal',
+            { y: 22, opacity: 0 },
+            { y: 0, opacity: 1, duration: 0.8, stagger: 0.1 },
+            0.4
+          )
+          .fromTo(
+            studioWindowRef.current,
+            { y: 30, opacity: 0, scale: 0.97 },
+            { y: 0, opacity: 1, scale: 1, duration: 0.9 },
+            0.55
+          )
+          .fromTo(
+            '.hero-float-badge',
+            { scale: 0.92, y: 20, opacity: 0 },
+            { scale: 1, y: 0, opacity: 1, duration: 0.8, stagger: 0.08 },
+            0.7
+          );
 
-      window.addEventListener('mousemove', handlePointerMove, { passive: true });
-      return () => window.removeEventListener('mousemove', handlePointerMove);
+        gsap.to(studioWindowRef.current, {
+          y: -24,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: heroRef.current,
+            start: 'top top',
+            end: 'bottom top',
+            scrub: 1
+          }
+        });
+
+        const rotX = gsap.quickTo(studioWindowRef.current, 'rotationX', {
+          duration: 0.6,
+          ease: 'power3.out'
+        });
+        const rotY = gsap.quickTo(studioWindowRef.current, 'rotationY', {
+          duration: 0.6,
+          ease: 'power3.out'
+        });
+
+        const handlePointerMove = (e) => {
+          const nx = (e.clientX / window.innerWidth - 0.5) * 2;
+          const ny = (e.clientY / window.innerHeight - 0.5) * 2;
+          rotY(nx * 2.2);
+          rotX(-ny * 1.8);
+        };
+
+        window.addEventListener('mousemove', handlePointerMove, { passive: true });
+        return () => window.removeEventListener('mousemove', handlePointerMove);
+      });
     },
     { scope: heroRef }
   );
@@ -198,10 +210,14 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
 
     setFeedLogs((prev) => [
       {
-        id: Date.now(),
+        id: new Date().getTime(),
         menu: menu.name,
         detail: menu.shortDeduct,
-        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        time: new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        })
       },
       ...prev.slice(0, 2)
     ]);
@@ -212,7 +228,12 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
     setDemoTxCount(1248);
     setDemoRevenue(12420000);
     setFeedLogs([
-      { id: Date.now(), menu: 'Reset Gudang', detail: 'Stok dikembalikan ke kapasitas awal', time: 'Siap' }
+      {
+        id: new Date().getTime(),
+        menu: 'Reset Gudang',
+        detail: 'Stok dikembalikan ke kapasitas awal',
+        time: 'Siap'
+      }
     ]);
   };
 
@@ -225,27 +246,22 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
   return (
     <section
       ref={heroRef}
-      style={{ perspective: '1400px' }}
-      className="relative pt-28 md:pt-36 pb-20 bg-[#FAFAFA] text-[#141414] overflow-hidden"
+      className="relative pt-20 sm:pt-24 md:pt-36 pb-12 sm:pb-16 md:pb-20 bg-[#FAFAFA] text-[#141414] overflow-hidden lg:[perspective:1400px]"
     >
-      {/* Architectural Grid Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 relative z-10">
-        <div className="border-x border-zinc-200 px-4 sm:px-10 pt-6 pb-14 flex flex-col items-center text-center">
-          {/* Monospace Agency Eyebrow */}
-          <div className="hero-eyebrow inline-flex items-center gap-2.5 bg-white border border-zinc-200 px-4 py-1.5 rounded-full mb-8 shadow-sm gpu-accelerated">
-            <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
-            <span className="font-mono text-[11px] font-semibold text-[#52525B] uppercase tracking-[0.16em]">
+        <div className="sm:border-x sm:border-zinc-200 px-0 sm:px-8 lg:px-10 pt-2 sm:pt-6 pb-8 sm:pb-14 flex flex-col items-center text-center">
+          {/* Eyebrow Tagline */}
+          <div className="hero-eyebrow inline-flex items-center justify-center gap-2 bg-white border border-[#E5E5E5] px-3.5 sm:px-4 py-1.5 rounded-2xl sm:rounded-full mb-5 sm:mb-7 gpu-accelerated max-w-full">
+            <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
+            <span className="font-mono text-[10px] sm:text-[11px] font-semibold text-[#52525B] uppercase tracking-[0.04em] sm:tracking-[0.12em] leading-snug">
               Ubah transaksimu menjadi keputusan inventaris yang cerdas
             </span>
           </div>
 
-          {/* Oversized Display Headline (Solid Deep Charcoal + Solid Amber Serif Italic) */}
-          <h1 className="text-5xl sm:text-7xl lg:text-[5.75rem] font-extrabold text-[#141414] leading-[1.06] tracking-tight max-w-5xl">
+          {/* Display Headline */}
+          <h1 className="text-[2.45rem] sm:text-6xl lg:text-[5.5rem] font-extrabold text-[#141414] leading-[1.06] tracking-tight max-w-5xl">
             <span className="block">
-              <MaskedWords
-                segments={[{ text: 'Kasir Kilat,' }]}
-                wordClass="hero-mask-word"
-              />
+              <MaskedWords segments={[{ text: 'Kasir Kilat,' }]} wordClass="hero-mask-word" />
             </span>
             <span className="block mt-1">
               <MaskedWords
@@ -259,44 +275,56 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
           </h1>
 
           {/* Subtitle */}
-          <p className="hero-subtitle mt-6 text-sm sm:text-lg text-[#52525B] font-medium max-w-2xl leading-relaxed gpu-accelerated">
-            Setiap pesanan di meja kasir maupun QR Self-Order otomatis memotong stok bahan mentah (Bill of Materials) hingga 3 angka desimal dan menjaga kualitas lewat peringatan FEFO.
+          <p className="hero-subtitle mt-4 sm:mt-6 text-[13px] sm:text-base lg:text-lg text-[#52525B] font-medium max-w-xl sm:max-w-2xl leading-relaxed gpu-accelerated">
+            Setiap pesanan di kasir maupun QR Meja langsung memotong takaran bahan mentah di gudang secara otomatis dan mengingatkan bahan yang hampir kedaluwarsa.
           </p>
 
-          {/* Magnetic CTAs (Solid Amber + Solid White) */}
-          <div className="hero-cta-reveal mt-9 flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto gpu-accelerated">
+          {/* CTAs */}
+          <div className="hero-cta-reveal mt-6 sm:mt-9 flex flex-col sm:flex-row items-center gap-3 sm:gap-4 w-full sm:w-auto gpu-accelerated">
             <MagneticButton
               onClick={onOpenApp}
               cursorLabel="Try POS"
-              className="w-full sm:w-auto bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold px-8 h-14 rounded-full text-sm transition-colors flex items-center justify-center gap-2.5 cursor-pointer shadow-sm"
+              className="w-full sm:w-auto bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold px-7 sm:px-8 h-12 sm:h-14 rounded-full text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Store size={17} />
+              <Store size={16} />
               <span>Buka Simulasi POS Lengkap</span>
             </MagneticButton>
 
             <MagneticButton
               onClick={onOpenRegister}
               cursorLabel="Start"
-              className="w-full sm:w-auto bg-white hover:bg-zinc-100 text-[#141414] border border-zinc-300 font-bold px-8 h-14 rounded-full text-sm transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
+              className="w-full sm:w-auto bg-white hover:bg-zinc-100 text-[#141414] border border-zinc-300 font-bold px-7 sm:px-8 h-12 sm:h-14 rounded-full text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <PlayCircle size={17} className="text-[#D97706]" />
+              <PlayCircle size={16} className="text-[#D97706]" />
               <span>Mulai Uji Coba 14 Hari</span>
             </MagneticButton>
           </div>
 
-          {/* Architectural Grid Metrics Strip */}
-          <div className="hero-cta-reveal mt-12 w-full max-w-4xl grid grid-cols-1 sm:grid-cols-3 border border-zinc-200 rounded-2xl bg-white divide-y sm:divide-y-0 sm:divide-x divide-zinc-200 gpu-accelerated">
-            <div className="px-6 py-4 flex items-center justify-between sm:justify-center gap-3">
-              <span className="font-mono text-xs text-[#52525B] uppercase tracking-wider">Gerai Aktif</span>
-              <span className="font-mono text-sm font-bold text-[#141414]">2,000+ UMKM</span>
+          {/* Metrics Strip — 3 kolom ringkas sejajar di HP & Desktop */}
+          <div className="hero-cta-reveal mt-8 sm:mt-12 w-full max-w-4xl grid grid-cols-3 border border-[#E5E5E5] rounded-2xl bg-white divide-x divide-[#E5E5E5] gpu-accelerated">
+            <div className="px-1.5 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-3 text-center min-w-0">
+              <span className="font-mono text-[9px] sm:text-xs text-[#52525B] uppercase tracking-wider truncate max-w-full">
+                Gerai Aktif
+              </span>
+              <span className="font-mono text-[11px] sm:text-sm font-bold text-[#141414] tabular-nums whitespace-nowrap">
+                2.000+ Outlet
+              </span>
             </div>
-            <div className="px-6 py-4 flex items-center justify-between sm:justify-center gap-3">
-              <span className="font-mono text-xs text-[#52525B] uppercase tracking-wider">Akurasi Stok</span>
-              <span className="font-mono text-sm font-bold text-[#D97706]">99.9% Presisi</span>
+            <div className="px-1.5 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-3 text-center min-w-0">
+              <span className="font-mono text-[9px] sm:text-xs text-[#52525B] uppercase tracking-wider truncate max-w-full">
+                Akurasi
+              </span>
+              <span className="font-mono text-[11px] sm:text-sm font-bold text-[#D97706] tabular-nums whitespace-nowrap">
+                99,9% Stok
+              </span>
             </div>
-            <div className="px-6 py-4 flex items-center justify-between sm:justify-center gap-3">
-              <span className="font-mono text-xs text-[#52525B] uppercase tracking-wider">Cek Kedaluwarsa</span>
-              <span className="font-mono text-sm font-bold text-emerald-700">Pengingat ≤ 30 Hari</span>
+            <div className="px-1.5 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-3 text-center min-w-0">
+              <span className="font-mono text-[9px] sm:text-xs text-[#52525B] uppercase tracking-wider truncate max-w-full">
+                Pengingat
+              </span>
+              <span className="font-mono text-[11px] sm:text-sm font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                ≤ 30 Hari Exp
+              </span>
             </div>
           </div>
         </div>
@@ -306,26 +334,27 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
         {/* ========================================================= */}
         <div
           ref={studioWindowRef}
-          style={{ transformStyle: 'preserve-3d' }}
-          className="agency-card-light overflow-hidden text-left gpu-accelerated"
+          className="agency-card-light overflow-hidden text-left gpu-accelerated lg:[transform-style:preserve-3d]"
         >
           {/* Studio Top Bar */}
-          <div className="h-12 bg-white flex items-center justify-between px-4 sm:px-6 border-b border-zinc-200">
-            <div className="flex items-center gap-2">
+          <div className="min-h-12 bg-white flex items-center justify-between gap-2 px-3.5 sm:px-6 py-2 border-b border-[#E5E5E5]">
+            <div className="hidden sm:flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full bg-zinc-300" />
               <div className="w-2.5 h-2.5 rounded-full bg-zinc-300" />
               <div className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
-              <div className="hidden sm:flex items-center gap-2 ml-3 pl-3 border-l border-zinc-200 text-[11px] font-semibold text-[#52525B]">
+              <div className="flex items-center gap-2 ml-3 pl-3 border-l border-zinc-200 text-[11px] font-semibold text-[#52525B]">
                 <Building2 size={13} className="text-[#D97706]" />
-                <span>Cabang Utama • Makassar</span>
+                <span>Simulasi Cabang Utama</span>
               </div>
             </div>
 
+            <span className="sm:hidden text-xs font-bold text-[#141414]">Simulasi Langsung</span>
+
             {/* Segmented Mode Control */}
-            <div className="flex items-center bg-[#FAFAFA] p-1 rounded-full border border-zinc-200">
+            <div className="flex items-center bg-[#FAFAFA] p-1 rounded-full border border-[#E5E5E5] shrink-0">
               {[
-                { id: 'pos', label: 'Kasir & BOM Live' },
-                { id: 'alerts', label: 'Monitor FEFO' }
+                { id: 'pos', label: 'Kasir Live' },
+                { id: 'alerts', label: 'Cek Exp' }
               ].map((tab) => {
                 const active = previewTab === tab.id;
                 return (
@@ -333,14 +362,14 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
                     key={tab.id}
                     type="button"
                     onClick={() => setPreviewTab(tab.id)}
-                    className={`relative px-3.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={`relative px-3 sm:px-3.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
                       active ? 'text-[#141414]' : 'text-[#52525B] hover:text-[#141414]'
                     }`}
                   >
                     {active && (
                       <motion.div
                         layoutId="heroPreviewTab"
-                        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.25, ease: [0.16, 1, 0.36, 1] }}
                         className="absolute inset-0 bg-[#F59E0B] rounded-full"
                       />
                     )}
@@ -352,69 +381,51 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
           </div>
 
           {/* Studio Body */}
-          <div className="p-5 sm:p-8 bg-[#FAFAFA] space-y-6">
-            {/* Live Metrics Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="hero-float-badge bg-white border border-zinc-200 rounded-2xl p-4 flex items-center justify-between gpu-accelerated">
-                <div>
+          <div className="p-3.5 sm:p-6 lg:p-8 bg-[#FAFAFA] space-y-4 sm:space-y-6">
+            {/* Live Metrics Row — 2 kolom di HP, 3 kolom di desktop */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+              <div className="hero-float-badge bg-white border border-[#E5E5E5] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 gpu-accelerated">
+                <div className="min-w-0">
                   <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B]">
-                    Transaksi Hari Ini
+                    Transaksi
                   </p>
-                  <AnimatePresence mode="popLayout">
-                    <motion.p
-                      key={demoTxCount}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                      className="text-2xl font-black text-[#141414] font-mono mt-1"
-                    >
-                      {demoTxCount.toLocaleString('id-ID')}
-                    </motion.p>
-                  </AnimatePresence>
+                  <p className="text-base sm:text-2xl font-black text-[#141414] font-mono mt-0.5 tabular-nums whitespace-nowrap">
+                    {demoTxCount.toLocaleString('id-ID')}
+                  </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#D97706] flex items-center justify-center">
-                  <Store size={18} />
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#D97706] flex items-center justify-center shrink-0">
+                  <Store size={15} />
                 </div>
               </div>
 
-              <div className="hero-float-badge bg-white border border-zinc-200 rounded-2xl p-4 flex items-center justify-between gpu-accelerated">
-                <div>
+              <div className="hero-float-badge bg-white border border-[#E5E5E5] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 gpu-accelerated">
+                <div className="min-w-0">
                   <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B]">
-                    Omzet Kotor Berjalan
+                    Omzet
                   </p>
-                  <AnimatePresence mode="popLayout">
-                    <motion.p
-                      key={demoRevenue}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                      className="text-2xl font-black text-emerald-700 font-mono mt-1"
-                    >
-                      Rp {(demoRevenue / 1000000).toFixed(3)} Jt
-                    </motion.p>
-                  </AnimatePresence>
+                  <p className="text-base sm:text-2xl font-black text-emerald-700 font-mono mt-0.5 tabular-nums whitespace-nowrap">
+                    Rp {(demoRevenue / 1000000).toFixed(2).replace('.', ',')} Jt
+                  </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
-                  <TrendingUp size={18} />
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                  <TrendingUp size={15} />
                 </div>
               </div>
 
-              <div className="hero-float-badge bg-[#141414] text-[#FAFAFA] rounded-2xl p-4 border border-[#141414] flex items-center justify-between gpu-accelerated">
-                <div>
+              <div className="hero-float-badge col-span-2 sm:col-span-1 bg-[#141414] text-[#FAFAFA] rounded-2xl p-3.5 sm:p-4 border border-[#141414] flex items-center justify-between gap-3 gpu-accelerated">
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+                    <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
                     <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                      Automated BOM
+                      Potong Stok Otomatis
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-[#FAFAFA] mt-1">
-                    Sinkronisasi Presisi 3 Desimal
+                  <p className="text-xs sm:text-sm font-bold text-[#FAFAFA] mt-0.5 truncate">
+                    Akurasi Takaran Resep 3 Desimal
                   </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
-                  <Layers size={18} />
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
+                  <Layers size={16} />
                 </div>
               </div>
             </div>
@@ -423,145 +434,149 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
               {previewTab === 'pos' ? (
                 <motion.div
                   key="pos"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                  className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2 }}
+                  className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5"
                 >
                   {/* Left: Interactive Menu Demo */}
-                  <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-[#141414]">
-                          01 // Klik Menu Untuk Simulasi Kasir
+                  <div className="lg:col-span-7 bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-extrabold text-[#141414]">
+                          Ketuk Menu untuk Coba Kasir
                         </h3>
                         <p className="text-[11px] text-[#52525B] mt-0.5">
-                          Setiap klik memicu pemotongan bahan baku di gudang secara langsung.
+                          Stok bahan di bawah langsung berkurang otomatis.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={handleResetDemo}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#141414] bg-[#FAFAFA] hover:bg-zinc-200 border border-zinc-200 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#141414] bg-[#FAFAFA] hover:bg-zinc-200 border border-[#E5E5E5] px-3 py-1.5 rounded-full transition-colors cursor-pointer shrink-0"
                       >
-                        <RotateCcw size={12} /> Reset
+                        <RotateCcw size={11} /> Reset
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    {/* Kartu Menu: Horizontal ringkas di HP, 3 kolom di tablet/desktop */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
                       {DEMO_MENUS.map((menu) => {
                         const isPulsing = activePulseId === menu.id;
                         return (
-                          <motion.button
+                          <button
                             key={menu.id}
                             type="button"
                             data-cursor="Order"
-                            whileHover={{ y: -3 }}
-                            whileTap={{ scale: 0.97 }}
-                            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                             onClick={() => handleSimulateOrder(menu)}
-                            className={`text-left rounded-2xl border overflow-hidden flex flex-col justify-between transition-all cursor-pointer group bg-white ${
+                            className={`text-left rounded-xl sm:rounded-2xl border overflow-hidden flex flex-row sm:flex-col justify-between transition-colors cursor-pointer group bg-white active:scale-[0.98] ${
                               isPulsing
                                 ? 'border-[#F59E0B] ring-2 ring-[#F59E0B]/30'
-                                : 'border-zinc-200 hover:border-[#F59E0B]'
+                                : 'border-[#E5E5E5] hover:border-[#F59E0B]'
                             }`}
                           >
-                            <div className="relative h-24 w-full overflow-hidden bg-zinc-100">
+                            <div className="relative w-16 h-16 sm:w-full sm:h-24 shrink-0 overflow-hidden bg-zinc-100 self-center ml-2 sm:ml-0 rounded-lg sm:rounded-none">
                               <img
                                 src={menu.image}
                                 alt={menu.name}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                className="w-full h-full object-cover"
                               />
-                              <span className="absolute bottom-2 left-2.5 font-mono text-[9px] uppercase tracking-wider text-[#141414] bg-white/95 px-2 py-0.5 rounded font-bold border border-zinc-200">
+                              <span className="hidden sm:inline-block absolute bottom-2 left-2.5 font-mono text-[9px] uppercase tracking-wider text-[#141414] bg-white/95 px-2 py-0.5 rounded font-bold border border-zinc-200">
                                 {menu.category}
                               </span>
-                              <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white group-hover:bg-[#F59E0B] text-[#141414] border border-zinc-200 flex items-center justify-center transition-colors">
+                              <div className="hidden sm:flex absolute top-2 right-2 w-7 h-7 rounded-full bg-white group-hover:bg-[#F59E0B] text-[#141414] border border-zinc-200 items-center justify-center transition-colors">
                                 <Plus size={14} />
                               </div>
                             </div>
 
-                            <div className="p-3 space-y-1.5">
-                              <p className="text-xs font-bold text-[#141414] truncate">{menu.name}</p>
-                              <p className="text-[10px] text-[#52525B] line-clamp-1">{menu.recipeText}</p>
-                              <p className="text-xs font-mono font-bold text-[#D97706] pt-1 border-t border-zinc-200">
-                                Rp {menu.price.toLocaleString('id-ID')}
-                              </p>
+                            <div className="p-2.5 sm:p-3 flex-1 min-w-0 flex sm:flex-col items-center sm:items-stretch justify-between gap-2 sm:gap-1.5">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-[#141414] truncate">
+                                  {menu.name}
+                                </p>
+                                <p className="text-[10px] text-[#52525B] line-clamp-1 mt-0.5">
+                                  {menu.recipeText}
+                                </p>
+                                <p className="text-xs font-mono font-bold text-[#D97706] sm:pt-1 sm:mt-1 sm:border-t sm:border-zinc-200 tabular-nums mt-0.5">
+                                  Rp {menu.price.toLocaleString('id-ID')}
+                                </p>
+                              </div>
+
+                              <span className="sm:hidden w-8 h-8 rounded-lg bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+                                <Plus size={15} />
+                              </span>
                             </div>
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
 
                     {/* Live Log Ticker */}
-                    <div className="bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3 space-y-2">
+                    <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-2.5 sm:p-3 space-y-1.5">
                       <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#52525B]">
                         <span className="flex items-center gap-1.5">
-                          <Activity size={12} className="text-[#D97706]" /> Log Pemotongan Resep
+                          <Activity size={12} className="text-[#D97706]" /> Catatan Potong Stok
                         </span>
-                        <span>Real-Time</span>
+                        <span>Otomatis</span>
                       </div>
-                      <AnimatePresence mode="popLayout">
-                        {feedLogs.slice(0, 1).map((log) => (
-                          <motion.div
-                            key={log.id}
-                            initial={{ opacity: 0, y: -6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: 6 }}
-                            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                            className="flex items-center justify-between text-xs bg-white border border-zinc-200 rounded-lg px-3 py-2"
-                          >
-                            <span className="font-semibold text-[#141414] truncate">
-                              {log.menu}: <span className="text-[#D97706] font-mono font-bold">{log.detail}</span>
-                            </span>
-                            <span className="font-mono text-[10px] text-[#52525B] shrink-0 ml-2">
-                              {log.time}
-                            </span>
-                          </motion.div>
-                        ))}
-                      </AnimatePresence>
+                      {feedLogs.slice(0, 1).map((log) => (
+                        <div
+                          key={log.id}
+                          className="flex items-center justify-between text-[11px] sm:text-xs bg-white border border-[#E5E5E5] rounded-lg px-2.5 py-2 gap-2"
+                        >
+                          <span className="font-semibold text-[#141414] truncate">
+                            {log.menu}:{' '}
+                            <span className="text-[#D97706] font-mono font-bold">{log.detail}</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-[#52525B] shrink-0 tabular-nums">
+                            {log.time}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
                   {/* Right: Live Warehouse Ingredient Meters */}
-                  <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col justify-between space-y-4">
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-[#141414]">
-                          02 // Stok Gudang Live
+                  <div className="lg:col-span-5 bg-white border border-[#E5E5E5] rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-extrabold text-[#141414]">
+                          Stok Bahan Gudang
                         </h3>
-                        <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                          SYNCED
-                        </span>
+                        <p className="text-[11px] text-[#52525B] mt-0.5">
+                          Berkurang langsung mengikuti resep menu.
+                        </p>
                       </div>
-                      <p className="text-[11px] text-[#52525B]">
-                        Persediaan bahan mentah berkurang sesuai formula resep.
-                      </p>
+                      <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded shrink-0">
+                        Aktif
+                      </span>
                     </div>
 
-                    <div className="space-y-3.5 my-auto">
+                    <div className="space-y-2.5 my-auto">
                       {stockItems.map((item) => {
                         const pct = Math.round((item.current / item.max) * 100);
                         return (
                           <div
                             key={item.key}
-                            className="bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3.5 space-y-2"
+                            className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3 space-y-1.5"
                           >
-                            <div className="flex items-center justify-between text-xs">
-                              <div>
-                                <span className="font-bold text-[#141414]">{item.label}</span>
-                                <span className="ml-2 font-mono text-[10px] text-[#52525B] bg-white border border-zinc-200 px-1.5 py-0.5 rounded">
-                                  {item.batch}
+                            <div className="flex items-center justify-between text-xs gap-2">
+                              <span className="font-bold text-[#141414] truncate">
+                                {item.label}
+                              </span>
+                              <span className="font-mono font-bold text-[#141414] shrink-0 tabular-nums">
+                                {item.current}
+                                <span className="text-[#52525B] font-normal">
+                                  /{item.max}
+                                  {item.unit}
                                 </span>
-                              </div>
-                              <span className="font-mono font-bold text-[#141414]">
-                                {item.current} <span className="text-[#52525B] font-normal">/ {item.max}{item.unit}</span>
                               </span>
                             </div>
                             <div className="h-2 w-full bg-zinc-200 rounded-full overflow-hidden">
                               <motion.div
                                 animate={{ width: `${pct}%` }}
-                                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                                transition={{ duration: 0.3, ease: [0.16, 1, 0.36, 1] }}
                                 className={`h-full rounded-full ${
                                   pct < 35
                                     ? 'bg-red-600'
@@ -576,64 +591,64 @@ export default function Hero({ onOpenApp, onOpenRegister }) {
                       })}
                     </div>
 
-                    <div className="pt-2 border-t border-zinc-200 flex items-center justify-between font-mono text-[11px] text-[#52525B]">
+                    <div className="pt-2 border-t border-zinc-100 flex items-center justify-between font-mono text-[11px] text-[#52525B]">
                       <span className="flex items-center gap-1.5">
-                        <ShieldCheck size={14} className="text-emerald-600" /> Cross-menu validation
+                        <ShieldCheck size={14} className="text-emerald-600" /> Cegah stok minus
                       </span>
-                      <span className="text-[#141414] font-bold">99.9%</span>
+                      <span className="text-[#141414] font-bold tabular-nums">99.9%</span>
                     </div>
                   </div>
                 </motion.div>
               ) : (
                 <motion.div
                   key="alerts"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                  className="grid grid-cols-1 md:grid-cols-3 gap-4"
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2 }}
+                  className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4"
                 >
-                  <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3 border-l-4 border-l-emerald-600">
+                  <div className="bg-white border border-[#E5E5E5] rounded-2xl p-4 space-y-2.5 border-l-4 border-l-emerald-600">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] uppercase font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                      <span className="font-mono text-[10px] uppercase font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
                         Stok Aman
                       </span>
-                      <Package size={16} className="text-emerald-600" />
+                      <Package size={15} className="text-emerald-600" />
                     </div>
                     <div>
-                      <p className="text-base font-bold text-[#141414]">Biji Kopi Arabika</p>
-                      <p className="text-xs text-[#52525B] mt-1">
-                        Sisa: <strong className="text-[#141414] font-mono">{stock.kopi}g</strong> • Exp: 120 hari
+                      <p className="text-sm font-bold text-[#141414]">Biji Kopi Arabika</p>
+                      <p className="text-xs text-[#52525B] mt-0.5 tabular-nums">
+                        Sisa: <strong className="text-[#141414] font-mono">{stock.kopi}g</strong> • Exp 120 hari
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3 border-l-4 border-l-[#F59E0B]">
+                  <div className="bg-white border border-[#E5E5E5] rounded-2xl p-4 space-y-2.5 border-l-4 border-l-[#F59E0B]">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] uppercase font-bold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2.5 py-0.5 rounded">
-                        Prioritas FEFO (≤ 14 Hari)
+                      <span className="font-mono text-[10px] uppercase font-bold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2 py-0.5 rounded">
+                        Pakai Duluan (≤ 14 Hari)
                       </span>
-                      <Clock size={16} className="text-[#D97706]" />
+                      <Clock size={15} className="text-[#D97706]" />
                     </div>
                     <div>
-                      <p className="text-base font-bold text-[#141414]">Susu Segar UHT</p>
-                      <p className="text-xs text-[#52525B] mt-1">
-                        Sisa: <strong className="text-[#141414] font-mono">{stock.susu}ml</strong> • Pakai lebih dulu
+                      <p className="text-sm font-bold text-[#141414]">Susu Segar UHT</p>
+                      <p className="text-xs text-[#52525B] mt-0.5 tabular-nums">
+                        Sisa: <strong className="text-[#141414] font-mono">{stock.susu}ml</strong> • Segera habiskan
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3 border-l-4 border-l-[#141414]">
+                  <div className="bg-white border border-[#E5E5E5] rounded-2xl p-4 space-y-2.5 border-l-4 border-l-[#141414]">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] uppercase font-bold text-[#141414] bg-[#FAFAFA] border border-zinc-200 px-2.5 py-0.5 rounded">
-                        Terpantau Otomatis
+                      <span className="font-mono text-[10px] uppercase font-bold text-[#141414] bg-[#FAFAFA] border border-[#E5E5E5] px-2 py-0.5 rounded">
+                        Terpantau
                       </span>
-                      <CheckCircle2 size={16} className="text-[#141414]" />
+                      <CheckCircle2 size={15} className="text-[#141414]" />
                     </div>
                     <div>
-                      <p className="text-base font-bold text-[#141414]">Gula Aren Organik</p>
-                      <p className="text-xs text-[#52525B] mt-1">
-                        Sisa: <strong className="text-[#141414] font-mono">{stock.aren}ml</strong> • Exp: 45 hari
+                      <p className="text-sm font-bold text-[#141414]">Gula Aren Organik</p>
+                      <p className="text-xs text-[#52525B] mt-0.5 tabular-nums">
+                        Sisa: <strong className="text-[#141414] font-mono">{stock.aren}ml</strong> • Exp 45 hari
                       </p>
                     </div>
                   </div>

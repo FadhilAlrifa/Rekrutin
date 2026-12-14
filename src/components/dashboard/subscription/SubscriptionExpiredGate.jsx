@@ -8,7 +8,6 @@ import {
   Building2,
   Wallet,
   LogOut,
-  Sparkles,
   Loader2,
   RotateCcw,
   Users,
@@ -522,7 +521,7 @@ export default function SubscriptionExpiredGate({
                     onClick={handleGenerateInvoice}
                     className="px-6 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
                   >
-                    {isSubmitting ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                    {isSubmitting ? <Loader2 size={15} className="animate-spin" /> : <CreditCard size={15} />}
                     <span>Update Pembayaran &amp; Buka Akses</span>
                   </button>
                 </div>

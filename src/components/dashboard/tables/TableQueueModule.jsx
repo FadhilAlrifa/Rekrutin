@@ -4,7 +4,6 @@ import {
   Users,
   Plus,
   Clock,
-  Sparkles,
   CheckCircle2,
   ArrowRightLeft,
   Store,
@@ -989,7 +988,7 @@ export default function TableQueueModule({
               {activeSelectedTable.status === 'cleaning' && (
                 <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1">
                   <p className="text-xs font-extrabold text-sky-900 flex items-center gap-1.5">
-                    <Sparkles size={13} /> Menunggu Dibersihkan
+                    <Clock size={13} /> Menunggu Dibersihkan
                   </p>
                   <p className="text-[11px] text-sky-800/90 leading-snug">
                     {activeSelectedTable.notes ||
@@ -1113,7 +1112,7 @@ export default function TableQueueModule({
                       onClick={() => handleGuestLeftToCleaning(activeSelectedTable)}
                       className="w-full py-2.5 px-3 rounded-xl bg-[#FEF3C7] hover:bg-[#F59E0B] border border-[#FDE68A] hover:border-[#F59E0B] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <Sparkles size={13} /> Tamu Pulang → Bersihkan
+                      <RotateCcw size={13} /> Tamu Pulang → Bersihkan
                     </button>
                   </>
                 )}

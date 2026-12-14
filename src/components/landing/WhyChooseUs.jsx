@@ -28,23 +28,26 @@ gsap.registerPlugin(ScrollTrigger, useGSAP);
 const SCROLL_STEPS = [
   {
     num: '01',
+    shortLabel: 'Kasir',
     badge: 'Kasir & QR Meja',
     title: 'Transaksi Kasir & QR Meja Instan',
-    desc: 'Pesanan masuk dari kasir atau scan QR di meja pelanggan. Sistem langsung cek apakah bahan baku cukup sebelum pembayaran diproses.',
+    desc: 'Pesanan masuk dari kasir atau scan QR di meja pelanggan. Sistem langsung cek kecukupan bahan sebelum pembayaran diproses.',
     icon: Store
   },
   {
     num: '02',
+    shortLabel: 'Resep',
     badge: 'Potong Stok Resep',
     title: 'Stok Gudang Terpotong Otomatis',
-    desc: 'Begitu transaksi selesai, sistem langsung menghitung takaran resep (gram/ml ke kg/liter) dan memotong stok bahan di gudang.',
+    desc: 'Begitu transaksi selesai, sistem menghitung takaran resep (gram/ml ke kg/liter) dan langsung memotong stok bahan di gudang.',
     icon: Layers
   },
   {
     num: '03',
+    shortLabel: 'Cek Exp',
     badge: 'Kedaluwarsa & Cabang',
     title: 'Pengingat Bahan Hampir Basi & Laporan Cabang',
-    desc: 'Bahan yang paling dekat tanggal kedaluwarsanya (≤ 30 hari) diingatkan untuk dipakai duluan, dan laporan semua cabang langsung terkumpul jadi satu.',
+    desc: 'Bahan yang paling dekat tanggal kedaluwarsanya (≤ 30 hari) diingatkan untuk dipakai duluan, dan laporan semua cabang terkumpul otomatis.',
     icon: ShieldCheck
   }
 ];
@@ -61,20 +64,20 @@ export default function WhyChooseUs() {
     () => {
       animateMaskedWordsOnScroll(headingRef.current);
       animateSlideUpOnScroll('.why-sub-reveal', sectionRef.current, {
-        y: 24,
-        duration: 0.85,
-        stagger: 0.08
+        y: 20,
+        duration: 0.75,
+        stagger: 0.06
       });
       animateZoomSlideUpOnScroll('.why-compare-card', '.why-compare-card', {
-        y: 30,
-        scale: 0.97,
-        duration: 0.9
+        y: 24,
+        scale: 0.98,
+        duration: 0.8
       });
       animateSlideUpOnScroll('.why-compare-metric', '.why-compare-card', {
-        y: 30,
-        duration: 0.85,
-        stagger: 0.08,
-        delay: 0.1
+        y: 22,
+        duration: 0.75,
+        stagger: 0.06,
+        delay: 0.08
       });
 
       const mm = gsap.matchMedia();
@@ -125,7 +128,7 @@ export default function WhyChooseUs() {
     manual: {
       metrics: [
         { label: 'Akurasi Stok Fisik vs Kasir', pct: 64, val: 'Rentan Selisih (64%)' },
-        { label: 'Efisiensi Waktu Rekapitulasi', pct: 35, val: 'Lambat • 1-2 Jam/Hari' },
+        { label: 'Waktu Rekapitulasi Harian', pct: 35, val: 'Lambat • 1-2 Jam/Hari' },
         { label: 'Deteksi Bahan Hampir Basi', pct: 25, val: 'Cek Fisik Manual' }
       ],
       points: [
@@ -137,20 +140,21 @@ export default function WhyChooseUs() {
     },
     stocko: {
       metrics: [
-        { label: 'Akurasi Stok Fisik vs Kasir', pct: 99, val: 'Presisi 3 Desimal (99.9%)' },
-        { label: 'Efisiensi Waktu Rekapitulasi', pct: 98, val: 'Instan • 0 Detik Otomatis' },
-        { label: 'Deteksi Bahan Hampir Basi', pct: 96, val: 'FEFO Alert ≤ 30 Hari' }
+        { label: 'Akurasi Stok Fisik vs Kasir', pct: 99, val: 'Presisi 3 Desimal (99,9%)' },
+        { label: 'Waktu Rekapitulasi Harian', pct: 98, val: 'Instan • Otomatis' },
+        { label: 'Deteksi Bahan Hampir Basi', pct: 96, val: 'Pengingat ≤ 30 Hari' }
       ],
       points: [
         'Stok bahan baku (kopi, susu, cup, sirup) terpotong otomatis saat kasir checkout.',
         'Validasi lintas menu mencegah pesanan masuk jika bahan di gudang sudah habis.',
-        'Peringatan dini FEFO otomatis mendeteksi bahan yang mendekati masa kedaluwarsa.',
+        'Peringatan dini otomatis mendeteksi bahan yang mendekati masa kedaluwarsa.',
         'Laporan omzet, menu terlaris, dan mutasi stok tersedia langsung dalam satu layar.'
       ]
     }
   };
 
   const current = comparisonData[mode];
+  const activeMobileStepObj = SCROLL_STEPS[mobileStep] || SCROLL_STEPS[0];
 
   return (
     <section
@@ -158,15 +162,15 @@ export default function WhyChooseUs() {
       id="why-us"
       className="bg-[#111111] text-[#FAFAFA] relative border-b border-zinc-800 overflow-x-clip"
     >
-      {/* PINNED SCROLLYTELLING SECTION (Solid Dark Contrast Section) */}
+      {/* PINNED SCROLLYTELLING (Desktop) / TABBED INTERACTIVE PREVIEW (Mobile) */}
       <div
         ref={pinWrapperRef}
-        className="lg:min-h-screen flex flex-col justify-center py-16 lg:py-12 relative z-10"
+        className="lg:min-h-screen flex flex-col justify-center py-14 sm:py-16 lg:py-12 relative z-10"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 w-full space-y-8 lg:space-y-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 w-full space-y-6 sm:space-y-8 lg:space-y-10">
           {/* Editorial Header */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end pb-6 border-b border-zinc-800">
-            <div className="lg:col-span-8 space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-end pb-5 sm:pb-6 border-b border-zinc-800">
+            <div className="lg:col-span-8 space-y-2.5">
               <span className="why-sub-reveal text-xs text-[#F59E0B] font-bold block gpu-accelerated">
                 Cara Kerja
               </span>
@@ -177,7 +181,10 @@ export default function WhyChooseUs() {
                 <MaskedWords
                   segments={[
                     { text: 'Dari Meja Kasir,' },
-                    { text: 'Stok Gudang', className: 'font-serif italic font-normal text-[#F59E0B]' },
+                    {
+                      text: 'Stok Gudang',
+                      className: 'font-serif italic font-normal text-[#F59E0B]'
+                    },
                     { text: 'Ikut Terjaga.' }
                   ]}
                 />
@@ -185,16 +192,50 @@ export default function WhyChooseUs() {
             </div>
             <div className="lg:col-span-4 why-sub-reveal gpu-accelerated">
               <p className="text-zinc-400 font-medium text-xs sm:text-sm leading-relaxed">
-                Scroll ke bawah (atau ketuk tiap langkah di HP) untuk melihat bagaimana transaksi kasir terhubung langsung ke stok gudang.
+                <span className="lg:hidden">
+                  Ketuk langkah 01–03 di bawah untuk melihat bagaimana pesanan kasir otomatis menjaga stok gudang.
+                </span>
+                <span className="hidden lg:inline">
+                  Scroll ke bawah untuk melihat bagaimana transaksi kasir terhubung langsung ke stok gudang.
+                </span>
               </p>
             </div>
           </div>
 
+          {/* MOBILE COMPACT STEP TABS (hanya tampil < lg, langsung di atas visual card!) */}
+          <div className="lg:hidden space-y-3">
+            <div className="grid grid-cols-3 gap-1.5 bg-[#18181B] border border-zinc-800 p-1 rounded-xl">
+              {SCROLL_STEPS.map((step, idx) => {
+                const active = mobileStep === idx;
+                return (
+                  <button
+                    key={step.num}
+                    type="button"
+                    onClick={() => setMobileStep(idx)}
+                    className={`min-w-0 overflow-hidden py-2 px-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+                      active
+                        ? 'bg-[#F59E0B] text-[#141414]'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <span className="font-mono shrink-0">{step.num}</span>
+                    <span className="truncate">{step.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="bg-[#18181B] border border-zinc-800 rounded-xl p-3.5 space-y-1">
+              <h3 className="text-sm font-bold text-[#FAFAFA]">{activeMobileStepObj.title}</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">{activeMobileStepObj.desc}</p>
+            </div>
+          </div>
+
           {/* 2-Column Pinned Stage */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-            {/* Left Column */}
-            <div className="lg:col-span-5 relative pl-0 lg:pl-8 space-y-4">
-              <div className="hidden lg:block absolute left-0 top-3 bottom-3 w-0.5 bg-zinc-800 rounded-full overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
+            {/* Left Column: Desktop Step Stack */}
+            <div className="hidden lg:block lg:col-span-5 relative pl-8 space-y-4">
+              <div className="absolute left-0 top-3 bottom-3 w-0.5 bg-zinc-800 rounded-full overflow-hidden">
                 <div
                   ref={progressFillRef}
                   style={{ transform: 'scaleY(0.15)' }}
@@ -202,17 +243,12 @@ export default function WhyChooseUs() {
                 />
               </div>
 
-              {SCROLL_STEPS.map((step, idx) => {
+              {SCROLL_STEPS.map((step) => {
                 const Icon = step.icon;
-                const isMobileActive = mobileStep === idx;
                 return (
-                  <button
+                  <div
                     key={step.num}
-                    type="button"
-                    onClick={() => setMobileStep(idx)}
-                    className={`scrolly-step-item w-full text-left bg-[#18181B] border rounded-2xl p-5 space-y-2 gpu-accelerated transition-colors cursor-pointer lg:cursor-default ${
-                      isMobileActive ? 'border-[#F59E0B] lg:border-zinc-800' : 'border-zinc-800'
-                    }`}
+                    className="scrolly-step-item w-full text-left bg-[#18181B] border border-zinc-800 rounded-2xl p-5 space-y-2 gpu-accelerated"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-[#F59E0B]">
@@ -222,133 +258,194 @@ export default function WhyChooseUs() {
                     </div>
                     <h3 className="text-lg font-bold text-[#FAFAFA]">{step.title}</h3>
                     <p className="text-xs text-zinc-400 leading-relaxed">{step.desc}</p>
-                  </button>
+                  </div>
                 );
               })}
             </div>
 
-            {/* Right Column: Layered GPU Visual Panels */}
+            {/* Right Column: Visual Panels */}
             <div className="lg:col-span-7">
               <div
                 data-cursor="Explore"
-                className="agency-card-dark p-6 sm:p-8 min-h-[360px] sm:min-h-[390px] relative flex items-center justify-center overflow-hidden"
+                className="agency-card-dark p-4 sm:p-6 lg:p-8 lg:min-h-[390px] relative flex items-center justify-center overflow-hidden"
               >
                 {/* STAGE 01 VISUAL */}
-                <div className={`scrolly-visual-panel w-full space-y-5 gpu-accelerated ${mobileStep === 0 ? 'block' : 'hidden lg:block'}`}>
-                  <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center">
-                        <QrCode size={20} />
+                <div
+                  className={`scrolly-visual-panel w-full space-y-4 gpu-accelerated ${
+                    mobileStep === 0 ? 'block' : 'hidden lg:block'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
+                        <QrCode size={18} />
                       </div>
-                      <div>
-                        <span className="text-[11px] font-bold text-[#F59E0B]">
+                      <div className="min-w-0">
+                        <span className="text-[10px] sm:text-[11px] font-bold text-[#F59E0B] block">
                           Langkah 1 • Kasir &amp; QR Meja
                         </span>
-                        <h4 className="text-base font-bold text-[#FAFAFA]">Pesanan Masuk #ORD-8821</h4>
+                        <h4 className="text-sm sm:text-base font-bold text-[#FAFAFA] truncate">
+                          Pesanan Masuk #ORD-8821
+                        </h4>
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full">
+                    <span className="font-mono text-[10px] sm:text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-full shrink-0">
                       QRIS Lunas
                     </span>
                   </div>
 
-                  <div className="space-y-3">
-                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-bold text-[#FAFAFA]">2x Kopi Susu Aren (Dingin)</p>
-                        <p className="text-xs text-zinc-400">Catatan: Kurang manis • Meja 04</p>
+                  <div className="space-y-2.5">
+                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[#FAFAFA] truncate">
+                          2x Kopi Susu Aren (Dingin)
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          Catatan: Kurang manis • Meja 04
+                        </p>
                       </div>
-                      <span className="font-mono font-bold text-[#FAFAFA] text-sm">Rp 44.000</span>
+                      <span className="font-mono font-bold text-[#FAFAFA] text-xs sm:text-sm shrink-0 tabular-nums">
+                        Rp 44.000
+                      </span>
                     </div>
-                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-bold text-[#FAFAFA]">1x Butter Croissant Artisan</p>
-                        <p className="text-xs text-zinc-400">Dipanaskan • Dine-In</p>
+                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[#FAFAFA] truncate">
+                          1x Butter Croissant Artisan
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          Dipanaskan • Makan di Tempat
+                        </p>
                       </div>
-                      <span className="font-mono font-bold text-[#FAFAFA] text-sm">Rp 25.000</span>
+                      <span className="font-mono font-bold text-[#FAFAFA] text-xs sm:text-sm shrink-0 tabular-nums">
+                        Rp 25.000
+                      </span>
                     </div>
                   </div>
 
-                  <div className="bg-emerald-950/40 border border-emerald-800/50 rounded-xl p-3.5 flex items-center justify-between text-xs">
-                    <span className="text-emerald-300 font-semibold flex items-center gap-2">
-                      <CheckCircle2 size={15} /> Cek Stok Bahan: Tersedia
+                  <div className="bg-emerald-950/40 border border-emerald-800/50 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-emerald-300 font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 size={14} /> Cek Stok Bahan: Tersedia
                     </span>
-                    <span className="font-mono font-bold text-[#FAFAFA]">Total: Rp 69.000</span>
+                    <span className="font-mono font-bold text-[#FAFAFA] tabular-nums">
+                      Total: Rp 69.000
+                    </span>
                   </div>
                 </div>
 
                 {/* STAGE 02 VISUAL */}
-                <div className={`scrolly-visual-panel w-full lg:w-auto lg:block lg:absolute lg:inset-8 space-y-5 gpu-accelerated ${mobileStep === 1 ? 'block' : 'hidden lg:block'}`}>
-                  <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center">
-                        <Layers size={20} />
+                <div
+                  className={`scrolly-visual-panel w-full lg:w-auto lg:block lg:absolute lg:inset-8 space-y-4 gpu-accelerated ${
+                    mobileStep === 1 ? 'block' : 'hidden lg:block'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
+                        <Layers size={18} />
                       </div>
-                      <div>
-                        <span className="text-[11px] font-bold text-[#F59E0B]">
+                      <div className="min-w-0">
+                        <span className="text-[10px] sm:text-[11px] font-bold text-[#F59E0B] block">
                           Langkah 2 • Hitung Takaran Resep
                         </span>
-                        <h4 className="text-base font-bold text-[#FAFAFA]">Hitung & Potong Takaran Bahan</h4>
+                        <h4 className="text-sm sm:text-base font-bold text-[#FAFAFA] truncate">
+                          Potong Takaran Bahan Otomatis
+                        </h4>
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-bold text-[#141414] bg-[#F59E0B] px-3 py-1 rounded-full">
+                    <span className="font-mono text-[10px] sm:text-xs font-bold text-[#141414] bg-[#F59E0B] px-2.5 py-1 rounded-full shrink-0">
                       3 Desimal
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 space-y-2">
-                      <span className="font-mono text-[10px] uppercase text-zinc-400">Biji Kopi</span>
-                      <p className="text-lg font-black text-red-400 font-mono">-0.036 kg</p>
-                      <p className="text-[11px] text-zinc-400">2 cup × 18g</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3 sm:p-4 flex sm:block items-center justify-between gap-2 sm:space-y-1">
+                      <div>
+                        <span className="font-mono text-[10px] uppercase text-zinc-400 block">
+                          Biji Kopi
+                        </span>
+                        <p className="text-[11px] text-zinc-400 sm:hidden">2 cup × 18g</p>
+                      </div>
+                      <div className="text-right sm:text-left">
+                        <p className="text-base sm:text-lg font-black text-red-400 font-mono tabular-nums whitespace-nowrap">
+                          -0.036 kg
+                        </p>
+                        <p className="hidden sm:block text-[11px] text-zinc-400">2 cup × 18g</p>
+                      </div>
                     </div>
-                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 space-y-2">
-                      <span className="font-mono text-[10px] uppercase text-zinc-400">Susu UHT</span>
-                      <p className="text-lg font-black text-red-400 font-mono">-0.240 L</p>
-                      <p className="text-[11px] text-zinc-400">2 cup × 120ml</p>
+                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3 sm:p-4 flex sm:block items-center justify-between gap-2 sm:space-y-1">
+                      <div>
+                        <span className="font-mono text-[10px] uppercase text-zinc-400 block">
+                          Susu UHT
+                        </span>
+                        <p className="text-[11px] text-zinc-400 sm:hidden">2 cup × 120ml</p>
+                      </div>
+                      <div className="text-right sm:text-left">
+                        <p className="text-base sm:text-lg font-black text-red-400 font-mono tabular-nums whitespace-nowrap">
+                          -0.240 L
+                        </p>
+                        <p className="hidden sm:block text-[11px] text-zinc-400">2 cup × 120ml</p>
+                      </div>
                     </div>
-                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 space-y-2">
-                      <span className="font-mono text-[10px] uppercase text-zinc-400">Gula Aren</span>
-                      <p className="text-lg font-black text-red-400 font-mono">-0.050 L</p>
-                      <p className="text-[11px] text-zinc-400">2 cup × 25ml</p>
+                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3 sm:p-4 flex sm:block items-center justify-between gap-2 sm:space-y-1">
+                      <div>
+                        <span className="font-mono text-[10px] uppercase text-zinc-400 block">
+                          Gula Aren
+                        </span>
+                        <p className="text-[11px] text-zinc-400 sm:hidden">2 cup × 25ml</p>
+                      </div>
+                      <div className="text-right sm:text-left">
+                        <p className="text-base sm:text-lg font-black text-red-400 font-mono tabular-nums whitespace-nowrap">
+                          -0.050 L
+                        </p>
+                        <p className="hidden sm:block text-[11px] text-zinc-400">2 cup × 25ml</p>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2.5">
-                      <Package size={16} className="text-[#F59E0B]" />
+                  <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <Package size={15} className="text-[#F59E0B] shrink-0" />
                       <span className="font-semibold text-zinc-200">
                         Stok gudang langsung terupdate otomatis
                       </span>
                     </div>
-                    <span className="text-emerald-400 font-mono font-bold">Tanpa Hitung Manual</span>
+                    <span className="text-emerald-400 font-mono text-[11px] font-bold">
+                      Tanpa Hitung Manual
+                    </span>
                   </div>
                 </div>
 
                 {/* STAGE 03 VISUAL */}
-                <div className={`scrolly-visual-panel w-full lg:w-auto lg:block lg:absolute lg:inset-8 space-y-5 gpu-accelerated ${mobileStep === 2 ? 'block' : 'hidden lg:block'}`}>
-                  <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
-                        <ShieldCheck size={20} />
+                <div
+                  className={`scrolly-visual-panel w-full lg:w-auto lg:block lg:absolute lg:inset-8 space-y-4 gpu-accelerated ${
+                    mobileStep === 2 ? 'block' : 'hidden lg:block'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                        <ShieldCheck size={18} />
                       </div>
-                      <div>
-                        <span className="text-[11px] font-bold text-emerald-400">
+                      <div className="min-w-0">
+                        <span className="text-[10px] sm:text-[11px] font-bold text-emerald-400 block">
                           Langkah 3 • Kedaluwarsa &amp; Cabang
                         </span>
-                        <h4 className="text-base font-bold text-[#FAFAFA]">Pengingat Kedaluwarsa & Sinkronisasi Cabang</h4>
+                        <h4 className="text-sm sm:text-base font-bold text-[#FAFAFA] truncate">
+                          Pengingat Exp &amp; Sinkron Cabang
+                        </h4>
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full">
-                      99.9% Akurat
+                    <span className="font-mono text-[10px] sm:text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-full shrink-0">
+                      99,9% Akurat
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3.5">
-                    <div className="bg-[#111111] border border-[#F59E0B]/50 rounded-xl p-4 space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="bg-[#111111] border border-[#F59E0B]/50 rounded-xl p-3.5 space-y-1">
                       <div className="flex items-center justify-between text-xs font-bold text-[#F59E0B]">
                         <span className="flex items-center gap-1.5">
-                          <Clock size={14} /> Prioritas FEFO
+                          <Clock size={13} /> Pakai Duluan
                         </span>
                         <span className="font-mono">9 Hari</span>
                       </div>
@@ -356,23 +453,25 @@ export default function WhyChooseUs() {
                       <p className="text-[11px] text-zinc-400">Mendahului Batch #MK-15</p>
                     </div>
 
-                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 space-y-1.5">
+                    <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3.5 space-y-1">
                       <div className="flex items-center justify-between text-xs font-bold text-emerald-400">
                         <span className="flex items-center gap-1.5">
-                          <Building2 size={14} /> Semua Cabang
+                          <Building2 size={13} /> Semua Cabang
                         </span>
                         <span className="font-mono">Aktif</span>
                       </div>
                       <p className="text-sm font-bold text-[#FAFAFA]">Makassar • Bandung • Jakarta</p>
-                      <p className="text-[11px] text-zinc-400">Laporan & mutasi terpusat</p>
+                      <p className="text-[11px] text-zinc-400">Laporan &amp; mutasi terpusat</p>
                     </div>
                   </div>
 
-                  <div className="bg-[#111111] border border-zinc-800 rounded-xl p-4 flex items-center justify-between text-xs">
+                  <div className="bg-[#111111] border border-zinc-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-zinc-300 font-semibold flex items-center gap-2">
-                      <TrendingUp size={15} className="text-emerald-400" /> Cocokkan Kasir & Gudang
+                      <TrendingUp size={14} className="text-emerald-400 shrink-0" /> Cocokkan Kasir &amp; Gudang
                     </span>
-                    <span className="font-mono font-bold text-[#F59E0B]">Selisih: Rp 0</span>
+                    <span className="font-mono font-bold text-[#F59E0B] tabular-nums">
+                      Selisih: Rp 0
+                    </span>
                   </div>
                 </div>
               </div>
@@ -382,22 +481,24 @@ export default function WhyChooseUs() {
       </div>
 
       {/* EDITORIAL COMPARISON MATRIX */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 relative z-10">
-        <div className="why-compare-card agency-card-dark p-6 sm:p-10 space-y-8 gpu-accelerated">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-6">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-[#111111] border border-zinc-800 flex items-center justify-center text-[#F59E0B]">
-                <SlidersHorizontal size={18} />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-14 sm:pb-20 md:pb-24 relative z-10">
+        <div className="why-compare-card agency-card-dark p-4 sm:p-8 lg:p-10 space-y-6 sm:space-y-8 gpu-accelerated">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#111111] border border-zinc-800 flex items-center justify-center text-[#F59E0B] shrink-0">
+                <SlidersHorizontal size={17} />
               </div>
               <div>
-                <h3 className="text-xl font-bold text-[#FAFAFA]">Perbandingan Cara Lama vs Stocko</h3>
-                <p className="text-xs text-zinc-400">
-                  Lihat bedanya mencatat stok secara manual dibandingkan pakai Stocko.
+                <h3 className="text-base sm:text-xl font-bold text-[#FAFAFA]">
+                  Cara Lama vs Pakai Stocko
+                </h3>
+                <p className="text-[11px] sm:text-xs text-zinc-400">
+                  Bandingkan pencatatan manual dengan stok otomatis.
                 </p>
               </div>
             </div>
 
-            <div className="inline-flex bg-[#111111] p-1 rounded-full border border-zinc-800 self-start">
+            <div className="grid grid-cols-2 sm:inline-flex bg-[#111111] p-1 rounded-full border border-zinc-800 w-full sm:w-auto">
               {[
                 { id: 'manual', label: 'Cara Manual' },
                 { id: 'stocko', label: 'Pakai Stocko' }
@@ -408,14 +509,14 @@ export default function WhyChooseUs() {
                     key={tab.id}
                     type="button"
                     onClick={() => setMode(tab.id)}
-                    className={`relative px-5 py-2 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                    className={`relative px-4 sm:px-5 py-2 rounded-full text-xs font-bold transition-colors cursor-pointer text-center ${
                       active ? 'text-[#141414]' : 'text-zinc-400 hover:text-[#FAFAFA]'
                     }`}
                   >
                     {active && (
                       <motion.div
                         layoutId="compareModePill"
-                        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.25, ease: [0.16, 1, 0.36, 1] }}
                         className={`absolute inset-0 rounded-full ${
                           tab.id === 'stocko' ? 'bg-[#F59E0B]' : 'bg-[#FAFAFA]'
                         }`}
@@ -428,22 +529,26 @@ export default function WhyChooseUs() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
             {current.metrics.map((m, idx) => (
               <div
                 key={idx}
-                className="why-compare-metric bg-[#111111] border border-zinc-800 rounded-2xl p-5 space-y-2.5 gpu-accelerated"
+                className="why-compare-metric bg-[#111111] border border-zinc-800 rounded-xl sm:rounded-2xl p-4 sm:p-5 space-y-2 gpu-accelerated"
               >
-                <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400 block">
+                <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-zinc-400 block">
                   {m.label}
                 </span>
-                <p className={`text-sm font-bold font-mono ${mode === 'stocko' ? 'text-[#F59E0B]' : 'text-red-400'}`}>
+                <p
+                  className={`text-xs sm:text-sm font-bold font-mono ${
+                    mode === 'stocko' ? 'text-[#F59E0B]' : 'text-red-400'
+                  }`}
+                >
                   {m.val}
                 </p>
                 <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
                   <motion.div
                     animate={{ width: `${m.pct}%` }}
-                    transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                    transition={{ duration: 0.35, ease: [0.16, 1, 0.36, 1] }}
                     className={`h-full rounded-full ${
                       mode === 'stocko' ? 'bg-[#F59E0B]' : 'bg-red-500'
                     }`}
@@ -456,25 +561,25 @@ export default function WhyChooseUs() {
           <AnimatePresence mode="wait">
             <motion.div
               key={mode}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2 }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4"
             >
               {current.points.map((text, idx) => (
                 <div
                   key={idx}
-                  className={`p-4 rounded-2xl border flex items-start gap-3 text-xs sm:text-sm font-medium leading-relaxed ${
+                  className={`p-3.5 sm:p-4 rounded-xl sm:rounded-2xl border flex items-start gap-2.5 text-xs sm:text-sm font-medium leading-relaxed ${
                     mode === 'stocko'
                       ? 'bg-[#111111] border-emerald-800/60 text-zinc-200'
                       : 'bg-[#111111] border-red-900/50 text-zinc-300'
                   }`}
                 >
                   {mode === 'stocko' ? (
-                    <CheckCircle2 size={17} className="text-emerald-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
                   ) : (
-                    <XCircle size={17} className="text-red-400 shrink-0 mt-0.5" />
+                    <XCircle size={16} className="text-red-400 shrink-0 mt-0.5" />
                   )}
                   <span>{text}</span>
                 </div>

@@ -3,7 +3,6 @@ import {
   CalendarRange,
   TrendingUp,
   Package,
-  Sparkles,
   Plus,
   Trash2,
   Loader2,
@@ -780,7 +779,7 @@ export default function SeasonalAnalyticsModule({
           <div className="pt-3 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
               <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B] flex items-center gap-1.5">
-                <Sparkles size={12} className="text-[#D97706]" /> Fokus Menu Periode Ini
+                <TrendingUp size={12} className="text-[#D97706]" /> Fokus Menu Periode Ini
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {forecast.menuRecommendations.slice(0, 3).map((m) => (

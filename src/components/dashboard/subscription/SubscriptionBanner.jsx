@@ -1,4 +1,4 @@
-import { Sparkles, Clock, CreditCard, ShieldAlert } from 'lucide-react';
+import { Clock, CreditCard, ShieldAlert } from 'lucide-react';
 import { getSubscriptionPlanById } from '../../../data/subscriptionPlans';
 
 function formatEndDate(iso) {
@@ -53,7 +53,7 @@ export default function SubscriptionBanner({
               : 'bg-emerald-600 text-white'
           }`}
         >
-          {isUrgent ? <ShieldAlert size={16} /> : subscriptionState.isTrialing ? <Sparkles size={15} /> : <Clock size={15} />}
+          {isUrgent ? <ShieldAlert size={16} /> : <Clock size={15} />}
         </div>
 
         <div className="min-w-0">

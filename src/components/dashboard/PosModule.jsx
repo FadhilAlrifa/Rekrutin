@@ -12,7 +12,7 @@ import ChangePaymentMethodModal from './reporting/ChangePaymentMethodModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShoppingCart, CheckCircle2, MessageSquare, 
-  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, Sparkles, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3
+  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3
 } from 'lucide-react';
 
 export default function PosModule({
@@ -1524,7 +1524,7 @@ export default function PosModule({
             {cart.length > 0 && upsellItems.length > 0 && (
               <div className="shrink-0 mx-4 mb-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-xl px-3 py-2 space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <Sparkles size={12} className="text-[#D97706] shrink-0" />
+                  <TrendingUp size={12} className="text-[#D97706] shrink-0" />
                   <span className="text-[10px] font-extrabold text-[#92400E] uppercase tracking-wider">
                     Tawarkan Tambahan (Margin Tinggi)
                   </span>

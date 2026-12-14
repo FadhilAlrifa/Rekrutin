@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Loader2, Sparkles, Grid2x2, Store } from 'lucide-react';
+import { Loader2, Lightbulb, Grid2x2, Store } from 'lucide-react';
 import { fetchTransactions } from '../../../services/stockoService';
 import { isAllBranchesScope, matchesEnterpriseLocation } from '../../../utils/enterpriseFinance';
 import MenuEngineeringMatrix from './MenuEngineeringMatrix';
@@ -172,7 +172,7 @@ export default function ProfitabilityAiModule({
                 activeView === 'ai' ? 'bg-[#F59E0B] text-[#141414] shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              <Sparkles size={13} /> Saran Asisten AI
+              <Lightbulb size={13} /> Saran Asisten AI
             </button>
             <button
               type="button"

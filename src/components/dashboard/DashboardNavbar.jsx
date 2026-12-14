@@ -12,7 +12,7 @@ import {
   Users,
   Lock,
   SlidersHorizontal,
-  Sparkles,
+  TrendingUp,
   CalendarRange,
   ClipboardList,
   LayoutGrid,
@@ -158,7 +158,7 @@ export default function DashboardNavbar({
         {
           id: 'profitability',
           label: 'Analisis Untung & AI',
-          icon: Sparkles,
+          icon: TrendingUp,
           proOnly: true
         },
         {

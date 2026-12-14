@@ -37,12 +37,36 @@ const WEEKLY_SALES = [
 
 const FEFO_ITEMS = {
   expiry: [
-    { name: 'Susu Segar UHT Full Cream', batch: 'Batch #A12', meta: 'Exp: 6 Hari Lagi', status: 'Prioritas Pakai', color: 'text-[#B45309] bg-[#FEF3C7] border-[#FDE68A]' },
-    { name: 'Whipped Cream Dairy', batch: 'Batch #B08', meta: 'Exp: 11 Hari Lagi', status: 'Pantau FEFO', color: 'text-[#B45309] bg-[#FEF3C7] border-[#FDE68A]' }
+    {
+      name: 'Susu Segar UHT Full Cream',
+      batch: 'Batch #A12',
+      meta: 'Exp: 6 Hari Lagi',
+      status: 'Prioritas Pakai',
+      color: 'text-[#B45309] bg-[#FEF3C7] border-[#FDE68A]'
+    },
+    {
+      name: 'Whipped Cream Dairy',
+      batch: 'Batch #B08',
+      meta: 'Exp: 11 Hari Lagi',
+      status: 'Pantau Exp',
+      color: 'text-[#B45309] bg-[#FEF3C7] border-[#FDE68A]'
+    }
   ],
   stock: [
-    { name: 'Sirup Karamel Premium', batch: 'Sisa: 140 ml', meta: 'Min. Batas: 500 ml', status: 'Wajib Restock', color: 'text-red-700 bg-red-50 border-red-200' },
-    { name: 'Cup Paper 12oz', batch: 'Sisa: 35 pcs', meta: 'Min. Batas: 100 pcs', status: 'Stok Menipis', color: 'text-red-700 bg-red-50 border-red-200' }
+    {
+      name: 'Sirup Karamel Premium',
+      batch: 'Sisa: 140 ml',
+      meta: 'Min: 500 ml',
+      status: 'Perlu Restock',
+      color: 'text-red-700 bg-red-50 border-red-200'
+    },
+    {
+      name: 'Cup Paper 12oz',
+      batch: 'Sisa: 35 pcs',
+      meta: 'Min: 100 pcs',
+      status: 'Stok Menipis',
+      color: 'text-red-700 bg-red-50 border-red-200'
+    }
   ]
 };
 
@@ -67,35 +91,42 @@ export default function Features() {
       });
 
       const cards = gsap.utils.toArray('.stacking-feature-card');
-      cards.forEach((card, index) => {
+      cards.forEach((card) => {
         const copyEl = card.querySelector('.feature-copy-reveal');
         const mockupEl = card.querySelector('.feature-mockup-reveal');
 
         if (copyEl) {
-          animateSlideUpOnScroll(copyEl, card, { y: 35, duration: 0.85 });
+          animateSlideUpOnScroll(copyEl, card, { y: 24, duration: 0.75 });
         }
         if (mockupEl) {
           animateZoomSlideUpOnScroll(mockupEl, card, {
-            y: 30,
-            scale: 0.97,
-            duration: 0.9,
-            delay: 0.1
+            y: 22,
+            scale: 0.98,
+            duration: 0.8,
+            delay: 0.08
           });
         }
+      });
 
-        const nextCard = cards[index + 1];
-        if (!nextCard) return;
+      // Efek stacking shrink & fade HANYA aktif di desktop (>= 1024px) di mana kartu lg:sticky.
+      // Di HP, kartu tetap solid dan stabil agar nyaman dibaca tanpa bikin pusing.
+      const mm = gsap.matchMedia();
+      mm.add('(min-width: 1024px)', () => {
+        cards.forEach((card, index) => {
+          const nextCard = cards[index + 1];
+          if (!nextCard) return;
 
-        gsap.to(card, {
-          scale: 0.94,
-          opacity: 0.45,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: nextCard,
-            start: 'top 75%',
-            end: 'top 20%',
-            scrub: true
-          }
+          gsap.to(card, {
+            scale: 0.94,
+            opacity: 0.45,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: nextCard,
+              start: 'top 75%',
+              end: 'top 20%',
+              scrub: true
+            }
+          });
         });
       });
     },
@@ -118,123 +149,131 @@ export default function Features() {
     <section
       ref={sectionRef}
       id="features"
-      className="py-24 md:py-32 bg-[#FAFAFA] text-[#141414] relative z-20 border-b border-zinc-200"
+      className="py-14 sm:py-20 md:py-28 bg-[#FAFAFA] text-[#141414] relative z-20 border-b border-[#E5E5E5]"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Editorial Section Header */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pb-16 border-b border-zinc-200 mb-14 items-end">
-          <div className="lg:col-span-8 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 pb-8 sm:pb-12 border-b border-[#E5E5E5] mb-8 sm:mb-12 items-end">
+          <div className="lg:col-span-8 space-y-2.5 sm:space-y-4">
             <span className="features-editorial-sub text-xs text-[#D97706] font-bold block gpu-accelerated">
               Fitur Utama
             </span>
             <h2
               ref={headingRef}
-              className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.08] text-[#141414]"
+              className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08] text-[#141414]"
             >
               <MaskedWords
                 segments={[
                   { text: 'Fitur Lengkap untuk' },
-                  { text: 'Kelola Kasir', className: 'font-serif italic font-normal text-[#F59E0B]' },
+                  {
+                    text: 'Kelola Kasir',
+                    className: 'font-serif italic font-normal text-[#F59E0B]'
+                  },
                   { text: 'dan Stok Gudang.' }
                 ]}
               />
             </h2>
           </div>
           <div className="lg:col-span-4 features-editorial-sub gpu-accelerated">
-            <p className="text-sm text-[#52525B] leading-relaxed font-medium">
-              Scroll ke bawah untuk melihat fitur-fiturnya. Kamu bisa coba klik langsung setiap simulasinya.
+            <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed font-medium">
+              Ketuk langsung setiap simulasi di bawah untuk melihat bagaimana kasir dan gudang bekerja otomatis.
             </p>
           </div>
         </div>
 
-        {/* STICKY STACKING CARDS CONTAINER */}
-        <div className="space-y-8 lg:space-y-12 relative">
-          
-          {/* STACK CARD 01: AUTOMATED BILL OF MATERIALS */}
+        {/* FEATURE CARDS CONTAINER */}
+        <div className="space-y-5 sm:space-y-8 lg:space-y-12 relative">
+          {/* CARD 01: POTONG STOK RESEP */}
           <div
             data-cursor="Explore"
             style={{ top: '96px' }}
-            className="stacking-feature-card lg:sticky bg-white border border-zinc-200 rounded-3xl p-6 sm:p-10 shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
+            className="stacking-feature-card lg:sticky bg-white border border-[#E5E5E5] rounded-2xl sm:rounded-3xl p-5 sm:p-8 lg:p-10 lg:shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
           >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="feature-copy-reveal lg:col-span-6 space-y-5 gpu-accelerated">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs font-bold text-[#141414] bg-[#F59E0B] px-3 py-1 rounded-full">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+              <div className="feature-copy-reveal lg:col-span-6 space-y-3.5 sm:space-y-5 gpu-accelerated">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-[11px] font-bold text-[#141414] bg-[#F59E0B] px-2.5 py-0.5 rounded-full">
                     01 / 04
                   </span>
-                  <span className="font-mono text-xs text-[#52525B] uppercase tracking-widest">
+                  <span className="font-mono text-[11px] text-[#52525B] uppercase tracking-wider">
                     Potong Stok Resep
                   </span>
                 </div>
 
-                <h3 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#141414]">
+                <h3 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#141414]">
                   Pemotongan Resep{' '}
                   <span className="font-serif italic font-normal text-[#F59E0B]">Otomatis.</span>
                 </h3>
 
-                <p className="text-sm text-[#52525B] leading-relaxed max-w-lg">
-                  Setiap penjualan menu di meja kasir langsung mengonversi satuan resep (gram/ml ke kg/liter) hingga presisi 3 angka desimal dan memotong stok gudang seketika.
+                <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed max-w-lg">
+                  Setiap menu terjual di kasir otomatis mengonversi satuan resep (gram/ml ke kg/liter) hingga 3 desimal dan memotong stok gudang seketika.
                 </p>
 
-                <div className="flex items-center gap-2.5 pt-2">
-                  <motion.button
+                <div className="flex items-center gap-2 pt-1">
+                  <button
                     type="button"
-                    whileTap={{ scale: 0.97 }}
                     onClick={triggerBomDeduction}
-                    className="px-5 py-3 bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold rounded-full transition-colors cursor-pointer"
+                    className="flex-1 sm:flex-none h-10 px-4 sm:px-5 bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold rounded-full transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap"
                   >
                     + Jual 1 Kopi Susu (-18g)
-                  </motion.button>
+                  </button>
                   <button
                     type="button"
                     onClick={resetBom}
-                    className="p-3 bg-[#FAFAFA] hover:bg-zinc-200 border border-zinc-200 text-[#141414] rounded-full transition-colors cursor-pointer"
-                    aria-label="Reset simulasi BOM"
+                    className="w-10 h-10 bg-[#FAFAFA] hover:bg-zinc-200 border border-[#E5E5E5] text-[#141414] rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    aria-label="Reset simulasi resep"
                   >
                     <RotateCcw size={14} />
                   </button>
                 </div>
               </div>
 
-              {/* Interactive Pipeline Showcase */}
-              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-5 gpu-accelerated">
-                <div className="flex items-center justify-between border-b border-zinc-200 pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-[#141414] text-[#F59E0B] flex items-center justify-center font-mono font-bold text-xs">
+              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-4 sm:p-6 space-y-4 gpu-accelerated">
+                <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3.5 gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#141414] text-[#F59E0B] flex items-center justify-center font-mono font-bold text-xs shrink-0 tabular-nums">
                       {cupCount}x
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-[#141414]">Kopi Susu Aren Terjual</p>
-                      <p className="font-mono text-[11px] text-[#52525B]">18g Kopi + 120ml Susu</p>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-[#141414] truncate">
+                        Kopi Susu Aren Terjual
+                      </p>
+                      <p className="font-mono text-[11px] text-[#52525B] truncate">
+                        18g Kopi + 120ml Susu
+                      </p>
                     </div>
                   </div>
-                  <ScanLine size={18} className="text-[#D97706]" />
+                  <ScanLine size={17} className="text-[#D97706] shrink-0" />
                 </div>
 
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span className="text-[#141414] font-semibold">Biji Kopi Arabika</span>
-                      <span className="text-[#D97706] font-bold">{coffeeStock} / 1000g</span>
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-mono gap-2">
+                      <span className="text-[#141414] font-semibold truncate">Biji Kopi Arabika</span>
+                      <span className="text-[#D97706] font-bold shrink-0 tabular-nums">
+                        {coffeeStock} / 1000g
+                      </span>
                     </div>
                     <div className="h-2 w-full bg-zinc-200 rounded-full overflow-hidden">
                       <motion.div
                         animate={{ width: `${(coffeeStock / 1000) * 100}%` }}
-                        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.3, ease: [0.16, 1, 0.36, 1] }}
                         className="h-full bg-[#F59E0B] rounded-full"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span className="text-[#141414] font-semibold">Susu Segar UHT</span>
-                      <span className="text-emerald-700 font-bold">{milkStock} / 2000ml</span>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-mono gap-2">
+                      <span className="text-[#141414] font-semibold truncate">Susu Segar UHT</span>
+                      <span className="text-emerald-700 font-bold shrink-0 tabular-nums">
+                        {milkStock} / 2000ml
+                      </span>
                     </div>
                     <div className="h-2 w-full bg-zinc-200 rounded-full overflow-hidden">
                       <motion.div
                         animate={{ width: `${(milkStock / 2000) * 100}%` }}
-                        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.3, ease: [0.16, 1, 0.36, 1] }}
                         className="h-full bg-emerald-600 rounded-full"
                       />
                     </div>
@@ -244,36 +283,36 @@ export default function Features() {
             </div>
           </div>
 
-          {/* STACK CARD 02: EARLY WARNING FEFO */}
+          {/* CARD 02: PERINGATAN KEDALUWARSA */}
           <div
             data-cursor="Explore"
             style={{ top: '116px' }}
-            className="stacking-feature-card lg:sticky bg-white border border-zinc-200 rounded-3xl p-6 sm:p-10 shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
+            className="stacking-feature-card lg:sticky bg-white border border-[#E5E5E5] rounded-2xl sm:rounded-3xl p-5 sm:p-8 lg:p-10 lg:shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
           >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="feature-copy-reveal lg:col-span-6 space-y-5 gpu-accelerated">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs font-bold text-[#141414] bg-[#F59E0B] px-3 py-1 rounded-full">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+              <div className="feature-copy-reveal lg:col-span-6 space-y-3.5 sm:space-y-5 gpu-accelerated">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-[11px] font-bold text-[#141414] bg-[#F59E0B] px-2.5 py-0.5 rounded-full">
                     02 / 04
                   </span>
-                  <span className="font-mono text-xs text-[#52525B] uppercase tracking-widest">
+                  <span className="font-mono text-[11px] text-[#52525B] uppercase tracking-wider">
                     Pantau Kedaluwarsa
                   </span>
                 </div>
 
-                <h3 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#141414]">
+                <h3 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#141414]">
                   Peringatan Dini{' '}
                   <span className="font-serif italic font-normal text-[#F59E0B]">Kedaluwarsa.</span>
                 </h3>
 
-                <p className="text-sm text-[#52525B] leading-relaxed max-w-lg">
-                  Sistem memantau setiap batch tanggal masuk dan masa berlaku bahan baku. Bahan dengan masa simpan ≤ 30 hari diprioritaskan otomatis untuk mencegah food waste.
+                <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed max-w-lg">
+                  Setiap batch bahan baku dicatat tanggal kedaluwarsanya. Bahan dengan masa simpan ≤ 30 hari diprioritaskan otomatis untuk mencegah bahan terbuang.
                 </p>
 
-                <div className="inline-flex bg-[#FAFAFA] p-1 rounded-full border border-zinc-200">
+                <div className="grid grid-cols-2 sm:inline-flex bg-[#FAFAFA] p-1 rounded-full border border-[#E5E5E5] w-full sm:w-auto">
                   {[
-                    { id: 'expiry', label: 'FEFO Kedaluwarsa' },
-                    { id: 'stock', label: 'Stok Kritis' }
+                    { id: 'expiry', label: 'Hampir Exp' },
+                    { id: 'stock', label: 'Stok Menipis' }
                   ].map((tab) => {
                     const active = alertFilter === tab.id;
                     return (
@@ -281,14 +320,14 @@ export default function Features() {
                         key={tab.id}
                         type="button"
                         onClick={() => setAlertFilter(tab.id)}
-                        className={`relative px-4 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                        className={`relative min-w-0 px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer text-center ${
                           active ? 'text-white' : 'text-[#52525B] hover:text-[#141414]'
                         }`}
                       >
                         {active && (
                           <motion.div
                             layoutId="fefoFilterPill"
-                            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                            transition={{ duration: 0.25, ease: [0.16, 1, 0.36, 1] }}
                             className="absolute inset-0 bg-[#141414] rounded-full"
                           />
                         )}
@@ -299,10 +338,10 @@ export default function Features() {
                 </div>
               </div>
 
-              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-3 gpu-accelerated">
-                <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
-                  <span className="font-mono text-xs text-[#52525B] uppercase tracking-wider flex items-center gap-2 font-semibold">
-                    <Bell size={14} className="text-[#D97706]" /> Monitor Gudang Aktif
+              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-4 sm:p-6 space-y-3 gpu-accelerated">
+                <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
+                  <span className="font-mono text-[11px] text-[#52525B] uppercase tracking-wider flex items-center gap-1.5 font-semibold">
+                    <Bell size={13} className="text-[#D97706]" /> Monitor Gudang
                   </span>
                   <span className="font-mono text-[11px] font-bold text-[#D97706]">2 Peringatan</span>
                 </div>
@@ -310,24 +349,28 @@ export default function Features() {
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={alertFilter}
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                    className="space-y-3 pt-1"
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.2 }}
+                    className="space-y-2.5 pt-0.5"
                   >
                     {FEFO_ITEMS[alertFilter].map((item, idx) => (
                       <div
                         key={idx}
-                        className="bg-white border border-zinc-200 rounded-xl p-4 flex items-center justify-between gap-3"
+                        className="bg-white border border-[#E5E5E5] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-[#141414] truncate">{item.name}</p>
-                          <p className="text-xs text-[#52525B] font-mono mt-0.5">
+                          <p className="text-xs sm:text-sm font-bold text-[#141414] truncate">
+                            {item.name}
+                          </p>
+                          <p className="text-[11px] text-[#52525B] font-mono mt-0.5">
                             {item.batch} • {item.meta}
                           </p>
                         </div>
-                        <span className={`font-mono text-[10px] font-bold px-2.5 py-1 rounded-full border shrink-0 ${item.color}`}>
+                        <span
+                          className={`self-start sm:self-auto font-mono text-[10px] font-bold px-2.5 py-1 rounded-full border shrink-0 ${item.color}`}
+                        >
                           {item.status}
                         </span>
                       </div>
@@ -338,56 +381,56 @@ export default function Features() {
             </div>
           </div>
 
-          {/* STACK CARD 03: EXECUTIVE ANALYTICS */}
+          {/* CARD 03: LAPORAN PENJUALAN */}
           <div
             data-cursor="Explore"
             style={{ top: '136px' }}
-            className="stacking-feature-card lg:sticky bg-white border border-zinc-200 rounded-3xl p-6 sm:p-10 shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
+            className="stacking-feature-card lg:sticky bg-white border border-[#E5E5E5] rounded-2xl sm:rounded-3xl p-5 sm:p-8 lg:p-10 lg:shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
           >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="feature-copy-reveal lg:col-span-6 space-y-5 gpu-accelerated">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs font-bold text-[#141414] bg-[#F59E0B] px-3 py-1 rounded-full">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+              <div className="feature-copy-reveal lg:col-span-6 space-y-3.5 sm:space-y-5 gpu-accelerated">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-[11px] font-bold text-[#141414] bg-[#F59E0B] px-2.5 py-0.5 rounded-full">
                     03 / 04
                   </span>
-                  <span className="font-mono text-xs text-[#52525B] uppercase tracking-widest">
+                  <span className="font-mono text-[11px] text-[#52525B] uppercase tracking-wider">
                     Laporan Penjualan
                   </span>
                 </div>
 
-                <h3 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#141414]">
-                  Analitik Omzet &{' '}
+                <h3 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#141414]">
+                  Analitik Omzet &amp;{' '}
                   <span className="font-serif italic font-normal text-[#F59E0B]">Menu Terlaris.</span>
                 </h3>
 
-                <p className="text-sm text-[#52525B] leading-relaxed max-w-lg">
-                  Pantau tren pendapatan harian, perbandingan metode bayar (QRIS, Tunai, Kartu), riwayat struk digital, serta ekspor laporan CSV dalam satu klik.
+                <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed max-w-lg">
+                  Pantau pendapatan harian, perbandingan metode bayar (QRIS, Tunai, Kartu), riwayat struk digital, serta ekspor laporan dalam satu klik.
                 </p>
 
-                <div className="inline-flex items-center gap-2 font-mono text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 rounded-full">
-                  <TrendingUp size={14} /> +18.4% Kenaikan Omzet Mingguan
+                <div className="inline-flex items-center gap-1.5 font-mono text-[11px] sm:text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
+                  <TrendingUp size={13} /> +18,4% Kenaikan Omzet Mingguan
                 </div>
               </div>
 
-              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4 gpu-accelerated">
-                <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
+              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-4 sm:p-6 space-y-4 gpu-accelerated">
+                <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3 gap-2">
                   <div>
                     <span className="font-mono text-[10px] uppercase text-[#52525B] block">
                       Hari {WEEKLY_SALES[hoveredDay].day}
                     </span>
-                    <span className="text-xl font-black text-[#141414] font-mono">
+                    <span className="text-lg sm:text-xl font-black text-[#141414] font-mono tabular-nums">
                       {WEEKLY_SALES[hoveredDay].label}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <BarChart3 size={16} className="text-[#D97706]" />
-                    <span className="font-mono text-xs text-[#141414] font-bold bg-white border border-zinc-200 px-2.5 py-1 rounded-lg">
+                  <div className="flex items-center gap-1.5">
+                    <BarChart3 size={15} className="text-[#D97706] shrink-0" />
+                    <span className="font-mono text-[11px] text-[#141414] font-bold bg-white border border-[#E5E5E5] px-2.5 py-1 rounded-lg tabular-nums">
                       {WEEKLY_SALES[hoveredDay].orders}
                     </span>
                   </div>
                 </div>
 
-                <div className="h-32 flex items-end justify-between gap-2.5 pt-2">
+                <div className="h-28 sm:h-32 flex items-end justify-between gap-2 pt-2">
                   {WEEKLY_SALES.map((item, idx) => {
                     const isSelected = hoveredDay === idx;
                     return (
@@ -396,17 +439,19 @@ export default function Features() {
                         type="button"
                         onMouseEnter={() => setHoveredDay(idx)}
                         onClick={() => setHoveredDay(idx)}
-                        className="flex-1 flex flex-col items-center gap-2 h-full justify-end cursor-pointer group"
+                        className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
                       >
                         <div
                           style={{ height: `${item.value}%` }}
-                          className={`w-full rounded-t-lg transition-all duration-200 ${
-                            isSelected
-                              ? 'bg-[#F59E0B]'
-                              : 'bg-zinc-200 group-hover:bg-zinc-300'
+                          className={`w-full rounded-t-lg transition-colors duration-200 ${
+                            isSelected ? 'bg-[#F59E0B]' : 'bg-zinc-200 group-hover:bg-zinc-300'
                           }`}
                         />
-                        <span className={`font-mono text-[10px] font-bold ${isSelected ? 'text-[#D97706]' : 'text-[#52525B]'}`}>
+                        <span
+                          className={`font-mono text-[10px] font-bold ${
+                            isSelected ? 'text-[#D97706]' : 'text-[#52525B]'
+                          }`}
+                        >
                           {item.day}
                         </span>
                       </button>
@@ -417,36 +462,38 @@ export default function Features() {
             </div>
           </div>
 
-          {/* STACK CARD 04: OMNICHANNEL POS & QR SELF-ORDER KIOSK */}
+          {/* CARD 04: KASIR & QR MEJA */}
           <div
             data-cursor="Explore"
             style={{ top: '156px' }}
-            className="stacking-feature-card lg:sticky bg-white border border-zinc-200 rounded-3xl p-6 sm:p-10 shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
+            className="stacking-feature-card lg:sticky bg-white border border-[#E5E5E5] rounded-2xl sm:rounded-3xl p-5 sm:p-8 lg:p-10 lg:shadow-[0_-16px_44px_-12px_rgba(0,0,0,0.08)] gpu-accelerated"
           >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="feature-copy-reveal lg:col-span-6 space-y-5 gpu-accelerated">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs font-bold text-[#141414] bg-[#F59E0B] px-3 py-1 rounded-full">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+              <div className="feature-copy-reveal lg:col-span-6 space-y-3.5 sm:space-y-5 gpu-accelerated">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-[11px] font-bold text-[#141414] bg-[#F59E0B] px-2.5 py-0.5 rounded-full">
                     04 / 04
                   </span>
-                  <span className="font-mono text-xs text-[#52525B] uppercase tracking-widest">
-                    Kasir & QR Meja
+                  <span className="font-mono text-[11px] text-[#52525B] uppercase tracking-wider">
+                    Kasir &amp; QR Meja
                   </span>
                 </div>
 
-                <h3 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#141414]">
-                  Kasir Cepat &{' '}
-                  <span className="font-serif italic font-normal text-[#F59E0B]">QR Meja Mandiri.</span>
+                <h3 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#141414]">
+                  Kasir Cepat &amp;{' '}
+                  <span className="font-serif italic font-normal text-[#F59E0B]">
+                    QR Meja Mandiri.
+                  </span>
                 </h3>
 
-                <p className="text-sm text-[#52525B] leading-relaxed max-w-lg">
+                <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed max-w-lg">
                   Layani pelanggan langsung di kasir atau biarkan pelanggan pesan sendiri dari meja lewat scan QR Code tanpa perlu instal aplikasi.
                 </p>
 
-                <div className="inline-flex bg-[#FAFAFA] p-1 rounded-full border border-zinc-200">
+                <div className="grid grid-cols-2 sm:inline-flex bg-[#FAFAFA] p-1 rounded-full border border-[#E5E5E5] w-full sm:w-auto">
                   {[
                     { id: 'kasir', label: 'Kasir Utama', icon: Store },
-                    { id: 'kiosk', label: 'QR Meja Mandiri', icon: Smartphone }
+                    { id: 'kiosk', label: 'QR Meja', icon: Smartphone }
                   ].map((ch) => {
                     const Icon = ch.icon;
                     const active = posChannel === ch.id;
@@ -455,14 +502,14 @@ export default function Features() {
                         key={ch.id}
                         type="button"
                         onClick={() => setPosChannel(ch.id)}
-                        className={`relative px-4 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        className={`relative min-w-0 px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                           active ? 'text-[#141414]' : 'text-[#52525B] hover:text-[#141414]'
                         }`}
                       >
                         {active && (
                           <motion.div
                             layoutId="posChannelPill"
-                            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                            transition={{ duration: 0.25, ease: [0.16, 1, 0.36, 1] }}
                             className="absolute inset-0 bg-[#F59E0B] rounded-full"
                           />
                         )}
@@ -474,8 +521,8 @@ export default function Features() {
                 </div>
               </div>
 
-              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4 gpu-accelerated">
-                <div className="grid grid-cols-3 gap-2.5">
+              <div className="feature-mockup-reveal lg:col-span-6 bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-4 sm:p-6 space-y-3.5 gpu-accelerated">
+                <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: 'qris', label: 'QRIS', icon: QrCode },
                     { id: 'cash', label: 'Tunai', icon: Wallet },
@@ -488,36 +535,41 @@ export default function Features() {
                         key={m.id}
                         type="button"
                         onClick={() => setSelectedPay(m.id)}
-                        className={`py-3 px-2 rounded-xl text-xs font-bold border flex flex-col items-center gap-1.5 cursor-pointer transition-all ${
+                        className={`py-2.5 sm:py-3 px-2 rounded-xl text-xs font-bold border flex flex-col items-center gap-1 cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
-                            : 'bg-white border-zinc-200 text-[#52525B] hover:text-[#141414]'
+                            : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
                         }`}
                       >
-                        <Icon size={16} className={active ? 'text-[#D97706]' : ''} /> {m.label}
+                        <Icon size={15} className={active ? 'text-[#D97706]' : ''} />
+                        <span>{m.label}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#141414]">
-                    <span>{posChannel === 'kasir' ? 'Tiket Kasir #POS-104' : 'Pesanan Mandiri • Meja 08'}</span>
-                    <span className="text-[#D97706] font-mono">Rp 47.000</span>
+                <div className="bg-white border border-[#E5E5E5] rounded-xl p-3.5 sm:p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#141414] gap-2">
+                    <span className="truncate">
+                      {posChannel === 'kasir' ? 'Tiket Kasir #POS-104' : 'Pesanan QR • Meja 08'}
+                    </span>
+                    <span className="text-[#D97706] font-mono shrink-0 tabular-nums">
+                      Rp 47.000
+                    </span>
                   </div>
-                  <p className="text-[11px] text-[#52525B]">
-                    {selectedPay === 'qris' && 'QRIS Dinamis siap dipindai • Cetak struk senyap'}
-                    {selectedPay === 'cash' && 'Tombol cepat Uang Pas, 50rb, & 100rb siap digunakan'}
-                    {selectedPay === 'card' && 'Otorisasi EDC Debit & Kartu Kredit tercatat instan'}
+                  <p className="text-[11px] text-[#52525B] leading-snug">
+                    {selectedPay === 'qris' && 'QRIS siap dipindai • Cetak struk langsung'}
+                    {selectedPay === 'cash' && 'Tombol cepat Uang Pas, 50rb, & 100rb siap pakai'}
+                    {selectedPay === 'card' && 'Pembayaran EDC Debit & Kartu Kredit tercatat instan'}
                   </p>
                   <div className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-700 font-bold pt-1">
-                    <CheckCircle2 size={12} /> Terhubung langsung ke pemotongan BOM gudang
+                    <CheckCircle2 size={12} className="shrink-0" />
+                    <span>Terhubung langsung ke stok gudang</span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-
         </div>
       </div>
     </section>

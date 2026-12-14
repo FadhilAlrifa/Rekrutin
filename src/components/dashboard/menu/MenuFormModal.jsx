@@ -13,7 +13,7 @@ import {
   Lock,
   AlertTriangle,
   Loader2,
-  Sparkles
+  TrendingUp
 } from 'lucide-react';
 import {
   calculateMenuCogs,
@@ -889,7 +889,7 @@ export default function MenuFormModal({
                   {showPriceSuggestion && (
                     <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-xl p-3 space-y-2">
                       <p className="text-[11px] font-bold text-[#92400E] flex items-center gap-1.5">
-                        <Sparkles size={13} className="text-[#D97706] shrink-0" />
+                        <TrendingUp size={13} className="text-[#D97706] shrink-0" />
                         Saran harga jual agar untung lebih sehat:
                       </p>
                       <button

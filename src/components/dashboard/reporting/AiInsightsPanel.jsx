@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Sparkles,
+  Lightbulb,
   RefreshCw,
   ArrowRight,
   TrendingUp,
@@ -9,7 +9,10 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { generateAiInsights } from '../../../utils/cogsCalculator';
-import { computeSeasonalDemandForecast, DEFAULT_SEASONAL_EVENTS } from '../../../utils/seasonalForecasting';
+import {
+  computeSeasonalDemandForecast,
+  DEFAULT_SEASONAL_EVENTS
+} from '../../../utils/seasonalForecasting';
 
 export default function AiInsightsPanel({
   products = [],
@@ -43,7 +46,16 @@ export default function AiInsightsPanel({
       seasonalForecast,
       businessType
     });
-  }, [products, ingredients, transactions, priceHistory, stockMovements, seasonalEvents, businessType, refreshTick]);
+  }, [
+    products,
+    ingredients,
+    transactions,
+    priceHistory,
+    stockMovements,
+    seasonalEvents,
+    businessType,
+    refreshTick
+  ]);
 
   const getCardStyle = (status) => {
     if (status === 'critical') {
@@ -56,7 +68,7 @@ export default function AiInsightsPanel({
     if (status === 'amber') {
       return {
         badge: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
-        icon: Sparkles,
+        icon: Lightbulb,
         iconColor: 'text-[#D97706]'
       };
     }
@@ -99,7 +111,7 @@ export default function AiInsightsPanel({
       <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0">
-            <Sparkles size={20} />
+            <Lightbulb size={20} />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -111,7 +123,8 @@ export default function AiInsightsPanel({
               </span>
             </div>
             <p className="text-xs text-[#52525B] font-medium mt-1">
-              Membaca otomatis {products.length} menu, {ingredients.length} bahan baku, dan {transactions.length} transaksi untuk memberi saran cepat.
+              Membaca otomatis {products.length} menu, {ingredients.length} bahan baku, dan{' '}
+              {transactions.length} transaksi untuk memberi saran cepat.
             </p>
           </div>
         </div>
@@ -151,7 +164,9 @@ export default function AiInsightsPanel({
                   <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#B45309]">
                     {item.code}
                   </span>
-                  <span className={`font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${style.badge}`}>
+                  <span
+                    className={`font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${style.badge}`}
+                  >
                     <Icon size={11} className={style.iconColor} />
                     {item.title}
                   </span>

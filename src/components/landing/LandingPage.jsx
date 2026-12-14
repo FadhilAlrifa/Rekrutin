@@ -17,18 +17,36 @@ import Footer from './Footer';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
-export default function LandingPage({ onOpenApp, onOpenRegister, onOpenLogin, onSelectPlan, onSimulatePlan }) {
+export default function LandingPage({
+  onOpenApp,
+  onOpenRegister,
+  onOpenLogin,
+  onSelectPlan,
+  onSimulatePlan
+}) {
   const containerRef = useRef(null);
   const progressBarRef = useRef(null);
 
-  // 1. Integrasi Lenis Smooth Scroll Global & Sinkronisasi GSAP Ticker
+  // 1. Aktifkan Lenis Smooth Scroll HANYA di desktop (pointer mouse >= 1024px).
+  // Di HP/tablet gunakan native touch scrolling agar responsif, tidak melayang, dan tidak bikin pusing.
   useEffect(() => {
+    const isDesktopFinePointer =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(pointer: fine) and (min-width: 1024px)').matches &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!isDesktopFinePointer) {
+      const refreshTimer = setTimeout(() => {
+        ScrollTrigger.refresh();
+      }, 250);
+      return () => clearTimeout(refreshTimer);
+    }
+
     const lenis = new Lenis({
-      duration: 1.15,
+      duration: 1.1,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: true,
-      wheelMultiplier: 0.95,
-      touchMultiplier: 1.5
+      wheelMultiplier: 0.95
     });
 
     window.__lenis = lenis;
@@ -76,7 +94,7 @@ export default function LandingPage({ onOpenApp, onOpenRegister, onOpenLogin, on
       ref={containerRef}
       className="min-h-screen bg-[#FAFAFA] text-[#141414] font-sans selection:bg-[#F59E0B] selection:text-[#141414] overflow-x-clip relative"
     >
-      {/* Interactive Custom Follower Cursor */}
+      {/* Interactive Custom Follower Cursor (Desktop Only) */}
       <CustomCursor />
 
       {/* Top GPU-Composited Scroll Progress Bar (Solid Amber) */}
@@ -92,25 +110,16 @@ export default function LandingPage({ onOpenApp, onOpenRegister, onOpenLogin, on
         onOpenLogin={onOpenLogin}
       />
 
-      <Hero
-        onOpenApp={onOpenApp}
-        onOpenRegister={onOpenRegister}
-      />
+      <Hero onOpenApp={onOpenApp} onOpenRegister={onOpenRegister} />
 
       <OperationalStrip />
 
       <Features />
       <WhyChooseUs />
       <Benefits />
-      <Pricing
-        onSelectPlan={onSelectPlan}
-        onSimulatePlan={onSimulatePlan}
-      />
+      <Pricing onSelectPlan={onSelectPlan} onSimulatePlan={onSimulatePlan} />
       <FAQ />
-      <CTA
-        onOpenApp={onOpenApp}
-        onOpenRegister={onOpenRegister}
-      />
+      <CTA onOpenApp={onOpenApp} onOpenRegister={onOpenRegister} />
       <Footer
         onOpenApp={onOpenApp}
         onOpenRegister={onOpenRegister}
