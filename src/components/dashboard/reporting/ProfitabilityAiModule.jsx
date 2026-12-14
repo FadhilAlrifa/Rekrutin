@@ -21,39 +21,58 @@ export default function ProfitabilityAiModule({
   externalTransactions = [],
   onNavigateTab
 }) {
-  const [isLoading, setIsLoading] = useState(true);
-  const [transactions, setTransactions] = useState([]);
+  const [isLoading, setIsLoading] = useState(!isSimulationMode);
+  const [fetchedTransactions, setFetchedTransactions] = useState([]);
   const [period, setPeriod] = useState('all'); // 'all' | 'today' | 'month'
   const [activeView, setActiveView] = useState('ai'); // 'ai' | 'matrix'
 
   useEffect(() => {
+    if (isSimulationMode) return undefined;
     let active = true;
-    if (isSimulationMode) {
-      setTransactions(Array.isArray(externalTransactions) ? externalTransactions : []);
-      setIsLoading(false);
-      return () => {
-        active = false;
-      };
-    }
     fetchTransactions().then((txData) => {
       if (active) {
-        setTransactions(txData || []);
+        setFetchedTransactions(txData || []);
         setIsLoading(false);
       }
     });
     return () => {
       active = false;
     };
-  }, [isSimulationMode, externalTransactions]);
+  }, [isSimulationMode]);
+
+  const transactions = useMemo(
+    () =>
+      isSimulationMode
+        ? Array.isArray(externalTransactions)
+          ? externalTransactions
+          : []
+        : fetchedTransactions,
+    [isSimulationMode, externalTransactions, fetchedTransactions]
+  );
+
+  const effectiveActiveOutlet = useMemo(() => {
+    if (subscriptionPlan !== 'enterprise') return activeOutlet;
+    if (userRole === 'finance') {
+      const assignedLoc =
+        enterpriseLocations.find(
+          (l) =>
+            l.type === 'outlet' &&
+            String(l.name || '').trim().toLowerCase() ===
+              String(activeOutlet || '').trim().toLowerCase()
+        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+      return assignedLoc?.name || activeOutlet;
+    }
+    return activeOutlet;
+  }, [subscriptionPlan, userRole, activeOutlet, enterpriseLocations]);
 
   const filteredTransactions = useMemo(() => {
     const now = new Date();
     const isEnterpriseScoped =
-      subscriptionPlan === 'enterprise' && !isAllBranchesScope(activeOutlet);
+      subscriptionPlan === 'enterprise' && !isAllBranchesScope(effectiveActiveOutlet);
     return transactions.filter((tx) => {
       if (
         isEnterpriseScoped &&
-        !matchesEnterpriseLocation(tx, activeOutlet, enterpriseLocations)
+        !matchesEnterpriseLocation(tx, effectiveActiveOutlet, enterpriseLocations)
       ) {
         return false;
       }
@@ -64,13 +83,13 @@ export default function ProfitabilityAiModule({
       }
       return true;
     });
-  }, [transactions, period, subscriptionPlan, activeOutlet, enterpriseLocations]);
+  }, [transactions, period, subscriptionPlan, effectiveActiveOutlet, enterpriseLocations]);
 
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-[#52525B] space-y-4">
         <Loader2 className="animate-spin text-[#D97706]" size={40} />
-        <p className="text-sm font-bold">Mengkalkulasi HPP, Menu Engineering & AI Insights...</p>
+        <p className="text-sm font-bold">Menghitung modal bahan, keuntungan, &amp; saran bisnis...</p>
       </div>
     );
   }
@@ -84,11 +103,13 @@ export default function ProfitabilityAiModule({
             Analisis Keuntungan &amp; Saran AI
           </h1>
           <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
-            Lihat menu mana yang paling laku dan paling menguntungkan, serta dapatkan saran otomatis dari Stocko AI.
+            Lihat menu mana yang paling laku dan paling untung, serta panduan singkat untuk meningkatkan laba usaha.
           </p>
           {subscriptionPlan === 'enterprise' && (
             <span className="mt-2 inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] font-mono text-[10px] font-bold">
-              Scope Cabang: {activeOutlet}
+              {userRole === 'finance'
+                ? `Cabang Tugas: ${effectiveActiveOutlet}`
+                : `Lokasi: ${effectiveActiveOutlet}`}
             </span>
           )}
         </div>
@@ -103,13 +124,16 @@ export default function ProfitabilityAiModule({
                 <select
                   aria-label="Pilih cabang analisis keuntungan"
                   value={
-                    enterpriseLocations.some((l) => l.name === activeOutlet)
-                      ? activeOutlet
-                      : enterpriseLocations[0]?.name || ''
+                    isAllBranchesScope(effectiveActiveOutlet)
+                      ? 'Semua Cabang (Terpusat)'
+                      : enterpriseLocations.some((l) => l.name === effectiveActiveOutlet)
+                      ? effectiveActiveOutlet
+                      : 'Semua Cabang (Terpusat)'
                   }
                   onChange={(e) => onChangeActiveOutlet(e.target.value)}
                   className="bg-transparent text-xs font-extrabold text-[#141414] cursor-pointer focus:outline-none"
                 >
+                  <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
                   {enterpriseLocations.map((loc) => (
                     <option key={loc.id} value={loc.name}>
                       {loc.name}
@@ -148,7 +172,7 @@ export default function ProfitabilityAiModule({
                 activeView === 'ai' ? 'bg-[#F59E0B] text-[#141414] shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              <Sparkles size={13} /> Stocko AI Insights
+              <Sparkles size={13} /> Saran Asisten AI
             </button>
             <button
               type="button"
@@ -157,7 +181,7 @@ export default function ProfitabilityAiModule({
                 activeView === 'matrix' ? 'bg-[#F59E0B] text-[#141414] shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              <Grid2x2 size={13} /> {businessType === 'retail' ? 'Matriks Produk Ritel' : 'Menu Engineering Matrix'}
+              <Grid2x2 size={13} /> {businessType === 'retail' ? 'Peta Performa Produk' : 'Peta Performa Menu'}
             </button>
           </div>
         </div>

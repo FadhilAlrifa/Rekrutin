@@ -78,21 +78,24 @@ export default function AiInsightsPanel({
     if (id === 'margin' || id === 'pricing') {
       return {
         tab: 'menu-management',
-        label: businessType === 'retail' ? 'Kelola Produk & Harga' : 'Kelola Menu & HPP'
+        label: businessType === 'retail' ? 'Atur Harga Produk' : 'Cek Menu & Modal'
       };
     }
-    if (id === 'upselling') return { tab: 'pos', label: 'Buka POS Kasir' };
+    if (id === 'upselling') return { tab: 'pos', label: 'Buka Kasir (POS)' };
     if (id === 'stock') {
       return businessType === 'retail'
         ? { tab: 'menu-management', label: 'Buka Stok Produk' }
         : { tab: 'inventory', label: 'Buka Stok Gudang' };
     }
-    return { tab: 'pos', label: 'Lihat Katalog POS' };
+    if (id === 'seasonal') {
+      return { tab: 'seasonal-analytics', label: 'Buka Jadwal Musiman' };
+    }
+    return { tab: 'pos', label: 'Lihat Katalog Kasir' };
   };
 
   return (
     <div className="space-y-5">
-      {/* Header Panel Stocko AI Insights */}
+      {/* Header Panel Asisten Untung Stocko */}
       <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0">
@@ -101,14 +104,14 @@ export default function AiInsightsPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-lg font-extrabold text-[#141414] tracking-tight">
-                Stocko AI Business Analyst
+                Asisten Untung Stocko
               </h3>
               <span className="text-[10px] font-bold bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-2.5 py-0.5 rounded-full">
-                Analisis Otomatis
+                Rangkuman Otomatis
               </span>
             </div>
             <p className="text-xs text-[#52525B] font-medium mt-1">
-              Menganalisis {products.length} menu, {ingredients.length} bahan baku, dan {transactions.length} transaksi secara otomatis.
+              Membaca otomatis {products.length} menu, {ingredients.length} bahan baku, dan {transactions.length} transaksi untuk memberi saran cepat.
             </p>
           </div>
         </div>

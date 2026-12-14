@@ -18,7 +18,10 @@ import {
   LayoutGrid,
   Warehouse,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  CreditCard,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { canRoleAccessTab, ROLE_META } from '../../utils/roleAccess';
 
@@ -55,7 +58,12 @@ export default function DashboardNavbar({
   onSelectEnterpriseLocation,
   enterprisePendingCount = 0,
   isCollapsed = false,
-  onToggleCollapse
+  onToggleCollapse,
+  subscriptionState = null,
+  onOpenBillingModal,
+  isOffline = false,
+  offlinePendingCount = 0,
+  onToggleSimulatedOffline
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const isStarter = subscriptionPlan === 'starter';
@@ -423,6 +431,36 @@ export default function DashboardNavbar({
                     )}
                 </div>
               )}
+              {isEnterprise &&
+                (userRole === 'finance' || userRole === 'kasir') &&
+                onSelectEnterpriseLocation &&
+                enterpriseLocations.filter((l) => l.type === 'outlet').length > 0 && (
+                  <div className="pt-2 border-t border-zinc-200/80 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B] px-1 block">
+                      Cabang Tugas {userRole === 'finance' ? 'Finance' : 'Kasir'} (Simulasi)
+                    </span>
+                    <select
+                      value={
+                        enterpriseLocations.some((l) => l.id === activeLocationId && l.type === 'outlet')
+                          ? activeLocationId
+                          : enterpriseLocations.find((l) => l.type === 'outlet')?.id || ''
+                      }
+                      onChange={(e) => {
+                        const found = enterpriseLocations.find((l) => l.id === e.target.value);
+                        if (found) onSelectEnterpriseLocation(found);
+                      }}
+                      className="w-full bg-white border border-zinc-200 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-[#141414] cursor-pointer"
+                    >
+                      {enterpriseLocations
+                        .filter((l) => l.type === 'outlet')
+                        .map((out) => (
+                          <option key={out.id} value={out.id}>
+                            {out.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
             </div>
           )}
 
@@ -602,6 +640,87 @@ export default function DashboardNavbar({
               </div>
             </div>
 
+            {/* Status Koneksi Online / Offline (+ Toggle Uji Offline di Simulasi) */}
+            {onToggleSimulatedOffline ? (
+              <button
+                type="button"
+                onClick={() => onToggleSimulatedOffline(!isOffline)}
+                title={
+                  isOffline
+                    ? 'Klik untuk kembali Online & sinkronkan antrean'
+                    : 'Klik untuk uji Mode Offline Kasir POS'
+                }
+                className={`w-full px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer active:scale-[0.98] ${
+                  isOffline
+                    ? 'bg-zinc-900 border-zinc-700 text-[#F59E0B]'
+                    : 'bg-emerald-50/70 hover:bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                  {isOffline ? <WifiOff size={12} className="shrink-0" /> : <Wifi size={12} className="shrink-0" />}
+                  <span className="truncate">{isOffline ? 'Mode Offline' : 'Online • Cloud'}</span>
+                </span>
+                <span className="font-mono text-[9px] font-extrabold shrink-0">
+                  {isOffline
+                    ? offlinePendingCount > 0
+                      ? `${offlinePendingCount} antre`
+                      : 'Aktif'
+                    : 'Tes Offline'}
+                </span>
+              </button>
+            ) : (
+              <div
+                className={`w-full px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                  isOffline
+                    ? 'bg-zinc-900 border-zinc-700 text-[#F59E0B]'
+                    : 'bg-emerald-50/60 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                  {isOffline ? <WifiOff size={12} className="shrink-0" /> : <Wifi size={12} className="shrink-0" />}
+                  <span className="truncate">{isOffline ? 'Mode Offline' : 'Online • Cloud'}</span>
+                </span>
+                {offlinePendingCount > 0 && (
+                  <span className="font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-[#F59E0B] text-[#141414]">
+                    {offlinePendingCount}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {userRole === 'superadmin' && onOpenBillingModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenBillingModal();
+                  setIsOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-xl bg-[#FEF3C7]/60 hover:bg-[#FEF3C7] border border-[#FDE68A] text-[#141414] text-[11px] font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                  <CreditCard size={13} className="text-[#B45309] shrink-0" />
+                  <span className="truncate">Langganan</span>
+                </span>
+                {subscriptionState && (
+                  <span
+                    className={`font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
+                      subscriptionState.isExpired
+                        ? 'bg-red-600 text-white'
+                        : subscriptionState.isTrialing
+                        ? 'bg-[#141414] text-[#F59E0B]'
+                        : 'bg-emerald-600 text-white'
+                    }`}
+                  >
+                    {subscriptionState.isExpired
+                      ? 'Habis'
+                      : subscriptionState.isTrialing
+                      ? `Trial ${subscriptionState.daysRemaining}h`
+                      : `${subscriptionState.daysRemaining}h`}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onBackToLanding}
@@ -621,6 +740,48 @@ export default function DashboardNavbar({
               >
                 {displayInitials}
               </div>
+              <button
+                type="button"
+                disabled={!onToggleSimulatedOffline}
+                onClick={() => onToggleSimulatedOffline?.(!isOffline)}
+                title={
+                  isOffline
+                    ? `Mode Offline (${offlinePendingCount} antrean) — ${
+                        onToggleSimulatedOffline ? 'Klik untuk kembali Online' : 'Menunggu internet'
+                      }`
+                    : onToggleSimulatedOffline
+                    ? 'Online • Klik untuk uji Mode Offline'
+                    : 'Online • Tersambung ke Cloud'
+                }
+                aria-label="Status Koneksi"
+                className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
+                  isOffline
+                    ? 'bg-zinc-900 border-zinc-700 text-[#F59E0B]'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                } ${onToggleSimulatedOffline ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
+              >
+                {isOffline ? <WifiOff size={15} /> : <Wifi size={15} />}
+                {offlinePendingCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center tabular-nums ring-2 ring-white">
+                    {offlinePendingCount}
+                  </span>
+                )}
+              </button>
+              {userRole === 'superadmin' && onOpenBillingModal && (
+                <button
+                  type="button"
+                  onClick={onOpenBillingModal}
+                  title={
+                    subscriptionState?.isTrialing
+                      ? `Langganan • Trial Sisa ${subscriptionState.daysRemaining} Hari`
+                      : 'Kelola Langganan & Pembayaran'
+                  }
+                  aria-label="Kelola Langganan & Pembayaran"
+                  className="w-10 h-10 rounded-xl bg-[#FEF3C7]/70 hover:bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+                >
+                  <CreditCard size={16} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onBackToLanding}

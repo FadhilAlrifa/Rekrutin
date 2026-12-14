@@ -284,7 +284,8 @@ export function aggregatePeriodAnalytics(
  */
 export function analyzeSeasonalPerformance(
   transactions = [],
-  seasonalEvents = DEFAULT_SEASONAL_EVENTS
+  seasonalEvents = DEFAULT_SEASONAL_EVENTS,
+  options = {}
 ) {
   const validTx = (transactions || []).filter(isNetValidTransaction);
   const dailyMap = new Map();
@@ -300,7 +301,15 @@ export function analyzeSeasonalPerformance(
 
   const activeDays = Math.max(1, dailyMap.size);
   const totalRevenue = Array.from(dailyMap.values()).reduce((s, d) => s + d.revenue, 0);
-  const baselineDailyRevenue = totalRevenue > 0 ? Math.round(totalRevenue / activeDays) : 450000;
+  const manualDailyPortions = Number(options?.manualDailyPortions) || 0;
+  const avgMenuPrice = Number(options?.avgMenuPrice) > 0 ? Number(options.avgMenuPrice) : 25000;
+  const baselineDailyRevenue =
+    manualDailyPortions > 0
+      ? Math.round(manualDailyPortions * avgMenuPrice)
+      : totalRevenue > 0
+      ? Math.round(totalRevenue / activeDays)
+      : Math.round(30 * avgMenuPrice);
+  const isEstimatedBaseline = manualDailyPortions > 0 || totalRevenue === 0;
 
   return (seasonalEvents || []).map((evt) => {
     const matchingTx = validTx.filter((tx) => {
@@ -333,7 +342,8 @@ export function analyzeSeasonalPerformance(
       baselineDailyRevenue,
       projectedDailyRevenue,
       effectiveLiftPct,
-      observedLiftPct
+      observedLiftPct,
+      isEstimatedBaseline
     };
   });
 }
@@ -349,7 +359,8 @@ export function computeSeasonalDemandForecast(
   seasonalEvents = DEFAULT_SEASONAL_EVENTS,
   selectedEventId = '',
   horizonDays = 14,
-  seasonMode = 'peak' // 'peak' | 'normal' | 'low'
+  seasonMode = 'peak', // 'peak' | 'normal' | 'low'
+  manualDailyPortions = 0
 ) {
   const validTx = (transactions || []).filter(isNetValidTransaction);
   const selectedEvent =
@@ -369,6 +380,29 @@ export function computeSeasonalDemandForecast(
     validTx.map((tx) => new Date(tx.created_at || Date.now()).toISOString().slice(0, 10))
   );
   const observationDays = Math.max(1, daySet.size);
+  const parsedManualPortions = Math.max(0, Number(manualDailyPortions) || 0);
+  const isNewStoreEstimate = parsedManualPortions > 0 || validTx.length < 5;
+
+  // Estimasi pemakaian per bahan dari target porsi harian (untuk toko baru yang belum punya riwayat)
+  const targetRecipeUsageMap = new Map();
+  const productsWithRecipe = (products || []).filter(
+    (p) => Array.isArray(p?.recipe) && p.recipe.length > 0
+  );
+  if (parsedManualPortions > 0 && productsWithRecipe.length > 0) {
+    const portionsPerProduct = parsedManualPortions / productsWithRecipe.length;
+    productsWithRecipe.forEach((prod) => {
+      prod.recipe.forEach((rc) => {
+        const ing = findMatchingIngredient(rc, ingredients);
+        if (!ing) return;
+        const ded = calculateDeductionInStorageUnit(rc.qty, rc.unit, ing.unit);
+        const key = String(ing.id);
+        targetRecipeUsageMap.set(
+          key,
+          (targetRecipeUsageMap.get(key) || 0) + ded * portionsPerProduct
+        );
+      });
+    });
+  }
 
   // Agregasi pemakaian aktual per ingredient dari transaksi POS + mutasi keluar
   const usageMap = new Map();
@@ -405,24 +439,29 @@ export function computeSeasonalDemandForecast(
     const minLimit = Number(ing.minLimit ?? 5);
     const unitPrice = resolveIngredientMarketPrice(ing);
     const totalObservedUsage = usageMap.get(String(ing.id)) || 0;
+    const targetDailyUsage = targetRecipeUsageMap.get(String(ing.id)) || 0;
 
-    // Jika belum ada transaksi pada bahan ini, estimasikan baseline konservatif dari 15% buffer per hari
+    // Prioritas: target harian manual toko baru -> riwayat transaksi aktual -> estimasi konservatif 15% stok minimum
     const baselineDailyUsage =
-      totalObservedUsage > 0
+      parsedManualPortions > 0 && targetDailyUsage > 0
+        ? targetDailyUsage
+        : totalObservedUsage > 0
         ? totalObservedUsage / observationDays
+        : parsedManualPortions > 0
+        ? Math.max(0.15, (minLimit * 0.15) * (parsedManualPortions / 30))
         : Math.max(0.15, minLimit * 0.15);
 
     const projectedNeed = Number((baselineDailyUsage * horizonDays * liftMultiplier).toFixed(2));
-    // Acuan Buffer Stock TETAP berbasis data riwayat historis (tidak diubah oleh event/hari besar)
+    // Acuan stok aman minimum tetap mengacu pengaturan gudang (tidak diubah otomatis)
     const recommendedBuffer = Number(minLimit.toFixed(2));
     const targetStock = Number((projectedNeed + recommendedBuffer).toFixed(2));
     const deficitQty = Number(Math.max(0, targetStock - currentStock).toFixed(2));
 
-    let bufferAction = 'Stok & Buffer Aman';
+    let bufferAction = 'Stok Aman';
     if (seasonMode === 'low' && currentStock > targetStock * 1.4) {
-      bufferAction = 'Pantau Stok (Low-Season)';
+      bufferAction = 'Pantau Stok (Hari Sepi)';
     } else if (deficitQty > 0 || seasonMode === 'peak') {
-      bufferAction = 'Siapkan Restock (Buffer Tetap)';
+      bufferAction = 'Siapkan Belanja Stok';
     }
 
     return {
@@ -465,10 +504,10 @@ export function computeSeasonalDemandForecast(
     .slice(0, 6);
 
   const raiseBufferCount = ingredientForecasts.filter(
-    (f) => f.bufferAction === 'Siapkan Restock (Buffer Tetap)'
+    (f) => f.bufferAction === 'Siapkan Belanja Stok'
   ).length;
   const reduceStockCount = ingredientForecasts.filter(
-    (f) => f.bufferAction === 'Pantau Stok (Low-Season)'
+    (f) => f.bufferAction === 'Pantau Stok (Hari Sepi)'
   ).length;
   const priorityRestockCost = ingredientForecasts.reduce(
     (sum, f) => sum + f.restockBudgetEstimate,
@@ -481,6 +520,9 @@ export function computeSeasonalDemandForecast(
     seasonMode,
     liftPct,
     liftMultiplier: Number(liftMultiplier.toFixed(2)),
+    isNewStoreEstimate,
+    observationDays: daySet.size,
+    validTxCount: validTx.length,
     ingredientForecasts: ingredientForecasts.sort((a, b) => b.deficitQty - a.deficitQty),
     menuRecommendations,
     summary: {

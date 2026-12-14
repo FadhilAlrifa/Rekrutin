@@ -1,24 +1,26 @@
 import { Download, Lock, Building2 } from 'lucide-react';
 
-export default function ReportingHeader({ onDownload, currentFilter, setFilter, customDate, setCustomDate, subscriptionPlan = 'pro', activeOutlet = 'Semua Cabang (Terpusat)', onUpgradePlan }) {
+export default function ReportingHeader({ onDownload, currentFilter, setFilter, customDate, setCustomDate, subscriptionPlan = 'pro', userRole = 'superadmin', activeOutlet = 'Semua Cabang (Terpusat)', onUpgradePlan }) {
   const isStarter = subscriptionPlan === 'starter';
   const isEnterprise = subscriptionPlan === 'enterprise';
+  const isFinanceLockedBranch = isEnterprise && userRole === 'finance';
 
   return (
     <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
       <div className="min-w-0 flex-1">
         {isEnterprise && (
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="text-[11px] font-bold text-[#52525B] bg-white border border-[#E5E5E5] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
-              <Building2 size={12} className="text-[#D97706]" /> {activeOutlet}
+            <span className="text-[11px] font-bold text-[#141414] bg-[#FEF3C7]/70 border border-[#FDE68A] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1.5">
+              <Building2 size={12} className="text-[#D97706]" />
+              {isFinanceLockedBranch ? `Cabang Tugas: ${activeOutlet}` : activeOutlet}
             </span>
           </div>
         )}
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
-          {isEnterprise ? 'Laporan Performa Multi-Outlet' : 'Laporan Performa Bisnis'}
+          {isEnterprise && !isFinanceLockedBranch ? 'Laporan Keuangan & Cabang' : 'Laporan Penjualan & Keuangan'}
         </h1>
         <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
-          Ringkasan omzet, riwayat transaksi kasir, metode pembayaran, dan produk terlaris.
+          Pantau pemasukan, pengeluaran operasional, metode pembayaran, dan riwayat transaksi pada periode terpilih.
         </p>
       </div>
 

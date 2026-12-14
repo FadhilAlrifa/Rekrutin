@@ -15,6 +15,15 @@ import {
   saveWorkspaceAddonConfig,
   normalizeAddonConfig
 } from '../utils/menuAddonConfig.js';
+import {
+  enqueueOfflineOperation,
+  flushOfflineQueue,
+  getOfflinePendingTransactions,
+  isEffectiveOffline,
+  isNetworkOfflineError,
+  loadOfflineSnapshot,
+  saveOfflineSnapshot
+} from './offlineSyncService.js';
 
 const PRICE_MAP_STORAGE_KEY = 'stocko_ingredient_prices_v1';
 const INITIAL_PRICE_MAP_STORAGE_KEY = 'stocko_ingredient_initial_prices_v1';
@@ -792,7 +801,7 @@ function isMissingTableError(error) {
 }
 
 async function runOptionalTableRead(table, fn, queryKey = '') {
-  if (isTableKnownUnavailable(table)) return null;
+  if (isEffectiveOffline() || isTableKnownUnavailable(table)) return null;
   const inflightKey = queryKey ? `${table}:${queryKey}` : null;
   if (inflightKey && inFlightTableQueries.has(inflightKey)) {
     return inFlightTableQueries.get(inflightKey);
@@ -805,8 +814,10 @@ async function runOptionalTableRead(table, fn, queryKey = '') {
         return null;
       }
       return res;
-    } catch {
-      markTableUnavailable(table);
+    } catch (err) {
+      if (!isNetworkOfflineError(err)) {
+        markTableUnavailable(table);
+      }
       return null;
     } finally {
       if (inflightKey) {
@@ -821,7 +832,7 @@ async function runOptionalTableRead(table, fn, queryKey = '') {
 }
 
 async function runOptionalTableWrite(table, fn) {
-  if (isTableKnownUnavailable(table)) return null;
+  if (isEffectiveOffline() || isTableKnownUnavailable(table)) return null;
   try {
     const res = await fn();
     if (isMissingTableError(res?.error)) {
@@ -829,8 +840,10 @@ async function runOptionalTableWrite(table, fn) {
       return null;
     }
     return res;
-  } catch {
-    markTableUnavailable(table);
+  } catch (err) {
+    if (!isNetworkOfflineError(err)) {
+      markTableUnavailable(table);
+    }
     return null;
   }
 }
@@ -900,6 +913,7 @@ export async function fetchIngredientBatchesMap() {
         qty: Number(row.qty) || 0,
         initialQty: Number(row.initial_qty) || 0,
         unit: row.unit || 'pcs',
+        purchasePrice: Number(row.purchase_price) || 0,
         entryDate: row.entry_date || '',
         expiryDate: row.expiry_date || '',
         stockerName: row.stocker_name || 'Stok Awal',
@@ -923,16 +937,28 @@ export async function fetchIngredientBatchesMap() {
   return localMap;
 }
 
-export async function syncIngredientBatchesToDb(ingredientId, batches = []) {
-  if (!ingredientId) return;
+export async function syncIngredientBatchesToDb(ingredientId, batches = [], options = {}) {
+  if (!ingredientId) return true;
+  const isReplay = Boolean(options?._isReplay);
+  const cid = String(getActiveCompanyId() || '').trim();
   const key = String(ingredientId);
   const localMap = readLocalJson(INGREDIENT_BATCHES_KEY, {});
   localMap[key] = batches;
   writeLocalJson(INGREDIENT_BATCHES_KEY, localMap);
 
-  if (!Array.isArray(batches) || batches.length === 0) return;
+  if (!Array.isArray(batches) || batches.length === 0) return true;
 
-  const payload = batches.map((b) => ({
+  if (isEffectiveOffline()) {
+    if (isReplay) return false;
+    enqueueOfflineOperation(cid, {
+      type: 'SYNC_INGREDIENT_BATCHES',
+      dedupeKey: `batches:${key}`,
+      payload: { ingredientId: key, batches }
+    });
+    return true;
+  }
+
+  const basePayload = batches.map((b) => ({
     id: String(b.id),
     ingredient_id: key,
     batch_code: b.batchCode || 'BATCH',
@@ -947,30 +973,62 @@ export async function syncIngredientBatchesToDb(ingredientId, batches = []) {
     updated_at: new Date().toISOString()
   }));
 
-  await runOptionalTableWrite('ingredient_batches', () =>
-    supabase.from('ingredient_batches').upsert(payload, { onConflict: 'id' })
+  const payloadWithPrice = basePayload.map((row, idx) => ({
+    ...row,
+    purchase_price: Math.max(0, Number(batches[idx]?.purchasePrice) || 0)
+  }));
+
+  let res = await runOptionalTableWrite('ingredient_batches', () =>
+    supabase.from('ingredient_batches').upsert(payloadWithPrice, { onConflict: 'id' })
   );
+  if (res?.error && !isNetworkOfflineError(res.error)) {
+    res = await runOptionalTableWrite('ingredient_batches', () =>
+      supabase.from('ingredient_batches').upsert(basePayload, { onConflict: 'id' })
+    );
+  }
+  if (isReplay) {
+    return Boolean(res && !res.error);
+  }
+  return true;
 }
 
 export async function fetchIngredients() {
+  const cid = String(getActiveCompanyId() || '').trim();
   const manifest = getActiveWorkspaceManifest();
   if (!manifest) return [];
   const allowedIds = new Set((manifest.ingredientIds || []).map((id) => String(id)));
   if (allowedIds.size === 0) return [];
 
-  const [{ data, error }, batchesMap] = await Promise.all([
-    supabase.from('ingredients').select('*'),
-    fetchIngredientBatchesMap()
-  ]);
+  if (isEffectiveOffline()) {
+    return loadOfflineSnapshot(cid, 'ingredients', []);
+  }
+
+  let data = null;
+  let error;
+  let batchesMap = {};
+  try {
+    const [ingRes, bMap] = await Promise.all([
+      supabase.from('ingredients').select('*'),
+      fetchIngredientBatchesMap()
+    ]);
+    data = ingRes.data;
+    error = ingRes.error;
+    batchesMap = bMap;
+  } catch (err) {
+    error = err;
+  }
   if (error) {
+    if (isNetworkOfflineError(error)) {
+      return loadOfflineSnapshot(cid, 'ingredients', []);
+    }
     console.error('Gagal memuat bahan baku:', error.message);
-    return [];
+    return loadOfflineSnapshot(cid, 'ingredients', []);
   }
 
   const localPriceMap = readLocalJson(PRICE_MAP_STORAGE_KEY, {});
   const localInitialMap = readLocalJson(INITIAL_PRICE_MAP_STORAGE_KEY, {});
 
-  return (data || [])
+  const mappedIngredients = (data || [])
     .filter((item) => allowedIds.has(String(item.id)))
     .map(item => {
     const dbMarketPrice =
@@ -1025,10 +1083,14 @@ export async function fetchIngredients() {
       batches: hydratedBatches
     };
   });
+  saveOfflineSnapshot(cid, 'ingredients', mappedIngredients);
+  return mappedIngredients;
 }
 
-export async function updateIngredientStock(id, newStock, nextExpiryDate = null) {
+export async function updateIngredientStock(id, newStock, nextExpiryDate = null, options = {}) {
   if (!id || String(id).startsWith('SIM-') || String(id).startsWith('LOCITEM-')) return true;
+  const isReplay = Boolean(options?._isReplay);
+  const cid = String(getActiveCompanyId() || '').trim();
   const safeStock = Math.max(0, Number(newStock) || 0);
   const payload = { stock: safeStock };
   if (nextExpiryDate !== null && nextExpiryDate !== undefined) {
@@ -1036,10 +1098,36 @@ export async function updateIngredientStock(id, newStock, nextExpiryDate = null)
     payload.expiry_date = cleanExp || null;
   }
 
-  let { error } = await supabase
-    .from('ingredients')
-    .update(payload)
-    .eq('id', id);
+  if (isEffectiveOffline()) {
+    if (isReplay) return false;
+    enqueueOfflineOperation(cid, {
+      type: 'UPDATE_INGREDIENT_STOCK',
+      dedupeKey: `ing:${id}`,
+      payload: { id, newStock: safeStock, nextExpiryDate }
+    });
+    return true;
+  }
+
+  let error;
+  try {
+    const res = await supabase
+      .from('ingredients')
+      .update(payload)
+      .eq('id', id);
+    error = res.error;
+  } catch (err) {
+    error = err;
+  }
+
+  if (error && isNetworkOfflineError(error)) {
+    if (isReplay) return false;
+    enqueueOfflineOperation(cid, {
+      type: 'UPDATE_INGREDIENT_STOCK',
+      dedupeKey: `ing:${id}`,
+      payload: { id, newStock: safeStock, nextExpiryDate }
+    });
+    return true;
+  }
 
   // Fallback jika kolom expiry_date belum tersedia atau nilai tanggal ditolak
   if (error && Object.prototype.hasOwnProperty.call(payload, 'expiry_date')) {
@@ -1067,21 +1155,37 @@ export async function updateIngredientStock(id, newStock, nextExpiryDate = null)
 }
 
 export async function fetchProducts() {
+  const cid = String(getActiveCompanyId() || '').trim();
   const manifest = getActiveWorkspaceManifest();
   if (!manifest) return [];
   const allowedIds = new Set((manifest.productIds || []).map((id) => String(id)));
   if (allowedIds.size === 0) return [];
 
-  const { data, error } = await supabase.from('products').select('*');
+  if (isEffectiveOffline()) {
+    return loadOfflineSnapshot(cid, 'products', []);
+  }
+
+  let data = null;
+  let error;
+  try {
+    const res = await supabase.from('products').select('*');
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    error = err;
+  }
   if (error) {
+    if (isNetworkOfflineError(error)) {
+      return loadOfflineSnapshot(cid, 'products', []);
+    }
     console.error('Gagal mengambil data produk:', error);
-    return [];
+    return loadOfflineSnapshot(cid, 'products', []);
   }
 
   const localRetailMeta = readLocalJson(RETAIL_PRODUCTS_META_KEY, {});
 
   // Petakan properti dari database (snake_case) ke format frontend (camelCase)
-  return (data || [])
+  const mappedProducts = (data || [])
     .filter((item) => allowedIds.has(String(item.id)))
     .map(item => {
     const meta = localRetailMeta[String(item.id)] || {};
@@ -1112,9 +1216,13 @@ export async function fetchProducts() {
       expiryDate: item.expiry_date || item.expiryDate || ''
     };
   });
+  saveOfflineSnapshot(cid, 'products', mappedProducts);
+  return mappedProducts;
 }
 
-export async function updateRetailProductStock(productId, newStock) {
+export async function updateRetailProductStock(productId, newStock, options = {}) {
+  const isReplay = Boolean(options?._isReplay);
+  const cid = String(getActiveCompanyId() || '').trim();
   const numericStock = Math.max(0, Number(newStock) || 0);
   const localMeta = readLocalJson(RETAIL_PRODUCTS_META_KEY, {});
   localMeta[String(productId)] = {
@@ -1123,16 +1231,50 @@ export async function updateRetailProductStock(productId, newStock) {
   };
   writeLocalJson(RETAIL_PRODUCTS_META_KEY, localMeta);
 
-  if (!isTableKnownUnavailable('products.retail_columns')) {
-    const { error } = await supabase
-      .from('products')
-      .update({ stock: numericStock })
-      .eq('id', productId);
+  if (isEffectiveOffline()) {
+    if (isReplay) return false;
+    enqueueOfflineOperation(cid, {
+      type: 'UPDATE_PRODUCT_STOCK',
+      dedupeKey: `prod:${productId}`,
+      payload: { productId, newStock: numericStock }
+    });
+    return true;
+  }
 
-    if (error && (String(error.code) === 'PGRST204' || String(error.message || '').toLowerCase().includes('column'))) {
-      markTableUnavailable('products.retail_columns');
+  if (!isTableKnownUnavailable('products.retail_columns')) {
+    try {
+      const { error } = await supabase
+        .from('products')
+        .update({ stock: numericStock })
+        .eq('id', productId);
+
+      if (error && isNetworkOfflineError(error)) {
+        if (isReplay) return false;
+        enqueueOfflineOperation(cid, {
+          type: 'UPDATE_PRODUCT_STOCK',
+          dedupeKey: `prod:${productId}`,
+          payload: { productId, newStock: numericStock }
+        });
+        return true;
+      }
+
+      if (error && (String(error.code) === 'PGRST204' || String(error.message || '').toLowerCase().includes('column'))) {
+        markTableUnavailable('products.retail_columns');
+      } else if (error && isReplay) {
+        return false;
+      }
+    } catch (err) {
+      if (isReplay) return false;
+      if (isNetworkOfflineError(err)) {
+        enqueueOfflineOperation(cid, {
+          type: 'UPDATE_PRODUCT_STOCK',
+          dedupeKey: `prod:${productId}`,
+          payload: { productId, newStock: numericStock }
+        });
+      }
     }
   }
+  return true;
 }
 
 export async function fetchRetailPurchasePriceHistory() {
@@ -1355,6 +1497,22 @@ export async function saveProductWithRetailFields({
   return { success: true, product: productObj, priceHistoryEntry };
 }
 
+function sanitizeCartItemsForStorage(cartItems = []) {
+  if (!Array.isArray(cartItems)) return [];
+  return cartItems.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const cleaned = { ...item };
+    if (
+      typeof cleaned.image === 'string' &&
+      cleaned.image.startsWith('data:image/') &&
+      cleaned.image.length > 2048
+    ) {
+      delete cleaned.image;
+    }
+    return cleaned;
+  });
+}
+
 export async function saveTransaction(
   totalAmount,
   cartItems,
@@ -1362,10 +1520,12 @@ export async function saveTransaction(
   paymentMethod = 'cash',
   metadata = {}
 ) {
-  const createdAt = new Date().toISOString();
+  const cid = String(getActiveCompanyId() || '').trim();
+  const safeCartItems = sanitizeCartItemsForStorage(cartItems);
+  const createdAt = metadata.createdAt || new Date().toISOString();
   const basePayload = {
     total_amount: totalAmount,
-    items: cartItems,
+    items: safeCartItems,
     table_number: tableNumber || 'Takeaway / Kasir',
     payment_method: paymentMethod,
     created_at: createdAt
@@ -1373,6 +1533,8 @@ export async function saveTransaction(
 
   const extendedPayload = {
     ...basePayload,
+    outlet_name: metadata.outletName || null,
+    location_id: metadata.locationId || null,
     order_channel: metadata.orderChannel || 'dine_in',
     payment_flow: metadata.paymentFlow || 'pay_first',
     payment_status: metadata.paymentStatus || 'paid',
@@ -1384,12 +1546,72 @@ export async function saveTransaction(
     revision_history: Array.isArray(metadata.revisionHistory) ? metadata.revisionHistory : []
   };
 
-  let { data, error } = await supabase
-    .from('transactions')
-    .insert([extendedPayload])
-    .select();
+  const buildOfflineTxRow = () => {
+    const offlineId = `OFFLINE-TX-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    return {
+      id: offlineId,
+      ...extendedPayload,
+      order_id: metadata.orderId || null,
+      order_number: metadata.orderNumber || null,
+      _offlinePending: true
+    };
+  };
 
-  if (error) {
+  if (isEffectiveOffline() && !metadata._isReplay) {
+    const offlineRow = buildOfflineTxRow();
+    enqueueOfflineOperation(cid, {
+      type: 'CREATE_TRANSACTION',
+      payload: {
+        totalAmount,
+        cartItems: safeCartItems,
+        tableNumber,
+        paymentMethod,
+        metadata: { ...metadata, createdAt }
+      },
+      previewRow: offlineRow
+    });
+    return [offlineRow];
+  }
+
+  let data = null;
+  let error;
+  try {
+    const res = await supabase
+      .from('transactions')
+      .insert([extendedPayload])
+      .select();
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    error = err;
+  }
+
+  if (error && isNetworkOfflineError(error) && !metadata._isReplay) {
+    const offlineRow = buildOfflineTxRow();
+    enqueueOfflineOperation(cid, {
+      type: 'CREATE_TRANSACTION',
+      payload: {
+        totalAmount,
+        cartItems: safeCartItems,
+        tableNumber,
+        paymentMethod,
+        metadata: { ...metadata, createdAt }
+      },
+      previewRow: offlineRow
+    });
+    return [offlineRow];
+  }
+
+  if (error && !isNetworkOfflineError(error)) {
+    const legacyExtended = { ...extendedPayload };
+    delete legacyExtended.outlet_name;
+    delete legacyExtended.location_id;
+    const retryLegacy = await supabase.from('transactions').insert([legacyExtended]).select();
+    data = retryLegacy.data;
+    error = retryLegacy.error;
+  }
+
+  if (error && !isNetworkOfflineError(error)) {
     // Fallback bila kolom migrasi Iterasi 2 belum dijalankan di Supabase
     const retry = await supabase.from('transactions').insert([basePayload]).select();
     data = retry.data;
@@ -1397,6 +1619,21 @@ export async function saveTransaction(
   }
 
   if (error) {
+    if (isNetworkOfflineError(error) && !metadata._isReplay) {
+      const offlineRow = buildOfflineTxRow();
+      enqueueOfflineOperation(cid, {
+        type: 'CREATE_TRANSACTION',
+        payload: {
+          totalAmount,
+          cartItems: safeCartItems,
+          tableNumber,
+          paymentMethod,
+          metadata: { ...metadata, createdAt }
+        },
+        previewRow: offlineRow
+      });
+      return [offlineRow];
+    }
     console.error('Gagal menyimpan transaksi:', error);
     return null;
   }
@@ -1527,27 +1764,106 @@ export async function updateTransactionPaymentMethod({
 
 // --- FUNGSI BARU UNTUK REPORTING ---
 export async function fetchTransactions() {
+  const cid = String(getActiveCompanyId() || '').trim();
   const manifest = getActiveWorkspaceManifest();
-  if (!manifest) return [];
-  const allowedTxIds = new Set((manifest.transactionIds || []).map((id) => String(id)));
-  if (allowedTxIds.size === 0) return [];
+  if (!manifest && !cid) return [];
+  const allowedTxIds = new Set((manifest?.transactionIds || []).map((id) => String(id)));
+  const pendingOffline = getOfflinePendingTransactions(cid);
 
-  const { data, error } = await supabase
-    .from('transactions')
-    .select('*')
-    .order('created_at', { ascending: false });
+  if (isEffectiveOffline()) {
+    const cached = loadOfflineSnapshot(cid, 'transactions', []);
+    return [...pendingOffline, ...cached];
+  }
+
+  let data = null;
+  let error;
+  try {
+    const res = await supabase
+      .from('transactions')
+      .select('*')
+      .order('created_at', { ascending: false });
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    error = err;
+  }
 
   if (error) {
-    console.error('Gagal mengambil data transaksi:', error.message);
-    return [];
+    const cached = loadOfflineSnapshot(cid, 'transactions', []);
+    return [...pendingOffline, ...cached];
   }
+
   const metaMap = readLocalJson(TX_META_STORAGE_KEY, {});
-  return (data || [])
-    .filter((row) => allowedTxIds.has(String(row.id)))
+  const mapped = (data || [])
+    .filter((row) => {
+      if (allowedTxIds.has(String(row.id))) return true;
+      if (cid && row.company_id && String(row.company_id) === cid) return true;
+      return false;
+    })
     .map((row) => ({
       ...row,
       ...(metaMap[String(row.id)] || {})
     }));
+
+  saveOfflineSnapshot(cid, 'transactions', mapped);
+  return [...pendingOffline, ...mapped];
+}
+
+/**
+ * Sinkronkan seluruh antrean transaksi, stok, dan pengeluaran offline ke Supabase.
+ */
+export async function syncPendingOfflineOperations(companyId) {
+  const cid = String(companyId || getActiveCompanyId() || '').trim();
+  if (!cid) return { syncedCount: 0, failedCount: 0, syncedTransactionIds: [] };
+
+  return flushOfflineQueue(cid, {
+    CREATE_TRANSACTION: async (payload) => {
+      const saved = await saveTransaction(
+        payload.totalAmount,
+        payload.cartItems,
+        payload.tableNumber,
+        payload.paymentMethod,
+        { ...(payload.metadata || {}), _isReplay: true }
+      );
+      return Boolean(
+        Array.isArray(saved) &&
+          saved.length > 0 &&
+          saved[0]?.id &&
+          !String(saved[0].id).startsWith('OFFLINE-') &&
+          !saved[0]?._offlinePending
+      );
+    },
+    UPDATE_INGREDIENT_STOCK: async (payload) => {
+      return updateIngredientStock(payload.id, payload.newStock, payload.nextExpiryDate, {
+        _isReplay: true
+      });
+    },
+    SYNC_INGREDIENT_BATCHES: async (payload) => {
+      return syncIngredientBatchesToDb(payload.ingredientId, payload.batches || [], {
+        _isReplay: true
+      });
+    },
+    UPDATE_PRODUCT_STOCK: async (payload) => {
+      return updateRetailProductStock(payload.productId, payload.newStock, {
+        _isReplay: true
+      });
+    },
+    SYNC_LOCATION_STOCKS: async (payload) => {
+      const res = await syncLocationStocksToDb(
+        payload.stocks || [],
+        payload.targetLocationId || null,
+        { _isReplay: true }
+      );
+      return Boolean(res?.ok);
+    },
+    CREATE_EXPENSE: async (payload) => {
+      const saved = await createExpense(
+        { ...(payload.expensePayload || {}), _isReplay: true },
+        payload.operatorName || 'Admin'
+      );
+      return Boolean(saved && saved._dbConfirmed === true && !saved._offlinePending);
+    }
+  });
 }
 
 export async function registerUser(email, password) {
@@ -2184,6 +2500,14 @@ function mapClientOrderToDb(order) {
   };
 }
 
+function sanitizeOrderForStorage(order) {
+  if (!order || typeof order !== 'object') return order;
+  return {
+    ...order,
+    items: sanitizeCartItemsForStorage(order.items || [])
+  };
+}
+
 export async function fetchOrders({ refreshManifest = false } = {}) {
   const cid = getActiveCompanyId();
   const manifest = refreshManifest
@@ -2203,7 +2527,8 @@ export async function fetchOrders({ refreshManifest = false } = {}) {
         if (cid && row.company_id && String(row.company_id) === String(cid)) return true;
         return false;
       })
-      .map(mapDbOrderToClient);
+      .map(mapDbOrderToClient)
+      .map(sanitizeOrderForStorage);
     writeLocalJson(ORDERS_STORAGE_KEY, mapped);
     return mapped;
   }
@@ -2213,34 +2538,82 @@ export async function fetchOrders({ refreshManifest = false } = {}) {
 }
 
 export async function createOrderRecord(order) {
-  await registerCompanyOrderId(order.id);
-  const local = readLocalJson(ORDERS_STORAGE_KEY, []);
-  const nextLocal = [order, ...local.filter((o) => o.id !== order.id)].slice(0, 100);
+  const safeOrder = sanitizeOrderForStorage(order);
+  await registerCompanyOrderId(safeOrder.id);
+  const local = readLocalJson(ORDERS_STORAGE_KEY, []).map(sanitizeOrderForStorage);
+  const nextLocal = [safeOrder, ...local.filter((o) => o.id !== safeOrder.id)].slice(0, 100);
   writeLocalJson(ORDERS_STORAGE_KEY, nextLocal);
 
   await runOptionalTableWrite('orders', () =>
-    supabase.from('orders').upsert(mapClientOrderToDb(order))
+    supabase.from('orders').upsert(mapClientOrderToDb(safeOrder))
   );
-  return order;
+  return safeOrder;
 }
 
 export async function updateOrderRecord(order) {
-  const local = readLocalJson(ORDERS_STORAGE_KEY, []);
-  const nextLocal = local.map((o) => (o.id === order.id ? order : o));
-  if (!nextLocal.some((o) => o.id === order.id)) {
-    nextLocal.unshift(order);
+  const safeOrder = sanitizeOrderForStorage(order);
+  const local = readLocalJson(ORDERS_STORAGE_KEY, []).map(sanitizeOrderForStorage);
+  const nextLocal = local.map((o) => (o.id === safeOrder.id ? safeOrder : o));
+  if (!nextLocal.some((o) => o.id === safeOrder.id)) {
+    nextLocal.unshift(safeOrder);
   }
   writeLocalJson(ORDERS_STORAGE_KEY, nextLocal.slice(0, 100));
 
   await runOptionalTableWrite('orders', () =>
-    supabase.from('orders').upsert(mapClientOrderToDb(order))
+    supabase.from('orders').upsert(mapClientOrderToDb(safeOrder))
   );
-  return order;
+  return safeOrder;
+}
+
+function mapDbAuditLogToClient(row = {}) {
+  const actorName = row.user_name || 'Admin Operasional';
+  const actorRole = row.role || 'superadmin';
+  return {
+    id: String(row.id || `AUD-${Date.now()}`),
+    userId: row.user_id || 'operator-active',
+    userName: actorName,
+    role: actorRole,
+    cashierName:
+      row.cashier_name || (actorRole === 'kasir' || row.entity_type === 'order' ? actorName : ''),
+    stockerName:
+      row.stocker_name ||
+      (actorRole === 'stocker' || (row.entity_type === 'ingredient' && actorRole !== 'kasir')
+        ? actorName
+        : ''),
+    actionType: row.action_type || 'Manual Adjustment',
+    entityType: row.entity_type || 'ingredient',
+    entityId: row.entity_id ? String(row.entity_id) : '',
+    entityName: row.entity_name || '-',
+    beforeValue: row.before_value !== undefined && row.before_value !== null ? String(row.before_value) : '-',
+    afterValue: row.after_value !== undefined && row.after_value !== null ? String(row.after_value) : '-',
+    deltaLabel: row.delta_label || '',
+    reason: row.reason || '-',
+    outlet: row.outlet || 'Cabang Utama - Makassar',
+    createdAt: row.created_at || new Date().toISOString()
+  };
 }
 
 export async function fetchAuditLogs() {
+  const cid = String(getActiveCompanyId() || '').trim();
   const manifest = getActiveWorkspaceManifest();
-  if (!manifest) return [];
+  if (!manifest && !cid) return [];
+
+  const res = await runOptionalTableRead('audit_logs', () => {
+    let query = supabase
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(250);
+    if (cid) query = query.eq('company_id', cid);
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const mapped = res.data.map(mapDbAuditLogToClient);
+    writeLocalJson(AUDIT_LOGS_STORAGE_KEY, mapped);
+    return mapped;
+  }
+
   return readLocalJson(AUDIT_LOGS_STORAGE_KEY, []);
 }
 
@@ -2274,32 +2647,86 @@ export async function recordAuditLog(entry) {
   const local = readLocalJson(AUDIT_LOGS_STORAGE_KEY, []);
   writeLocalJson(AUDIT_LOGS_STORAGE_KEY, [record, ...local].slice(0, 250));
 
-  await runOptionalTableWrite('audit_logs', () =>
-    supabase.from('audit_logs').insert([
-      {
-        user_id: record.userId,
-        user_name: record.userName,
-        role: record.role,
-        action_type: record.actionType,
-        entity_type: record.entityType,
-        entity_id: record.entityId,
-        entity_name: record.entityName,
-        before_value: record.beforeValue,
-        after_value: record.afterValue,
-        delta_label: record.deltaLabel,
-        reason: record.reason,
-        outlet: record.outlet,
-        created_at: record.createdAt
-      }
-    ])
-  );
+  const cid = String(getActiveCompanyId() || '').trim();
+  const basePayload = {
+    user_id: record.userId,
+    user_name: record.userName,
+    role: record.role,
+    action_type: record.actionType,
+    entity_type: record.entityType,
+    entity_id: record.entityId,
+    entity_name: record.entityName,
+    before_value: record.beforeValue,
+    after_value: record.afterValue,
+    delta_label: record.deltaLabel,
+    reason: record.reason,
+    outlet: record.outlet,
+    created_at: record.createdAt
+  };
+  const extendedPayload = {
+    ...basePayload,
+    ...(cid ? { company_id: cid } : {}),
+    cashier_name: record.cashierName,
+    stocker_name: record.stockerName
+  };
+
+  await runOptionalTableWrite('audit_logs', async () => {
+    const res = await supabase.from('audit_logs').insert([extendedPayload]);
+    if (!res.error) return res;
+    return supabase.from('audit_logs').insert([basePayload]);
+  });
 
   return record;
 }
 
+function mapDbStockMovementToClient(row = {}) {
+  const actorName = row.user_name || 'Admin Operasional';
+  const actorRole = row.role || 'superadmin';
+  const movementType = row.movement_type || 'MANUAL_ADJUSTMENT';
+  return {
+    id: String(row.id || `MOV-${Date.now()}`),
+    ingredientId: row.ingredient_id ? String(row.ingredient_id) : null,
+    ingredientName: row.ingredient_name || 'Bahan Baku',
+    movementType,
+    qtyChange: Number(row.qty_change) || 0,
+    beforeStock: Number(row.before_stock) || 0,
+    afterStock: Number(row.after_stock) || 0,
+    unit: row.unit || 'pcs',
+    costImpact: Number(row.cost_impact) || 0,
+    orderId: row.order_id || null,
+    userId: row.user_id || 'operator-active',
+    userName: actorName,
+    role: actorRole,
+    cashierName:
+      row.cashier_name || (actorRole === 'kasir' || movementType === 'BOM_SALE' ? actorName : ''),
+    stockerName:
+      row.stocker_name || (actorRole === 'stocker' || movementType !== 'BOM_SALE' ? actorName : ''),
+    reason: row.reason || '',
+    createdAt: row.created_at || new Date().toISOString()
+  };
+}
+
 export async function fetchStockMovements() {
+  const cid = String(getActiveCompanyId() || '').trim();
   const manifest = getActiveWorkspaceManifest();
-  if (!manifest) return [];
+  if (!manifest && !cid) return [];
+
+  const res = await runOptionalTableRead('stock_movements', () => {
+    let query = supabase
+      .from('stock_movements')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(250);
+    if (cid) query = query.eq('company_id', cid);
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const mapped = res.data.map(mapDbStockMovementToClient);
+    writeLocalJson(STOCK_MOVEMENTS_STORAGE_KEY, mapped);
+    return mapped;
+  }
+
   return readLocalJson(STOCK_MOVEMENTS_STORAGE_KEY, []);
 }
 
@@ -2334,26 +2761,35 @@ export async function recordStockMovement(entry) {
   const local = readLocalJson(STOCK_MOVEMENTS_STORAGE_KEY, []);
   writeLocalJson(STOCK_MOVEMENTS_STORAGE_KEY, [record, ...local].slice(0, 250));
 
-  await runOptionalTableWrite('stock_movements', () =>
-    supabase.from('stock_movements').insert([
-      {
-        ingredient_id: record.ingredientId,
-        ingredient_name: record.ingredientName,
-        movement_type: record.movementType,
-        qty_change: record.qtyChange,
-        before_stock: record.beforeStock,
-        after_stock: record.afterStock,
-        unit: record.unit,
-        cost_impact: record.costImpact,
-        order_id: record.orderId,
-        user_id: record.userId,
-        user_name: record.userName,
-        role: record.role,
-        reason: record.reason,
-        created_at: record.createdAt
-      }
-    ])
-  );
+  const cid = String(getActiveCompanyId() || '').trim();
+  const basePayload = {
+    ingredient_id: record.ingredientId,
+    ingredient_name: record.ingredientName,
+    movement_type: record.movementType,
+    qty_change: record.qtyChange,
+    before_stock: record.beforeStock,
+    after_stock: record.afterStock,
+    unit: record.unit,
+    cost_impact: record.costImpact,
+    order_id: record.orderId,
+    user_id: record.userId,
+    user_name: record.userName,
+    role: record.role,
+    reason: record.reason,
+    created_at: record.createdAt
+  };
+  const extendedPayload = {
+    ...basePayload,
+    ...(cid ? { company_id: cid } : {}),
+    cashier_name: record.cashierName,
+    stocker_name: record.stockerName
+  };
+
+  await runOptionalTableWrite('stock_movements', async () => {
+    const res = await supabase.from('stock_movements').insert([extendedPayload]);
+    if (!res.error) return res;
+    return supabase.from('stock_movements').insert([basePayload]);
+  });
 
   return record;
 }
@@ -2427,8 +2863,38 @@ export async function deleteSeasonalEvent(eventId) {
 }
 
 export async function fetchDailySalesHistory() {
+  const cid = String(getActiveCompanyId() || '').trim();
   const manifest = getActiveWorkspaceManifest();
-  if (!manifest) return [];
+  if (!manifest && !cid) return [];
+
+  const res = await runOptionalTableRead('daily_sales_history', () => {
+    let query = supabase
+      .from('daily_sales_history')
+      .select('*')
+      .order('sales_date', { ascending: false })
+      .limit(400);
+    if (cid) query = query.eq('company_id', cid);
+    return query;
+  });
+
+  if (res && !res.error && Array.isArray(res.data)) {
+    const mapped = res.data.map((row) => ({
+      salesDate: row.sales_date,
+      menuId: row.menu_id,
+      menuName: row.menu_name,
+      category: row.category || 'Umum',
+      quantitySold: Number(row.quantity_sold) || 0,
+      totalRevenue: Number(row.total_revenue) || 0,
+      estimatedProfit: Number(row.estimated_profit) || 0,
+      transactionsCount: Number(row.transactions_count) || 1,
+      holidayLabel: row.holiday_label || '',
+      isHoliday: Boolean(row.is_holiday),
+      outlet: row.outlet || 'Semua Cabang (Terpusat)'
+    }));
+    writeLocalJson(DAILY_SALES_HISTORY_KEY, mapped);
+    return mapped;
+  }
+
   return readLocalJson(DAILY_SALES_HISTORY_KEY, []);
 }
 
@@ -2437,7 +2903,8 @@ export async function syncDailySalesHistoryEntries(entries = [], outlet = 'Semua
 
   writeLocalJson(DAILY_SALES_HISTORY_KEY, entries.slice(0, 400));
 
-  const payload = entries.slice(0, 200).map((e) => ({
+  const cid = String(getActiveCompanyId() || '').trim();
+  const basePayload = entries.slice(0, 200).map((e) => ({
     sales_date: e.salesDate,
     menu_id: String(e.menuId || e.menuName || '').toLowerCase(),
     menu_name: e.menuName,
@@ -2452,11 +2919,21 @@ export async function syncDailySalesHistoryEntries(entries = [], outlet = 'Semua
     updated_at: new Date().toISOString()
   }));
 
-  await runOptionalTableWrite('daily_sales_history', () =>
-    supabase.from('daily_sales_history').upsert(payload, {
+  const payloadWithCompany = cid
+    ? basePayload.map((row) => ({ ...row, company_id: cid }))
+    : basePayload;
+
+  await runOptionalTableWrite('daily_sales_history', async () => {
+    if (cid) {
+      const res = await supabase.from('daily_sales_history').upsert(payloadWithCompany, {
+        onConflict: 'company_id,sales_date,menu_id'
+      });
+      if (!res.error) return res;
+    }
+    return supabase.from('daily_sales_history').upsert(basePayload, {
       onConflict: 'sales_date,menu_id'
-    })
-  );
+    });
+  });
 }
 
 // --- PENGELUARAN (EXPENSES CRUD & CASHFLOW) ---
@@ -2470,6 +2947,7 @@ function normalizeExpenseRow(row = {}) {
     nominal: Math.max(0, Number(row.nominal) || 0),
     catatan: String(row.catatan || '').trim(),
     outlet: row.outlet || 'Utama',
+    location_id: row.location_id || row.locationId || null,
     created_by: row.created_by || 'Admin',
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || new Date().toISOString()
@@ -2502,7 +2980,7 @@ export async function fetchExpenses() {
 export async function createExpense(expensePayload, operatorName = 'Admin') {
   const companyId = getActiveCompanyId();
   const nowIso = new Date().toISOString();
-  const dbInsertPayload = {
+  const baseInsertPayload = {
     company_id: companyId ? String(companyId) : null,
     tanggal: String(expensePayload?.tanggal || nowIso.slice(0, 10)).slice(0, 10),
     judul_pengeluaran: String(expensePayload?.judul_pengeluaran || '').trim(),
@@ -2514,14 +2992,47 @@ export async function createExpense(expensePayload, operatorName = 'Admin') {
     created_at: nowIso,
     updated_at: nowIso
   };
+  const dbInsertPayload = {
+    ...baseInsertPayload,
+    location_id: expensePayload?.location_id || expensePayload?.locationId || null
+  };
 
   let savedRow = normalizeExpenseRow(dbInsertPayload);
-  const res = await runOptionalTableWrite('expenses', () =>
-    supabase.from('expenses').insert([dbInsertPayload]).select()
-  );
+  if (isEffectiveOffline() && !expensePayload?._isReplay) {
+    savedRow = { ...savedRow, _offlinePending: true };
+    enqueueOfflineOperation(companyId, {
+      type: 'CREATE_EXPENSE',
+      payload: { expensePayload, operatorName },
+      previewRow: savedRow
+    });
+  } else {
+    let res = await runOptionalTableWrite('expenses', () =>
+      supabase.from('expenses').insert([dbInsertPayload]).select()
+    );
+    if (res?.error && !isNetworkOfflineError(res.error)) {
+      res = await runOptionalTableWrite('expenses', () =>
+        supabase.from('expenses').insert([baseInsertPayload]).select()
+      );
+    }
 
-  if (res && !res.error && Array.isArray(res.data) && res.data[0]) {
-    savedRow = normalizeExpenseRow(res.data[0]);
+    if (res && !res.error && Array.isArray(res.data) && res.data[0]) {
+      savedRow = {
+        ...normalizeExpenseRow({
+          ...res.data[0],
+          location_id: res.data[0].location_id || dbInsertPayload.location_id
+        }),
+        _dbConfirmed: true
+      };
+    } else if (expensePayload?._isReplay) {
+      return null;
+    } else if (res?.error && isNetworkOfflineError(res.error)) {
+      savedRow = { ...savedRow, _offlinePending: true };
+      enqueueOfflineOperation(companyId, {
+        type: 'CREATE_EXPENSE',
+        payload: { expensePayload, operatorName },
+        previewRow: savedRow
+      });
+    }
   }
 
   const current = readLocalJson(EXPENSES_STORAGE_KEY, []);
@@ -2738,9 +3249,10 @@ export async function fetchLocationStocks(companyId) {
   return readLocalJson(storageKey, []);
 }
 
-export async function syncLocationStocksToDb(stocks = [], targetLocationId = null) {
+export async function syncLocationStocksToDb(stocks = [], targetLocationId = null, options = {}) {
+  const isReplay = Boolean(options?._isReplay);
   const cid = String(getActiveCompanyId() || stocks[0]?.companyId || '').trim();
-  if (cid) {
+  if (cid && !isReplay) {
     writeLocalJson(`${LOCATION_STOCKS_STORAGE_KEY}:${cid}`, stocks);
   }
   const rowsToWrite = targetLocationId
@@ -2748,6 +3260,18 @@ export async function syncLocationStocksToDb(stocks = [], targetLocationId = nul
     : stocks || [];
   if (!Array.isArray(rowsToWrite) || rowsToWrite.length === 0) {
     return { ok: true, error: null };
+  }
+
+  if (isEffectiveOffline()) {
+    if (isReplay) return { ok: false, error: { message: 'Offline' } };
+    if (cid) {
+      enqueueOfflineOperation(cid, {
+        type: 'SYNC_LOCATION_STOCKS',
+        dedupeKey: `locstocks:${cid}:${targetLocationId || 'all'}`,
+        payload: { stocks: rowsToWrite, targetLocationId: targetLocationId || null }
+      });
+    }
+    return { ok: true, error: null, _offlinePending: true };
   }
 
   const payload = rowsToWrite.map((s) => ({
@@ -2766,10 +3290,39 @@ export async function syncLocationStocksToDb(stocks = [], targetLocationId = nul
     updated_at: s.updatedAt || new Date().toISOString()
   }));
 
-  const res = await runOptionalTableWrite('location_stocks', () =>
-    supabase.from('location_stocks').upsert(payload)
-  );
-  return { ok: !res?.error, error: res?.error || null };
+  if (isReplay) {
+    try {
+      const res = await supabase.from('location_stocks').upsert(payload);
+      return { ok: !res?.error, error: res?.error || null };
+    } catch (err) {
+      return { ok: false, error: err };
+    }
+  }
+
+  let res;
+  try {
+    res = await supabase.from('location_stocks').upsert(payload);
+  } catch (err) {
+    res = { error: err };
+  }
+
+  if (res?.error && isNetworkOfflineError(res.error)) {
+    if (cid) {
+      enqueueOfflineOperation(cid, {
+        type: 'SYNC_LOCATION_STOCKS',
+        dedupeKey: `locstocks:${cid}:${targetLocationId || 'all'}`,
+        payload: { stocks: rowsToWrite, targetLocationId: targetLocationId || null }
+      });
+    }
+    return { ok: true, error: null, _offlinePending: true };
+  }
+
+  if (isMissingTableError(res?.error)) {
+    markTableUnavailable('location_stocks');
+    return { ok: true, error: null };
+  }
+
+  return { ok: Boolean(res && !res.error), error: res?.error || null };
 }
 
 export async function deleteLocationStockFromDb(rowId, remainingStocks = []) {

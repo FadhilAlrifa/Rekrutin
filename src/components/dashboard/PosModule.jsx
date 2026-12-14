@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { evaluateMenuStockStatus, getSmartUpsellRecommendations } from '../../utils/cogsCalculator';
 import { ORDER_CHANNEL_LABELS } from '../../utils/orderStateMachine';
 import { TABLE_STATUS_META } from '../../utils/tableQueueEngine';
@@ -49,6 +49,8 @@ export default function PosModule({
   const [cashModalOpen, setCashModalOpen] = useState(false);
   const [cashReceived, setCashReceived] = useState('');
   const [receiptData, setReceiptData] = useState(null);
+  const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
+  const isSubmittingCheckoutRef = useRef(false);
   const [posView, setPosView] = useState('catalog');
   const [catalogViewMode, setCatalogViewMode] = useState('compact'); // 'compact' (foto ringkas) | 'tiles' (super padat tanpa foto)
   const [orderChannel, setOrderChannel] = useState(
@@ -591,78 +593,97 @@ export default function PosModule({
   };
 
   const finalizeCheckout = async (received = 0, overrideMethod = null) => {
-    const usedMethod = overrideMethod || paymentMethod;
-    const cashierName = currentOperator?.name || 'Kasir Aktif';
+    if (isSubmittingCheckoutRef.current) return;
+    isSubmittingCheckoutRef.current = true;
+    setIsSubmittingCheckout(true);
 
-    if (settlingBillOrder) {
-      const billTotal = Number(settlingBillOrder.totalAmount || 0);
-      await onSettleOpenBill?.(settlingBillOrder, usedMethod);
-      const kembalian = usedMethod === 'cash' ? Math.max(0, received - billTotal) : 0;
+    try {
+      const usedMethod = overrideMethod || paymentMethod;
+      const cashierName = currentOperator?.name || 'Kasir Aktif';
+
+      if (settlingBillOrder) {
+        const targetBill = settlingBillOrder;
+        const billTotal = Number(targetBill.totalAmount || 0);
+        setCashModalOpen(false);
+        setSettlingBillOrder(null);
+
+        await onSettleOpenBill?.(targetBill, usedMethod);
+        const kembalian = usedMethod === 'cash' ? Math.max(0, received - billTotal) : 0;
+
+        setReceiptData({
+          orderNumber: targetBill.orderNumber,
+          cart: [...(targetBill.items || [])],
+          total: billTotal,
+          paymentMethod: usedMethod,
+          cashierName,
+          orderChannelLabel: ORDER_CHANNEL_LABELS[targetBill.orderChannel] || 'Dine-In',
+          outlet: targetBill.tableNumber || 'Open Bill',
+          received: usedMethod === 'cash' ? received : billTotal,
+          change: kembalian,
+          date: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+        });
+
+        setSuccessMsg(true);
+        setTimeout(() => setSuccessMsg(false), 3000);
+        return;
+      }
+
+      if (cart.length === 0) return;
+
+      const cartSnapshot = [...cart];
+      const totalSnapshot = totalPrice;
+      const tableSnapshot = tableLabel.trim();
+
+      // Tutup modal tunai & kosongkan keranjang lebih awal agar respons instan dan anti double-click/spam
+      setCashModalOpen(false);
+      setCart([]);
+      setTableLabel('');
+
+      const baseOutlet =
+        subscriptionPlan === 'enterprise'
+          ? `Kasir (${activeOutlet.replace('Semua Cabang (Terpusat)', 'Cabang Utama - Makassar')})`
+          : isRetailBusiness
+          ? 'Kasir'
+          : isTakeAwayOnlyFnb
+          ? 'Take-Away Counter'
+          : 'Kasir Utama';
+      const sourceLabel = tableSnapshot ? `${tableSnapshot} • ${baseOutlet}` : baseOutlet;
+
+      const placedOrder = onPlaceWorkflowOrder
+        ? await onPlaceWorkflowOrder({
+            items: cartSnapshot,
+            orderChannel: effectiveOrderChannel,
+            paymentFlow: 'pay_first',
+            paymentMethod: usedMethod,
+            tableNumber: sourceLabel
+          })
+        : null;
+
+      if (!onPlaceWorkflowOrder) {
+        await onCheckout(cartSnapshot, sourceLabel, usedMethod);
+      }
+
+      const kembalian = usedMethod === 'cash' ? received - totalSnapshot : 0;
 
       setReceiptData({
-        orderNumber: settlingBillOrder.orderNumber,
-        cart: [...(settlingBillOrder.items || [])],
-        total: billTotal,
+        orderNumber: placedOrder?.orderNumber || `POS-${new Date().getTime().toString().slice(-5)}`,
+        cart: cartSnapshot,
+        total: totalSnapshot,
         paymentMethod: usedMethod,
         cashierName,
-        orderChannelLabel: ORDER_CHANNEL_LABELS[settlingBillOrder.orderChannel] || 'Dine-In',
-        outlet: settlingBillOrder.tableNumber || 'Open Bill',
-        received: usedMethod === 'cash' ? received : billTotal,
+        orderChannelLabel: ORDER_CHANNEL_LABELS[effectiveOrderChannel] || (isTakeAwayOnlyFnb ? 'Take-Away' : 'Dine-In'),
+        outlet: sourceLabel,
+        received: usedMethod === 'cash' ? received : totalSnapshot,
         change: kembalian,
         date: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
       });
 
-      setSettlingBillOrder(null);
-      setCashModalOpen(false);
       setSuccessMsg(true);
       setTimeout(() => setSuccessMsg(false), 3000);
-      return;
+    } finally {
+      isSubmittingCheckoutRef.current = false;
+      setIsSubmittingCheckout(false);
     }
-
-    const baseOutlet =
-      subscriptionPlan === 'enterprise'
-        ? `Kasir (${activeOutlet.replace('Semua Cabang (Terpusat)', 'Cabang Utama - Makassar')})`
-        : isRetailBusiness
-        ? 'Kasir'
-        : isTakeAwayOnlyFnb
-        ? 'Take-Away Counter'
-        : 'Kasir Utama';
-    const sourceLabel = tableLabel.trim() ? `${tableLabel.trim()} • ${baseOutlet}` : baseOutlet;
-
-    const placedOrder = onPlaceWorkflowOrder
-      ? await onPlaceWorkflowOrder({
-          items: cart,
-          orderChannel: effectiveOrderChannel,
-          paymentFlow: 'pay_first',
-          paymentMethod: usedMethod,
-          tableNumber: sourceLabel
-        })
-      : null;
-
-    if (!onPlaceWorkflowOrder) {
-      onCheckout(cart, sourceLabel, usedMethod);
-    }
-
-    const kembalian = usedMethod === 'cash' ? received - totalPrice : 0;
-
-    setReceiptData({
-      orderNumber: placedOrder?.orderNumber || `POS-${new Date().getTime().toString().slice(-5)}`,
-      cart: [...cart],
-      total: totalPrice,
-      paymentMethod: usedMethod,
-      cashierName,
-      orderChannelLabel: ORDER_CHANNEL_LABELS[effectiveOrderChannel] || (isTakeAwayOnlyFnb ? 'Take-Away' : 'Dine-In'),
-      outlet: sourceLabel,
-      received: usedMethod === 'cash' ? received : totalPrice,
-      change: kembalian,
-      date: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
-    });
-
-    setCart([]);
-    setTableLabel('');
-    setCashModalOpen(false);
-    setSuccessMsg(true);
-    setTimeout(() => setSuccessMsg(false), 3000);
   };
 
   const upsellItems = isStarter
@@ -1052,15 +1073,23 @@ export default function PosModule({
                               {prod.name}
                             </h3>
 
-                            {!isAvailable && (
-                              <div
-                                title={missingLabel}
-                                className="bg-red-50 border border-red-200 text-red-700 px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1"
-                              >
-                                <AlertTriangle size={11} className="shrink-0" />
-                                <span className="truncate">{missingLabel}</span>
-                              </div>
-                            )}
+                            <div className="h-4 flex items-center min-w-0">
+                              {!isAvailable ? (
+                                <div
+                                  title={missingLabel}
+                                  className="text-red-600 text-[10px] font-bold flex items-center gap-1 min-w-0"
+                                >
+                                  <AlertTriangle size={10} className="shrink-0" />
+                                  <span className="truncate">{missingLabel}</span>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] font-medium text-zinc-400 truncate">
+                                  {isRetailProd
+                                    ? prod.variantLabel || prod.sku || `Per ${unitSuffix}`
+                                    : '+ Klik kartu untuk Add-on'}
+                                </span>
+                              )}
+                            </div>
 
                             <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-zinc-100">
                               <span className="font-mono font-extrabold text-[#141414] text-xs tabular-nums">
@@ -1189,19 +1218,28 @@ export default function PosModule({
                                       : 'bg-emerald-400'
                                   }`}
                                 />
-                                <span className="truncate">
-                                  {!isAvailable
-                                    ? 'Habis'
-                                    : isLowStock
-                                    ? `Sisa ${maxPortions}${lowHint}`
-                                    : maxPortions >= 999
-                                    ? 'Ada'
-                                    : `${maxPortions} ${
-                                        isRetailProd ? unitSuffix : 'porsi'
-                                      }`}
+                                  <span className="truncate">
+                                    {!isAvailable
+                                      ? 'Habis'
+                                      : isLowStock
+                                      ? `Sisa ${maxPortions}${lowHint}`
+                                      : maxPortions >= 999
+                                      ? 'Ada'
+                                      : `${maxPortions} ${
+                                          isRetailProd ? unitSuffix : 'porsi'
+                                        }`}
+                                  </span>
                                 </span>
-                              </span>
-                            </div>
+                              </div>
+                            {!isAvailable && (
+                              <div
+                                title={missingLabel}
+                                className="absolute inset-x-0 bottom-0 bg-red-600/90 backdrop-blur-[2px] text-white px-2 py-1 text-[10px] font-bold flex items-center gap-1"
+                              >
+                                <AlertTriangle size={10} className="shrink-0" />
+                                <span className="truncate">{missingLabel}</span>
+                              </div>
+                            )}
                           </div>
 
                           <div className="p-2.5 flex flex-col justify-between gap-2 flex-1 bg-white">
@@ -1226,16 +1264,6 @@ export default function PosModule({
                                 {prod.name}
                               </h3>
                             </div>
-
-                            {!isAvailable && (
-                              <div
-                                title={missingLabel}
-                                className="bg-red-50 border border-red-200 text-red-700 px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1"
-                              >
-                                <AlertTriangle size={11} className="shrink-0" />
-                                <span className="truncate">{missingLabel}</span>
-                              </div>
-                            )}
 
                             <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-zinc-100">
                               <span className="font-mono font-extrabold text-[#141414] text-xs sm:text-[13px] tabular-nums">
@@ -1682,7 +1710,7 @@ export default function PosModule({
                 <button
                   type="button"
                   onClick={handleProcessPayment}
-                  disabled={cart.length === 0}
+                  disabled={cart.length === 0 || isSubmittingCheckout}
                   className="w-full bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 disabled:cursor-not-allowed text-[#141414] font-extrabold py-3 rounded-xl text-xs shadow-sm cursor-pointer transition-all active:scale-[0.99] tabular-nums"
                 >
                   {isPayLaterMode
@@ -1905,12 +1933,13 @@ export default function PosModule({
 
               <div className="flex justify-end gap-2.5 pt-2">
                 <button onClick={() => setCashModalOpen(false)} className="w-full px-4 py-2.5 text-xs font-bold text-[#52525B] hover:bg-zinc-100 rounded-xl cursor-pointer transition-colors">Batal</button>
-                <button 
-                  onClick={() => finalizeCheckout(Number(cashReceived), 'cash')} 
-                  disabled={!cashReceived || Number(cashReceived) < activeBillAmount}
+                <button
+                  type="button"
+                  onClick={() => finalizeCheckout(Number(cashReceived), 'cash')}
+                  disabled={isSubmittingCheckout || !cashReceived || Number(cashReceived) < activeBillAmount}
                   className="w-full bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 disabled:cursor-not-allowed text-[#141414] text-xs font-extrabold rounded-xl shadow-sm cursor-pointer transition-all"
                 >
-                  Selesaikan Transaksi
+                  {isSubmittingCheckout ? 'Memproses...' : 'Selesaikan Transaksi'}
                 </button>
               </div>
             </motion.div>

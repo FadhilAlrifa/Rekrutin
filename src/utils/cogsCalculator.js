@@ -528,7 +528,12 @@ export function computeMenuEngineering(
     cogsByProdName[(prod.name || '').toLowerCase().trim()] = info;
   });
 
+  let estimatedFallbackCount = 0;
+
   transactions.forEach((tx) => {
+    if (tx.kitchen_status === 'cancelled_waste' || tx.payment_method === 'refund_waste') {
+      return;
+    }
     const dateKey = tx.created_at
       ? new Date(tx.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })
       : 'Hari Ini';
@@ -550,6 +555,7 @@ export function computeMenuEngineering(
       const price = Number(item.price) || 0;
       const nameKey = (item.name || '').toLowerCase().trim();
       const cogsInfo = cogsByProdId[String(item.id)] || cogsByProdName[nameKey];
+      if (!cogsInfo) estimatedFallbackCount += 1;
       const unitCogs = cogsInfo ? cogsInfo.cogs : Math.round(price * 0.45);
       const itemProfit = (price - unitCogs) * qty;
 
@@ -591,8 +597,8 @@ export function computeMenuEngineering(
   const activeRows = rows.filter((r) => r.qtySold > 0);
   const avgVolume =
     activeRows.length > 0
-      ? activeRows.reduce((s, r) => s + r.qtySold, 0) / rows.length
-      : 1;
+      ? activeRows.reduce((s, r) => s + r.qtySold, 0) / activeRows.length
+      : 0;
   const avgMargin =
     rows.length > 0
       ? Math.max(
@@ -605,7 +611,14 @@ export function computeMenuEngineering(
       : 50;
 
   const classified = rows.map((row) => {
-    const highVolume = row.qtySold >= avgVolume && row.qtySold > 0;
+    if (row.qtySold <= 0) {
+      return {
+        ...row,
+        quadrant: 'unranked'
+      };
+    }
+
+    const highVolume = row.qtySold >= avgVolume;
     const highMargin = row.marginPct >= avgMargin;
 
     let quadrant = 'dogs';
@@ -633,8 +646,10 @@ export function computeMenuEngineering(
       stars: classified.filter((i) => i.quadrant === 'stars').length,
       plowhorses: classified.filter((i) => i.quadrant === 'plowhorses').length,
       puzzles: classified.filter((i) => i.quadrant === 'puzzles').length,
-      dogs: classified.filter((i) => i.quadrant === 'dogs').length
+      dogs: classified.filter((i) => i.quadrant === 'dogs').length,
+      unranked: classified.filter((i) => i.quadrant === 'unranked').length
     },
+    estimatedFallbackCount,
     trendSeries
   };
 }
@@ -654,10 +669,22 @@ export function generateAiInsights({
   const engineering = computeMenuEngineering(products, ingredients, transactions, businessType);
   const items = engineering.items;
 
-  // 1. Analisis Margin
-  const sortedByMargin = [...items].sort((a, b) => b.marginPct - a.marginPct);
-  const topMargin = sortedByMargin[0];
-  const lowestMargin = sortedByMargin[sortedByMargin.length - 1];
+  const unitLabel = businessType === 'retail' ? 'unit' : 'porsi';
+
+  // 1. Analisis Margin — utamakan menu yang benar-benar terjual di cabang/periode terpilih
+  const soldItems = items.filter((r) => r.qtySold > 0);
+  const hasActualSales = soldItems.length > 0;
+  const marginPool = hasActualSales ? soldItems : items;
+  const sortedByTopProfit = [...marginPool].sort((a, b) =>
+    hasActualSales
+      ? b.totalProfit - a.totalProfit || b.marginPct - a.marginPct
+      : b.marginPct - a.marginPct
+  );
+  const sortedByLowestMargin = [...marginPool].sort(
+    (a, b) => a.marginPct - b.marginPct || a.totalProfit - b.totalProfit
+  );
+  const topMargin = sortedByTopProfit[0];
+  const lowestMargin = sortedByLowestMargin[0];
 
   // 2. Analisis Popularitas
   const sortedByVolume = [...items].sort((a, b) => b.qtySold - a.qtySold);
@@ -767,111 +794,124 @@ export function generateAiInsights({
     {
       id: 'margin',
       code: 'Keuntungan Menu',
-      title: 'Rentang Profitabilitas Menu',
-      status: lowestMargin && lowestMargin.marginPct < 30 ? 'critical' : 'healthy',
-      headline: topMargin
-        ? `Margin tertinggi: ${topMargin.name} (${topMargin.marginPct}%)`
-        : 'Belum ada data menu untuk dihitung',
-      detail:
-        topMargin && lowestMargin
-          ? `${topMargin.name} menyumbang laba Rp ${topMargin.unitProfit.toLocaleString('id-ID')}/porsi. Sebaliknya, ${lowestMargin.name} memiliki margin terendah (${lowestMargin.marginPct}% • Rp ${lowestMargin.unitProfit.toLocaleString('id-ID')}/porsi).`
-          : 'Tambahkan menu dan harga bahan baku agar AI dapat memetakan margin keuntungan.',
-      action: lowestMargin && lowestMargin.marginPct < 40 ? `Audit resep atau harga ${lowestMargin.name}` : 'Pertahankan konsistensi takaran BOM'
+      title: hasActualSales ? 'Untung Aktual Penjualan' : 'Belum Ada Transaksi',
+      status: !hasActualSales
+        ? 'neutral'
+        : lowestMargin && lowestMargin.marginPct < 30
+        ? 'critical'
+        : 'healthy',
+      headline: !hasActualSales
+        ? 'Belum ada data penjualan di cabang/periode ini'
+        : `Untung tertinggi terjual: ${topMargin.name} (Rp ${topMargin.totalProfit.toLocaleString('id-ID')})`,
+      detail: !hasActualSales
+        ? 'Lakukan transaksi di Kasir POS atau QR Meja terlebih dahulu agar sistem dapat menampilkan menu yang paling menguntungkan secara aktual di cabang ini.'
+        : soldItems.length > 1 && lowestMargin && lowestMargin.id !== topMargin.id
+        ? `${topMargin.name} terjual ${topMargin.qtySold} ${unitLabel} dengan untung kotor ${topMargin.marginPct}% (Rp ${topMargin.unitProfit.toLocaleString('id-ID')}/${unitLabel}). Dari menu yang terjual di cabang ini, ${lowestMargin.name} punya untung paling tipis (${lowestMargin.marginPct}% • Rp ${lowestMargin.unitProfit.toLocaleString('id-ID')}/${unitLabel}).`
+        : `${topMargin.name} terjual ${topMargin.qtySold} ${unitLabel} dengan total laba kotor Rp ${topMargin.totalProfit.toLocaleString('id-ID')} (${topMargin.marginPct}% per ${unitLabel}).`,
+      action: !hasActualSales
+        ? 'Buka Kasir (POS) untuk mulai mencatat transaksi'
+        : lowestMargin && lowestMargin.marginPct < 40
+        ? `Cek ulang takaran bahan atau harga ${lowestMargin.name}`
+        : 'Pertahankan konsistensi takaran resep harian'
     },
     {
       id: 'popularity',
       code: 'Menu Terlaris',
-      title: 'Pergerakan Volume Penjualan',
+      title: 'Paling Laku & Paling Sepi',
       status: 'neutral',
       headline:
         mostPopular && mostPopular.qtySold > 0
-          ? `Terlaris: ${mostPopular.name} (${mostPopular.qtySold} porsi)`
-          : 'Menunggu riwayat transaksi penjualan',
+          ? `Paling laku: ${mostPopular.name} (${mostPopular.qtySold} ${unitLabel})`
+          : 'Belum ada transaksi penjualan pada periode ini',
       detail:
         mostPopular && leastPopular && mostPopular.qtySold > 0
-          ? `Volume penjualan ${mostPopular.name} mendominasi omzet sebesar Rp ${mostPopular.revenue.toLocaleString('id-ID')}. Menu paling jarang dipesan adalah ${leastPopular.name} (${leastPopular.qtySold} porsi).`
-          : 'Lakukan transaksi di POS Kasir atau QR Self-Order untuk melihat peringkat popularitas menu.',
+          ? `${mostPopular.name} menyumbang omzet Rp ${mostPopular.revenue.toLocaleString('id-ID')}. Menu yang paling jarang dibeli saat ini adalah ${leastPopular.name} (${leastPopular.qtySold} ${unitLabel}).`
+          : 'Begitu ada penjualan di Kasir POS atau QR Meja, peringkat menu terlaris akan tampil otomatis di sini.',
       action:
         leastPopular && leastPopular.qtySold === 0
-          ? `Evaluasi promosi atau bundling untuk ${leastPopular.name}`
-          : 'Pastikan stok bahan menu terlaris selalu di atas buffer minimum'
+          ? `Coba buatkan promo paket untuk ${leastPopular.name}`
+          : 'Pastikan bahan menu terlaris selalu tersedia di gudang'
     },
     {
       id: 'upselling',
       code: 'Peluang Tambahan',
-      title: 'Kandidat Menu Profit Maksimal',
-      status: 'amber',
-      headline:
-        upsellCandidates.length > 0
-          ? `Dorong ${upsellCandidates[0].name} (Margin ${upsellCandidates[0].marginPct}%)`
-          : 'Lengkapi harga bahan untuk membuka target upsell',
-      detail:
-        upsellCandidates.length > 0
-          ? `${upsellCandidates
-              .slice(0, 2)
-              .map((u) => `${u.name} (+Rp ${u.unitProfit.toLocaleString('id-ID')})`)
-              .join(' dan ')} memiliki margin tebal sekaligus stok bahan aman untuk ditawarkan otomatis di layar kasir.`
-          : 'Pastikan minimal satu menu memiliki margin di atas 45% dengan status stok aman.',
-      action: 'Aktif di panel Smart Upsell POS Kasir'
+      title: hasActualSales ? 'Cocok Ditawarkan Kasir' : 'Menunggu Data Penjualan',
+      status: hasActualSales ? 'amber' : 'neutral',
+      headline: !hasActualSales
+        ? 'Belum ada data penjualan untuk saran menu tambahan'
+        : upsellCandidates.length > 0
+        ? `Tawarkan ${upsellCandidates[0].name} (Untung ${upsellCandidates[0].marginPct}%)`
+        : 'Lengkapi harga bahan untuk melihat saran menu tambahan',
+      detail: !hasActualSales
+        ? 'Setelah cabang ini mulai mencatat penjualan, sistem akan otomatis merekomendasikan menu bermargin tebal dengan stok aman untuk ditawarkan kasir.'
+        : upsellCandidates.length > 0
+        ? `${upsellCandidates
+            .slice(0, 2)
+            .map((u) => `${u.name} (+Rp ${u.unitProfit.toLocaleString('id-ID')})`)
+            .join(' dan ')} untungnya besar dan stok bahannya aman, sehingga cocok ditawarkan sebagai menu tambahan saat pelanggan memesan.`
+        : 'Pastikan minimal ada 1 menu dengan keuntungan di atas 45% dan stok bahan aman.',
+      action: hasActualSales
+        ? 'Otomatis muncul sebagai saran di layar Kasir'
+        : 'Mulai transaksi di Kasir (POS)'
     },
     {
       id: 'pricing',
       code: 'Cek Harga Jual',
-      title: 'Deteksi Erosi Margin & Kenaikan Pasar',
+      title: 'Dampak Kenaikan Harga Bahan',
       status: vulnerableMenus.length > 0 || recentHikes.length > 0 ? 'critical' : 'healthy',
       headline:
         vulnerableMenus.length > 0
-          ? `${vulnerableMenus.length} menu di bawah batas margin aman 40%`
+          ? `${vulnerableMenus.length} menu untungnya di bawah batas aman 40%`
           : recentHikes.length > 0
-          ? `Terdeteksi ${recentHikes.length} kenaikan harga bahan baku`
-          : 'Seluruh harga jual berada di zona sehat',
+          ? `Ada ${recentHikes.length} bahan baku yang harganya naik`
+          : 'Semua harga jual masih di batas aman',
       detail:
         vulnerableMenus.length > 0 && recommendedPrice
-          ? `${targetFixMenu.name} saat ini bermargin ${targetFixMenu.marginPct}% (HPP Rp ${targetFixMenu.unitCogs.toLocaleString('id-ID')}). Pertimbangkan penyesuaian harga jual menuju Rp ${recommendedPrice.toLocaleString('id-ID')} untuk memulihkan margin ±55%.`
+          ? `${targetFixMenu.name} saat ini untungnya ${targetFixMenu.marginPct}% (modal bahan Rp ${targetFixMenu.unitCogs.toLocaleString('id-ID')}). Anda bisa mempertimbangkan harga sekitar Rp ${recommendedPrice.toLocaleString('id-ID')} agar untung kembali di kisaran 55%.`
           : recentHikes.length > 0
-          ? `Kenaikan harga terakhir tercatat pada ${recentHikes[0].ingredientName} (+${recentHikes[0].changePct}%). Pantau dampaknya di Menu Engineering.`
-          : 'Belum ada tekanan kenaikan biaya bahan yang menggerus margin di bawah batas aman.',
-      action: vulnerableMenus.length > 0 ? 'Sesuaikan harga jual di Kelola Menu' : 'Pantau tren harga supplier mingguan'
+          ? `Kenaikan harga terakhir terjadi pada ${recentHikes[0].ingredientName} (+${recentHikes[0].changePct}%). Cek dampaknya di Peta Performa Menu.`
+          : 'Belum ada kenaikan harga bahan yang membuat keuntungan menu menipis drastis.',
+      action: vulnerableMenus.length > 0 ? 'Cek harga jual di Daftar Menu & Resep' : 'Pantau perubahan harga beli bahan mingguan'
     },
     {
       id: 'stock',
       code: 'Saran Belanja Stok',
-      title: 'Estimasi Ketahanan Persediaan Gudang',
+      title: 'Perkiraan Ketahanan Gudang',
       status: urgentStock.length > 0 ? 'critical' : 'healthy',
       headline:
         urgentStock.length > 0
-          ? `${urgentStock.length} bahan perlu restock segera`
-          : 'Ketahanan stok gudang aman (> 5 hari)',
+          ? `${urgentStock.length} bahan perlu segera dibeli ulang`
+          : 'Stok gudang masih aman (> 5 hari)',
       detail:
         urgentStock.length > 0
-          ? `Prioritas restock: ${urgentStock
+          ? `Prioritas belanja: ${urgentStock
               .slice(0, 2)
               .map((u) => `${u.name} (sisa ${u.stock} ${u.unit}, saran beli +${u.suggestedRestock} ${u.unit})`)
               .join('; ')}.`
           : restockPredictions.length > 0
-          ? `Laju pemakaian rata-rata harian masih tertutup aman oleh sisa stok saat ini pada ${restockPredictions.length} bahan baku.`
-          : 'Belum ada bahan baku terdaftar di gudang.',
-      action: urgentStock.length > 0 ? 'Catat barang masuk di Stok & BOM Gudang' : 'Stok siap melayani proyeksi penjualan 7 hari'
+          ? `Sisa stok saat ini masih cukup untuk menutup pemakaian harian pada ${restockPredictions.length} bahan.`
+          : 'Belum ada bahan baku yang tercatat di gudang.',
+      action: urgentStock.length > 0 ? 'Catat barang masuk di Stok Bahan Gudang' : 'Stok cukup untuk kebutuhan 7 hari ke depan'
     },
     ...(seasonalForecast
       ? [
           {
             id: 'seasonal',
-            code: 'Perkiraan Hari Besar',
-            title: `Proyeksi Periode: ${seasonalForecast.selectedEvent?.name || 'Baseline'}`,
+            code: 'Persiapan Hari Besar',
+            title: `Menjelang ${seasonalForecast.selectedEvent?.name || 'Hari Besar'}`,
             status: seasonalForecast.summary?.raiseBufferCount > 0 ? 'amber' : 'healthy',
             headline:
               seasonalForecast.summary?.raiseBufferCount > 0
-                ? `${seasonalForecast.summary.raiseBufferCount} bahan perlu kenaikan buffer (+${seasonalForecast.liftPct}% lift)`
-                : `Stok siap menghadapi ${seasonalForecast.selectedEvent?.name || 'periode mendatang'}`,
+                ? `${seasonalForecast.summary.raiseBufferCount} bahan perlu disiapkan ekstra (+${seasonalForecast.liftPct}%)`
+                : `Stok siap menghadapi ${seasonalForecast.selectedEvent?.name || 'periode ramai'}`,
             detail:
               seasonalForecast.ingredientForecasts?.length > 0
-                ? `Proyeksi ${seasonalForecast.horizonDays} hari ke depan merekomendasikan penyesuaian buffer pada ${seasonalForecast.ingredientForecasts
+                ? `Perkiraan ${seasonalForecast.horizonDays} hari ke depan membutuhkan tambahan stok pada ${seasonalForecast.ingredientForecasts
                     .slice(0, 2)
-                    .map((f) => `${f.name} (butuh ~${f.projectedNeed} ${f.unit}, buffer saran ${f.recommendedBuffer} ${f.unit})`)
+                    .map((f) => `${f.name} (butuh ~${f.projectedNeed} ${f.unit}, stok min ${f.recommendedBuffer} ${f.unit})`)
                     .join(' dan ')}.`
-                : 'Tambahkan bahan baku untuk melihat proyeksi stok musiman.',
-            action: 'Buka tab Seasonal & Forecast untuk rencana restock'
+                : 'Tambahkan bahan baku di gudang untuk melihat perkiraan kebutuhan hari besar.',
+            action: 'Buka Jadwal Musiman & Stok'
           }
         ]
       : [])

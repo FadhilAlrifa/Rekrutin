@@ -4,7 +4,12 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import { Check, X, Award } from 'lucide-react';
-import { SUBSCRIPTION_PLANS } from '../../data/subscriptionPlans';
+import {
+  SUBSCRIPTION_PLANS,
+  FREE_TRIAL_DAYS,
+  formatRupiah,
+  getSubscriptionPlanPrice
+} from '../../data/subscriptionPlans';
 import MaskedWords from './MaskedWords';
 import {
   animateMaskedWordsOnScroll,
@@ -18,12 +23,6 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
   const sectionRef = useRef(null);
   const headingRef = useRef(null);
   const [billingCycle, setBillingCycle] = useState('monthly');
-
-  const annualPrices = {
-    starter: 'Rp63.000',
-    pro: 'Rp119.000',
-    enterprise: 'Rp239.000'
-  };
 
   useGSAP(
     () => {
@@ -72,7 +71,7 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
 
           <div className="pricing-sub-reveal lg:col-span-5 flex flex-col lg:items-end gap-4 gpu-accelerated">
             <p className="text-[#52525B] font-medium text-sm lg:text-right">
-              Mulai dari satu kasir sampai kelola stok resep dan banyak cabang sekaligus.
+              Mulai gratis dengan <strong>uji coba {FREE_TRIAL_DAYS} hari fitur Pro</strong>, lalu lanjutkan paket bulanan atau tahunan sesuai kebutuhan usaha.
             </p>
 
             {/* Billing Cycle Switcher */}
@@ -110,7 +109,7 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
                 )}
                 <span className="relative z-10">Tahunan</span>
                 <span className="relative z-10 font-mono bg-[#F59E0B] text-[#141414] text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  -20%
+                  Hemat 2 Bln
                 </span>
               </button>
             </div>
@@ -121,7 +120,10 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
         <div className="pricing-grid-trigger grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
           {SUBSCRIPTION_PLANS.map((plan) => {
             const Icon = plan.icon;
-            const displayPrice = billingCycle === 'annual' ? annualPrices[plan.id] : plan.price;
+            const annualPricing = getSubscriptionPlanPrice(plan.id, 'yearly');
+            const displayPrice =
+              billingCycle === 'annual' ? formatRupiah(annualPricing.totalAmount) : plan.price;
+            const displayPeriod = billingCycle === 'annual' ? '/ tahun' : plan.period;
 
             return (
               <div
@@ -183,12 +185,13 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
                           {displayPrice}
                         </motion.span>
                       </AnimatePresence>
-                      <span className="text-xs font-mono text-[#52525B]">{plan.period}</span>
+                      <span className="text-xs font-mono text-[#52525B]">{displayPeriod}</span>
                     </div>
 
                     {billingCycle === 'annual' && (
                       <p className="font-mono text-[11px] font-bold text-emerald-700 mt-1.5">
-                        Hemat 20% dari {plan.price}
+                        Setara {formatRupiah(annualPricing.monthlyEquivalent)}/bln • Hemat{' '}
+                        {formatRupiah(annualPricing.savingsAmount)}
                       </p>
                     )}
 

@@ -12,11 +12,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   CalendarClock,
-  History
+  History,
+  Store
 } from 'lucide-react';
 import {
   fetchTransactions,
-  fetchDailySalesHistory,
   createSeasonalEvent,
   deleteSeasonalEvent
 } from '../../../services/stockoService';
@@ -26,9 +26,24 @@ import {
   computeSeasonalDemandForecast,
   getUpcomingHolidayReminders
 } from '../../../utils/seasonalForecasting';
-import DailySalesHistoryPanel from './DailySalesHistoryPanel';
+import {
+  isAllBranchesScope,
+  matchesEnterpriseLocation
+} from '../../../utils/enterpriseFinance';
+
+const GRANULARITY_LABELS = {
+  daily: 'Harian',
+  weekly: 'Mingguan',
+  monthly: 'Bulanan',
+  yearly: 'Tahunan'
+};
 
 export default function SeasonalAnalyticsModule({
+  subscriptionPlan = 'pro',
+  userRole = 'superadmin',
+  activeOutlet = 'Semua Cabang (Terpusat)',
+  onChangeActiveOutlet,
+  enterpriseLocations = [],
   products = [],
   ingredients = [],
   stockMovements = [],
@@ -39,16 +54,15 @@ export default function SeasonalAnalyticsModule({
   onOpenHolidayReminder,
   businessType = 'fnb',
   isSimulationMode = false,
-  externalTransactions = [],
-  externalDailyRows = []
+  externalTransactions = []
 }) {
-  const [isLoading, setIsLoading] = useState(true);
-  const [transactions, setTransactions] = useState([]);
-  const [persistedDailyRows, setPersistedDailyRows] = useState([]);
+  const [isLoading, setIsLoading] = useState(!isSimulationMode);
+  const [fetchedTransactions, setFetchedTransactions] = useState([]);
   const [granularity, setGranularity] = useState('daily'); // 'daily' | 'weekly' | 'monthly' | 'yearly'
   const [selectedEventId, setSelectedEventId] = useState(seasonalEvents[0]?.id || 'EVT-RAMADAN');
   const [horizonDays, setHorizonDays] = useState(14);
   const [seasonMode, setSeasonMode] = useState('peak'); // 'peak' | 'normal' | 'low'
+  const [manualDailyTarget, setManualDailyTarget] = useState('');
 
   const [showAddEvent, setShowAddEvent] = useState(false);
   const [newEvent, setNewEvent] = useState(() => ({
@@ -61,41 +75,88 @@ export default function SeasonalAnalyticsModule({
   }));
 
   useEffect(() => {
+    if (isSimulationMode) return undefined;
     let active = true;
-    if (isSimulationMode) {
-      setTransactions(Array.isArray(externalTransactions) ? externalTransactions : []);
-      setPersistedDailyRows(Array.isArray(externalDailyRows) ? externalDailyRows : []);
-      setIsLoading(false);
-      return () => {
-        active = false;
-      };
-    }
-    Promise.all([fetchTransactions(), fetchDailySalesHistory()]).then(([txData, dailyRows]) => {
+    fetchTransactions().then((txData) => {
       if (active) {
-        setTransactions(txData || []);
-        setPersistedDailyRows(Array.isArray(dailyRows) ? dailyRows : []);
+        setFetchedTransactions(txData || []);
         setIsLoading(false);
       }
     });
     return () => {
       active = false;
     };
-  }, [isSimulationMode, externalTransactions, externalDailyRows]);
+  }, [isSimulationMode]);
+
+  const rawTransactions = useMemo(
+    () =>
+      isSimulationMode
+        ? Array.isArray(externalTransactions)
+          ? externalTransactions
+          : []
+        : fetchedTransactions,
+    [isSimulationMode, externalTransactions, fetchedTransactions]
+  );
+
+  const effectiveActiveOutlet = useMemo(() => {
+    if (subscriptionPlan !== 'enterprise') return activeOutlet;
+    if (userRole === 'finance') {
+      const assignedLoc =
+        enterpriseLocations.find(
+          (l) =>
+            l.type === 'outlet' &&
+            String(l.name || '').trim().toLowerCase() ===
+              String(activeOutlet || '').trim().toLowerCase()
+        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+      return assignedLoc?.name || activeOutlet;
+    }
+    return activeOutlet;
+  }, [subscriptionPlan, userRole, activeOutlet, enterpriseLocations]);
+
+  const isEnterpriseScoped =
+    subscriptionPlan === 'enterprise' && !isAllBranchesScope(effectiveActiveOutlet);
+
+  const transactions = useMemo(() => {
+    if (!isEnterpriseScoped) return rawTransactions;
+    return rawTransactions.filter((tx) =>
+      matchesEnterpriseLocation(tx, effectiveActiveOutlet, enterpriseLocations)
+    );
+  }, [rawTransactions, isEnterpriseScoped, effectiveActiveOutlet, enterpriseLocations]);
+
+  const scopedStockMovements = useMemo(() => {
+    if (!isEnterpriseScoped) return stockMovements;
+    return (stockMovements || []).filter((mv) => {
+      if (!mv?.outlet && !mv?.outlet_name && !mv?.location_id && !mv?.locationId) return false;
+      return matchesEnterpriseLocation(mv, effectiveActiveOutlet, enterpriseLocations);
+    });
+  }, [stockMovements, isEnterpriseScoped, effectiveActiveOutlet, enterpriseLocations]);
+
+  const avgMenuPrice = useMemo(() => {
+    const priced = (products || []).filter((p) => Number(p?.price) > 0);
+    if (priced.length === 0) return 25000;
+    return Math.round(priced.reduce((sum, p) => sum + Number(p.price), 0) / priced.length);
+  }, [products]);
+
+  const parsedDailyTarget = Math.max(0, Number(manualDailyTarget) || 0);
 
   const periodData = useMemo(
-    () => aggregatePeriodAnalytics(transactions, stockMovements, granularity, products, ingredients),
-    [transactions, stockMovements, granularity, products, ingredients]
+    () =>
+      aggregatePeriodAnalytics(transactions, scopedStockMovements, granularity, products, ingredients),
+    [transactions, scopedStockMovements, granularity, products, ingredients]
   );
 
   const seasonalComparisons = useMemo(() => {
-    const comparisons = analyzeSeasonalPerformance(transactions, seasonalEvents);
+    const comparisons = analyzeSeasonalPerformance(transactions, seasonalEvents, {
+      manualDailyPortions: parsedDailyTarget,
+      avgMenuPrice
+    });
     const { allEventsWithStatus } = getUpcomingHolidayReminders(seasonalEvents);
     const statusMap = new Map(allEventsWithStatus.map((e) => [String(e.id), e]));
     return comparisons.map((c) => ({
       ...c,
       reminderMeta: statusMap.get(String(c.id)) || null
     }));
-  }, [transactions, seasonalEvents]);
+  }, [transactions, seasonalEvents, parsedDailyTarget, avgMenuPrice]);
 
   const forecast = useMemo(
     () =>
@@ -103,21 +164,23 @@ export default function SeasonalAnalyticsModule({
         ingredients,
         products,
         transactions,
-        stockMovements,
+        scopedStockMovements,
         seasonalEvents,
         selectedEventId,
         horizonDays,
-        seasonMode
+        seasonMode,
+        parsedDailyTarget
       ),
     [
       ingredients,
       products,
       transactions,
-      stockMovements,
+      scopedStockMovements,
       seasonalEvents,
       selectedEventId,
       horizonDays,
-      seasonMode
+      seasonMode,
+      parsedDailyTarget
     ]
   );
 
@@ -194,29 +257,117 @@ export default function SeasonalAnalyticsModule({
           <p className="text-[#52525B] text-xs sm:text-[13px] font-medium mt-1">
             Lihat riwayat penjualan harian sampai tahunan, tandai momen hari besar, dan perkirakan stok bahan yang perlu disiapkan.
           </p>
+          {subscriptionPlan === 'enterprise' && (
+            <span className="mt-2 inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] font-mono text-[10px] font-bold">
+              {userRole === 'finance'
+                ? `Cabang Tugas: ${effectiveActiveOutlet}`
+                : `Lokasi: ${effectiveActiveOutlet}`}
+            </span>
+          )}
         </div>
 
-        {/* Multi-Period Selector */}
-        <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl shrink-0 overflow-x-auto hide-scrollbar w-fit max-w-full">
-          {[
-            { id: 'daily', label: 'Harian' },
-            { id: 'weekly', label: 'Mingguan' },
-            { id: 'monthly', label: 'Bulanan' },
-            { id: 'yearly', label: 'Tahunan' }
-          ].map((g) => (
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {subscriptionPlan === 'enterprise' &&
+            userRole === 'superadmin' &&
+            enterpriseLocations.length > 0 &&
+            onChangeActiveOutlet && (
+              <div className="flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm">
+                <Store size={14} className="text-[#D97706] shrink-0" />
+                <select
+                  aria-label="Pilih cabang jadwal musiman"
+                  value={
+                    isAllBranchesScope(effectiveActiveOutlet)
+                      ? 'Semua Cabang (Terpusat)'
+                      : enterpriseLocations.some((l) => l.name === effectiveActiveOutlet)
+                      ? effectiveActiveOutlet
+                      : 'Semua Cabang (Terpusat)'
+                  }
+                  onChange={(e) => onChangeActiveOutlet(e.target.value)}
+                  className="bg-transparent text-xs font-extrabold text-[#141414] cursor-pointer focus:outline-none"
+                >
+                  <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
+                  {enterpriseLocations.map((loc) => (
+                    <option key={loc.id} value={loc.name}>
+                      {loc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+          {/* Multi-Period Selector */}
+          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl shrink-0 overflow-x-auto hide-scrollbar w-fit max-w-full">
+            {[
+              { id: 'daily', label: 'Harian' },
+              { id: 'weekly', label: 'Mingguan' },
+              { id: 'monthly', label: 'Bulanan' },
+              { id: 'yearly', label: 'Tahunan' }
+            ].map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGranularity(g.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                  granularity === g.id
+                    ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
+                    : 'text-[#52525B] hover:text-[#141414]'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Mode Estimasi Awal untuk Toko Baru / Simulasi Target Harian */}
+      <div className="bg-[#FEF3C7]/45 border border-[#FDE68A] rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#141414] text-[#F59E0B]">
+              {forecast.isNewStoreEstimate ? 'Mode Estimasi Toko Baru' : 'Berbasis Riwayat Toko'}
+            </span>
+            <span className="text-[11px] font-bold text-[#B45309]">
+              {parsedDailyTarget > 0
+                ? `Menggunakan target manual ${parsedDailyTarget} ${businessType === 'retail' ? 'unit' : 'porsi'}/hari`
+                : forecast.validTxCount < 5
+                ? 'Belum ada data tahun lalu — perkiraan dihitung dari target awal'
+                : `Dihitung dari ${forecast.validTxCount} transaksi pada ${forecast.observationDays} hari aktif`}
+            </span>
+          </div>
+          <p className="text-xs text-[#52525B] font-medium leading-relaxed">
+            {forecast.validTxCount < 5
+              ? 'Karena usaha masih baru dan belum punya data tahun lalu, masukkan perkiraan target penjualan harian di samping agar sistem bisa menghitung kebutuhan belanja bahan saat hari besar.'
+              : 'Anda juga bisa mengisi target penjualan harian di samping untuk menyimulasikan persiapan stok jika ada promo atau lonjakan pengunjung.'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 bg-white border border-[#FDE68A] rounded-xl px-3.5 py-2 shrink-0">
+          <label
+            htmlFor="manual-daily-target"
+            className="text-[11px] font-bold text-[#141414] whitespace-nowrap"
+          >
+            Target {businessType === 'retail' ? 'Unit' : 'Porsi'} / Hari:
+          </label>
+          <input
+            id="manual-daily-target"
+            type="number"
+            min="0"
+            max="5000"
+            placeholder="Auto"
+            value={manualDailyTarget}
+            onChange={(e) => setManualDailyTarget(e.target.value)}
+            className="w-20 bg-[#FAFAFA] border border-zinc-200 rounded-lg px-2.5 py-1 text-xs font-mono font-extrabold text-[#141414] focus:outline-none focus:border-[#F59E0B]"
+          />
+          {manualDailyTarget !== '' && (
             <button
-              key={g.id}
               type="button"
-              onClick={() => setGranularity(g.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                granularity === g.id
-                  ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
-                  : 'text-[#52525B] hover:text-[#141414]'
-              }`}
+              onClick={() => setManualDailyTarget('')}
+              className="text-[10px] font-bold text-[#52525B] hover:text-[#141414] cursor-pointer"
             >
-              {g.label}
+              Reset
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -224,13 +375,13 @@ export default function SeasonalAnalyticsModule({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-            Total Omzet Bersih ({granularity.toUpperCase()})
+            Total Omzet ({GRANULARITY_LABELS[granularity] || 'Harian'})
           </p>
           <p className="text-2xl font-extrabold font-mono text-[#141414] mt-1.5">
             Rp {periodData.totals.revenue.toLocaleString('id-ID')}
           </p>
           <p className="text-[11px] text-[#52525B] font-medium mt-1">
-            {periodData.totals.orders} transaksi valid ({periodData.totals.itemsSold} porsi)
+            {periodData.totals.orders} transaksi ({periodData.totals.itemsSold} {businessType === 'retail' ? 'unit' : 'porsi'})
           </p>
         </div>
 
@@ -242,31 +393,31 @@ export default function SeasonalAnalyticsModule({
             {periodData.totals.stockOutQty} <span className="text-xs font-bold text-[#52525B]">unit</span>
           </p>
           <p className="text-[11px] text-[#52525B] font-medium mt-1">
-            Masuk/Restock: +{periodData.totals.stockInQty} unit
+            Masuk/Belanja: +{periodData.totals.stockInQty} unit
           </p>
         </div>
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-            Persiapan Stok Event
+            Bahan Perlu Disiapkan
           </p>
           <p className="text-2xl font-extrabold font-mono text-[#B45309] mt-1.5">
             {forecast.summary.raiseBufferCount} Bahan
           </p>
           <p className="text-[11px] text-[#52525B] font-medium mt-1">
-            Buffer tetap berbasis riwayat • Belanja: Rp {forecast.summary.priorityRestockCost.toLocaleString('id-ID')}
+            Estimasi belanja: Rp {forecast.summary.priorityRestockCost.toLocaleString('id-ID')}
           </p>
         </div>
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-            Kerugian Waste Pasca-Proses
+            Kerugian Bahan Terbuang
           </p>
           <p className="text-2xl font-extrabold font-mono text-red-600 mt-1.5">
             Rp {periodData.totals.wasteCost.toLocaleString('id-ID')}
           </p>
           <p className="text-[11px] text-[#52525B] font-medium mt-1">
-            Tercatat dari pembatalan pasca-produksi
+            Tercatat dari pembatalan pesanan di dapur
           </p>
         </div>
       </div>
@@ -316,7 +467,7 @@ export default function SeasonalAnalyticsModule({
                       {bar.label}
                     </p>
                     <p className="font-mono text-[9px] text-[#52525B]">
-                      {bar.orders} ord
+                      {bar.orders} nota
                     </p>
                   </div>
                 </div>
@@ -332,10 +483,10 @@ export default function SeasonalAnalyticsModule({
           <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
             <div>
               <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
-                <CalendarRange size={16} className="text-[#D97706]" /> Kalender Event Musiman
+                <CalendarRange size={16} className="text-[#D97706]" /> Kalender Hari Besar &amp; Promo
               </h2>
               <p className="text-[11px] text-[#52525B] font-medium">
-                Tandai periode musiman untuk mengukur Seasonal Lift %.
+                Tandai momen ramai untuk memperkirakan lonjakan penjualan.
               </p>
             </div>
             <button
@@ -406,7 +557,7 @@ export default function SeasonalAnalyticsModule({
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-[#52525B] mb-1">
-                    Estimasi Lift (%)
+                    Perkiraan Kenaikan (%)
                   </label>
                   <input
                     type="number"
@@ -473,23 +624,23 @@ export default function SeasonalAnalyticsModule({
                           ) : (
                             <ArrowDownRight size={10} />
                           )}
-                          {evt.effectiveLiftPct >= 0 ? `+${evt.effectiveLiftPct}%` : `${evt.effectiveLiftPct}%`} Lift
+                          {evt.effectiveLiftPct >= 0 ? `+${evt.effectiveLiftPct}%` : `${evt.effectiveLiftPct}%`}
                         </span>
                       </div>
                       <p className="font-mono text-[10px] text-[#52525B] mt-1">
                         {evt.startDate} s.d. {evt.endDate}
                         {evt.reminderMeta?.triggerDateIso && !evt.reminderMeta.isReminderActive && evt.reminderMeta.daysUntilStart > 14
-                          ? ` • Reminder H-14 mulai ${evt.reminderMeta.triggerDateIso}`
+                          ? ` • Pengingat H-14 mulai ${evt.reminderMeta.triggerDateIso}`
                           : ''}
                       </p>
                       <p className="text-[11px] text-[#52525B] mt-1">
-                        Baseline: Rp {evt.baselineDailyRevenue.toLocaleString('id-ID')}/hr →{' '}
+                        Hari Biasa: Rp {evt.baselineDailyRevenue.toLocaleString('id-ID')}/hr →{' '}
                         <span className="font-bold text-[#141414]">
                           Rp {evt.projectedDailyRevenue.toLocaleString('id-ID')}/hr
                         </span>
-                        {evt.hasActualData ? ' (Aktual)' : ' (Proyeksi)'}
+                        {evt.hasActualData ? ' (Aktual)' : evt.isEstimatedBaseline ? ' (Estimasi Awal)' : ' (Perkiraan)'}
                       </p>
-                      {onOpenHolidayReminder && (
+                      {onOpenHolidayReminder && evt.hasActualData && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -498,7 +649,7 @@ export default function SeasonalAnalyticsModule({
                           }}
                           className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[10px] font-bold text-[#141414] cursor-pointer transition-colors"
                         >
-                          <History size={11} className="text-[#D97706]" /> Referensi Pembelian Tahun Lalu
+                          <History size={11} className="text-[#D97706]" /> Lihat Catatan Pembelian Sebelumnya
                         </button>
                       )}
                     </div>
@@ -525,16 +676,16 @@ export default function SeasonalAnalyticsModule({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 pb-3.5">
             <div>
               <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
-                <Package size={16} className="text-[#D97706]" /> Proyeksi Kebutuhan Stok (Demand Forecast)
+                <Package size={16} className="text-[#D97706]" /> Perkiraan Kebutuhan Stok
               </h2>
               <p className="text-[11px] text-[#52525B] font-medium">
                 Skenario:{' '}
                 <span className="font-bold text-[#141414]">
                   {seasonMode === 'peak'
-                    ? `${forecast.selectedEvent?.name || 'Event Musiman'} (+${forecast.liftPct}%)`
+                    ? `${forecast.selectedEvent?.name || 'Hari Besar'} (+${forecast.liftPct}%)`
                     : seasonMode === 'low'
-                    ? 'Low Season (-20%)'
-                    : 'Hari Normal Baseline (0%)'}
+                    ? 'Hari Sepi (-20%)'
+                    : 'Hari Biasa (0%)'}
                 </span>
               </p>
             </div>
@@ -545,9 +696,9 @@ export default function SeasonalAnalyticsModule({
                 onChange={(e) => setSeasonMode(e.target.value)}
                 className="bg-[#FAFAFA] border border-zinc-200 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-[#141414] cursor-pointer"
               >
-                <option value="peak">Musim Ramai (Event)</option>
-                <option value="normal">Baseline Normal</option>
-                <option value="low">Low-Season (-20%)</option>
+                <option value="peak">Musim Ramai (Hari Besar)</option>
+                <option value="normal">Hari Biasa</option>
+                <option value="low">Hari Sepi (-20%)</option>
               </select>
 
               <select
@@ -555,9 +706,9 @@ export default function SeasonalAnalyticsModule({
                 onChange={(e) => setHorizonDays(Number(e.target.value))}
                 className="bg-[#FAFAFA] border border-zinc-200 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-[#141414] cursor-pointer"
               >
-                <option value={7}>Horizon 7 Hari</option>
-                <option value={14}>Horizon 14 Hari</option>
-                <option value={30}>Horizon 30 Hari</option>
+                <option value={7}>Perkiraan 7 Hari</option>
+                <option value={14}>Perkiraan 14 Hari</option>
+                <option value={30}>Perkiraan 30 Hari</option>
               </select>
             </div>
           </div>
@@ -568,15 +719,15 @@ export default function SeasonalAnalyticsModule({
                 <tr className="border-b border-zinc-200 font-mono text-[10px] font-bold uppercase text-[#52525B] sticky top-0 bg-white">
                   <th className="py-2.5 px-2">Bahan Baku</th>
                   <th className="py-2.5 px-2">Stok / Min</th>
-                  <th className="py-2.5 px-2">Kebutuhan {horizonDays}h</th>
-                  <th className="py-2.5 px-2">Buffer Historis</th>
-                  <th className="py-2.5 px-2">Rekomendasi Aksi</th>
+                  <th className="py-2.5 px-2">Kebutuhan {horizonDays} Hari</th>
+                  <th className="py-2.5 px-2">Stok Aman Min</th>
+                  <th className="py-2.5 px-2">Saran Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 text-xs">
                 {forecast.ingredientForecasts.map((item) => {
-                  const isRaise = item.bufferAction === 'Siapkan Restock (Buffer Tetap)';
-                  const isLow = item.bufferAction === 'Pantau Stok (Low-Season)';
+                  const isRaise = item.bufferAction === 'Siapkan Belanja Stok';
+                  const isLow = item.bufferAction === 'Pantau Stok (Hari Sepi)';
                   return (
                     <tr key={item.ingredientId} className="hover:bg-[#FAFAFA]">
                       <td className="py-3 px-2 font-bold text-[#141414]">
@@ -648,23 +799,12 @@ export default function SeasonalAnalyticsModule({
                 onClick={() => onNavigateTab('inventory')}
                 className="px-4 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-bold shrink-0 cursor-pointer transition-colors"
               >
-                Kelola Buffer Gudang
+                Buka Stok Gudang
               </button>
             )}
           </div>
         </div>
       </div>
-
-      {/* Riwayat Penjualan Harian & Kuota Menu Favorit untuk Acuan Persiapan Event */}
-      <DailySalesHistoryPanel
-        transactions={transactions}
-        products={products}
-        ingredients={ingredients}
-        seasonalEvents={seasonalEvents}
-        persistedDailyRows={persistedDailyRows}
-        businessType={businessType}
-        compactTitle
-      />
     </div>
   );
 }

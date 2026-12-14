@@ -353,6 +353,8 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           kitchen_status: 'served',
           cashier_name: 'Kasir Simulasi',
           created_at: hoursAgoIso(1.5),
+          outlet_name: 'Cabang Utama - Makassar',
+          location_id: 'LOC-OUT-1-SIM-ENT',
           items: [
             { id: 'SIM-RTL-6', name: 'Minyak Goreng Pouch 1L', price: 19000, qty: 2, category: 'Sembako & Kebutuhan' },
             { id: 'SIM-RTL-4', name: 'Keripik Kentang Original 68g', price: 12000, qty: 1, category: 'Makanan Ringan' },
@@ -369,7 +371,9 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Bandung',
+          outlet_name: 'Cabang 2 - Bandung',
+          location_id: 'LOC-OUT-2-SIM-ENT',
           created_at: hoursAgoIso(4),
           items: [
             { id: 'SIM-RTL-5', name: 'Roti Tawar Kupas 400g', price: 16500, qty: 1, category: 'Makanan Ringan' },
@@ -386,7 +390,9 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Makassar',
+          outlet_name: 'Cabang Utama - Makassar',
+          location_id: 'LOC-OUT-1-SIM-ENT',
           created_at: hoursAgoIso(26),
           items: [
             { id: 'SIM-RTL-6', name: 'Minyak Goreng Pouch 1L', price: 19000, qty: 3, category: 'Sembako & Kebutuhan' },
@@ -403,7 +409,9 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Jakarta',
+          outlet_name: 'Cabang 3 - Jakarta',
+          location_id: 'LOC-OUT-3-SIM-ENT',
           created_at: hoursAgoIso(72),
           items: [
             { id: 'SIM-RTL-5', name: 'Roti Tawar Kupas 400g', price: 16500, qty: 2, category: 'Makanan Ringan' },
@@ -422,7 +430,9 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Makassar',
+          outlet_name: 'Cabang Utama - Makassar',
+          location_id: 'LOC-OUT-1-SIM-ENT',
           created_at: hoursAgoIso(1.2),
           items: [
             { id: 'SIM-FNB-1', name: 'Kopi Susu Gula Aren', price: 22000, qty: 2, category: 'Minuman' },
@@ -431,18 +441,20 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
         },
         {
           id: 'SIM-TX-FNB-2',
-          total_amount: 76000,
+          total_amount: 94000,
           table_number: 'Meja 02',
           payment_method: 'cash',
           order_channel: 'dine_in',
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Jakarta',
+          outlet_name: 'Cabang 3 - Jakarta',
+          location_id: 'LOC-OUT-3-SIM-ENT',
           created_at: hoursAgoIso(3.5),
           items: [
-            { id: 'SIM-FNB-3', name: 'Matcha Latte Premium', price: 26000, qty: 1, category: 'Minuman' },
-            { id: 'SIM-FNB-2', name: 'Iced Americano', price: 25000, qty: 2, category: 'Minuman' }
+            { id: 'SIM-FNB-2', name: 'Iced Americano', price: 25000, qty: 2, category: 'Minuman' },
+            { id: 'SIM-FNB-1', name: 'Kopi Susu Gula Aren', price: 22000, qty: 2, category: 'Minuman' }
           ]
         },
         {
@@ -454,7 +466,9 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Makassar',
+          outlet_name: 'Cabang Utama - Makassar',
+          location_id: 'LOC-OUT-1-SIM-ENT',
           created_at: hoursAgoIso(25),
           items: [
             { id: 'SIM-FNB-1', name: 'Kopi Susu Gula Aren', price: 22000, qty: 3, category: 'Minuman' },
@@ -463,17 +477,19 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
         },
         {
           id: 'SIM-TX-FNB-4',
-          total_amount: 97000,
+          total_amount: 119000,
           table_number: 'Takeaway #12',
           payment_method: 'card',
           order_channel: 'takeaway',
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
-          created_at: hoursAgoIso(52),
+          cashier_name: 'Kasir Bandung',
+          outlet_name: 'Cabang 2 - Bandung',
+          location_id: 'LOC-OUT-2-SIM-ENT',
+          created_at: hoursAgoIso(5),
           items: [
-            { id: 'SIM-FNB-4', name: 'Butter Croissant', price: 24000, qty: 2, category: 'Bakery' },
+            { id: 'SIM-FNB-4', name: 'Butter Croissant', price: 24000, qty: 3, category: 'Bakery' },
             { id: 'SIM-FNB-2', name: 'Iced Americano', price: 25000, qty: 1, category: 'Minuman' },
             { id: 'SIM-FNB-1', name: 'Kopi Susu Gula Aren', price: 22000, qty: 1, category: 'Minuman' }
           ]
@@ -487,11 +503,48 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           payment_flow: 'pay_first',
           payment_status: 'paid',
           kitchen_status: 'served',
-          cashier_name: 'Kasir Simulasi',
+          cashier_name: 'Kasir Makassar',
+          outlet_name: 'Cabang Utama - Makassar',
+          location_id: 'LOC-OUT-1-SIM-ENT',
           created_at: hoursAgoIso(120),
           items: [
             { id: 'SIM-FNB-1', name: 'Kopi Susu Gula Aren', price: 22000, qty: 4, category: 'Minuman' },
             { id: 'SIM-FNB-3', name: 'Matcha Latte Premium', price: 26000, qty: 2, category: 'Minuman' }
+          ]
+        },
+        {
+          id: 'SIM-TX-FNB-6',
+          total_amount: 94000,
+          table_number: 'Meja 05',
+          payment_method: 'qris',
+          order_channel: 'dine_in',
+          payment_flow: 'pay_first',
+          payment_status: 'paid',
+          kitchen_status: 'served',
+          cashier_name: 'Kasir Bandung',
+          outlet_name: 'Cabang 2 - Bandung',
+          location_id: 'LOC-OUT-2-SIM-ENT',
+          created_at: hoursAgoIso(30),
+          items: [
+            { id: 'SIM-FNB-4', name: 'Butter Croissant', price: 24000, qty: 3, category: 'Bakery' },
+            { id: 'SIM-FNB-1', name: 'Kopi Susu Gula Aren', price: 22000, qty: 1, category: 'Minuman' }
+          ]
+        },
+        {
+          id: 'SIM-TX-FNB-7',
+          total_amount: 100000,
+          table_number: 'Takeaway #08',
+          payment_method: 'qris',
+          order_channel: 'takeaway',
+          payment_flow: 'pay_first',
+          payment_status: 'paid',
+          kitchen_status: 'served',
+          cashier_name: 'Kasir Jakarta',
+          outlet_name: 'Cabang 3 - Jakarta',
+          location_id: 'LOC-OUT-3-SIM-ENT',
+          created_at: hoursAgoIso(28),
+          items: [
+            { id: 'SIM-FNB-2', name: 'Iced Americano', price: 25000, qty: 4, category: 'Minuman' }
           ]
         }
       ];
@@ -945,7 +998,8 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           kategori: 'Bahan Baku',
           nominal: 57000,
           catatan: 'Pengisian stok pastry beku @ Rp 9.500/pcs',
-          outlet: 'Utama',
+          outlet: 'Cabang 2 - Bandung',
+          location_id: 'LOC-OUT-2-SIM-ENT',
           created_by: 'Petugas Gudang',
           created_at: hoursAgoIso(2)
         },
@@ -956,7 +1010,8 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           kategori: 'Utilitas',
           nominal: 22000,
           catatan: 'Kebutuhan operasional pemanasan Butter Croissant & bar kopi',
-          outlet: 'Utama',
+          outlet: 'Cabang Utama - Makassar',
+          location_id: 'LOC-OUT-1-SIM-ENT',
           created_by: 'Admin',
           created_at: hoursAgoIso(4)
         },
@@ -967,7 +1022,8 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           kategori: 'Bahan Baku',
           nominal: 370000,
           catatan: 'Sesuai mutasi stok masuk #KP-02 (2 kg x Rp 185.000/kg)',
-          outlet: 'Utama',
+          outlet: 'Central Warehouse (Gudang Pusat)',
+          location_id: 'LOC-WH-SIM-ENT',
           created_by: 'Petugas Gudang',
           created_at: hoursAgoIso(28)
         },
@@ -978,7 +1034,8 @@ export function createSimulationAnalyticsData(businessType = 'fnb') {
           kategori: 'Operasional',
           nominal: 38000,
           catatan: 'Pembelian cup kemasan take-away @ Rp 950/pcs',
-          outlet: 'Utama',
+          outlet: 'Cabang 3 - Jakarta',
+          location_id: 'LOC-OUT-3-SIM-ENT',
           created_by: 'Petugas Gudang',
           created_at: hoursAgoIso(120)
         }

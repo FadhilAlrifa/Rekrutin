@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText, Warehouse, Store } from 'lucide-react';
+import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText, Warehouse, Store, ClipboardList } from 'lucide-react';
 import {
   fetchTransactions,
   fetchDailySalesHistory,
@@ -95,7 +95,7 @@ export default function ReportingModule({
   const [transactions, setTransactions] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [persistedDailyRows, setPersistedDailyRows] = useState([]);
-  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'expenses'
+  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'transactions' | 'expenses'
   const [metrics, setMetrics] = useState({
     totalRevenue: 0,
     todayRevenue: 0,
@@ -105,11 +105,29 @@ export default function ReportingModule({
     transactionCount: 0,
     totalItemsSold: 0,
   });
-  const [bestSellers, setBestSellers] = useState([]);
   const [selectedTx, setSelectedTx] = useState(null);
   const [changingPaymentTx, setChangingPaymentTx] = useState(null);
   const [filter, setFilter] = useState('all');
   const [customDate, setCustomDate] = useState('');
+
+  const effectiveActiveOutlet = useMemo(() => {
+    if (subscriptionPlan !== 'enterprise') return activeOutlet;
+    if (userRole === 'finance') {
+      const assignedLoc =
+        enterpriseLocations.find(
+          (l) => l.id === currentOperator?.locationId && l.type === 'outlet'
+        ) ||
+        enterpriseLocations.find(
+          (l) =>
+            l.type === 'outlet' &&
+            String(l.name || '').trim().toLowerCase() ===
+              String(activeOutlet || '').trim().toLowerCase()
+        ) ||
+        enterpriseLocations.find((l) => l.type === 'outlet');
+      return assignedLoc?.name || activeOutlet;
+    }
+    return activeOutlet;
+  }, [subscriptionPlan, userRole, activeOutlet, enterpriseLocations, currentOperator?.locationId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,10 +171,12 @@ export default function ReportingModule({
       const rawTxList = Array.isArray(txData) ? txData : [];
       const rawExpList = Array.isArray(expenseRows) ? expenseRows : [];
       const isEnterpriseScoped =
-        subscriptionPlan === 'enterprise' && !isAllBranchesScope(activeOutlet);
+        subscriptionPlan === 'enterprise' && !isAllBranchesScope(effectiveActiveOutlet);
 
       const scopedTxData = isEnterpriseScoped
-        ? rawTxList.filter((tx) => matchesEnterpriseLocation(tx, activeOutlet, enterpriseLocations))
+        ? rawTxList.filter((tx) =>
+            matchesEnterpriseLocation(tx, effectiveActiveOutlet, enterpriseLocations)
+          )
         : rawTxList;
 
       setPersistedDailyRows(Array.isArray(dailyRows) ? dailyRows : []);
@@ -166,7 +186,6 @@ export default function ReportingModule({
       let totalAllTime = 0;
       let count = scopedTxData.length;
       let totalItemsCount = 0;
-      let productMap = {};
 
       const now = new Date();
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -189,14 +208,7 @@ export default function ReportingModule({
         
         if (tx.items && Array.isArray(tx.items)) {
           tx.items.forEach(item => {
-            const qty = Number(item.qty) || 0;
-            totalItemsCount += qty;
-
-            if (!productMap[item.name]) {
-              productMap[item.name] = { name: item.name, sold: 0, revenue: 0 };
-            }
-            productMap[item.name].sold += qty;
-            productMap[item.name].revenue += (qty * Number(item.price));
+            totalItemsCount += Number(item.qty) || 0;
           });
         }
       });
@@ -229,13 +241,9 @@ export default function ReportingModule({
         businessType
       });
       if (!isSimulationMode && builtDaily.flatRows.length > 0) {
-        syncDailySalesHistoryEntries(builtDaily.flatRows, activeOutlet);
+        syncDailySalesHistoryEntries(builtDaily.flatRows, effectiveActiveOutlet);
       }
 
-      const sortedProducts = Object.values(productMap)
-        .sort((a, b) => b.sold - a.sold)
-        .slice(0, 5); 
-      setBestSellers(sortedProducts);
       hasLoadedOnceRef.current = true;
       setIsLoading(false);
     }
@@ -244,21 +252,43 @@ export default function ReportingModule({
     return () => {
       cancelled = true;
     };
-  }, [activeOutlet, enterpriseLocations, subscriptionPlan, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows, externalExpenses]);
+  }, [effectiveActiveOutlet, enterpriseLocations, subscriptionPlan, businessType, ingredients, products, seasonalEvents, isSimulationMode, externalTransactions, externalDailyRows, externalExpenses]);
 
   const isStarter = subscriptionPlan === 'starter';
   const isEnterprise = subscriptionPlan === 'enterprise';
   const activeFilter = isStarter && filter === 'custom' ? 'all' : filter;
   const selectedEnterpriseLoc = useMemo(
-    () => (isEnterprise ? findSelectedEnterpriseLocation(activeOutlet, enterpriseLocations) : null),
-    [isEnterprise, activeOutlet, enterpriseLocations]
+    () =>
+      isEnterprise ? findSelectedEnterpriseLocation(effectiveActiveOutlet, enterpriseLocations) : null,
+    [isEnterprise, effectiveActiveOutlet, enterpriseLocations]
   );
-  const isViewingWarehouseFinance = selectedEnterpriseLoc?.type === 'warehouse';
+  const isViewingWarehouseFinance =
+    userRole === 'superadmin' && selectedEnterpriseLoc?.type === 'warehouse';
 
   const filteredTransactions = useMemo(
     () => transactions.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate)),
     [transactions, activeFilter, customDate]
   );
+
+  const bestSellers = useMemo(() => {
+    const productMap = {};
+    filteredTransactions.forEach((tx) => {
+      if (tx.kitchen_status === 'cancelled_waste' || tx.payment_method === 'refund_waste') return;
+      if (Array.isArray(tx.items)) {
+        tx.items.forEach((item) => {
+          const qty = Number(item.qty) || 0;
+          if (!productMap[item.name]) {
+            productMap[item.name] = { name: item.name, sold: 0, revenue: 0 };
+          }
+          productMap[item.name].sold += qty;
+          productMap[item.name].revenue += qty * (Number(item.price) || 0);
+        });
+      }
+    });
+    return Object.values(productMap)
+      .sort((a, b) => b.sold - a.sold)
+      .slice(0, 5);
+  }, [filteredTransactions]);
 
   const filteredExpenses = useMemo(
     () =>
@@ -266,12 +296,12 @@ export default function ReportingModule({
         if (!matchesReportingPeriod(exp.tanggal || exp.created_at, activeFilter, customDate)) {
           return false;
         }
-        if (isEnterprise && !isAllBranchesScope(activeOutlet)) {
-          return matchesEnterpriseLocation(exp, activeOutlet, enterpriseLocations);
+        if (isEnterprise && !isAllBranchesScope(effectiveActiveOutlet)) {
+          return matchesEnterpriseLocation(exp, effectiveActiveOutlet, enterpriseLocations);
         }
         return true;
       }),
-    [expenses, activeFilter, customDate, isEnterprise, activeOutlet, enterpriseLocations]
+    [expenses, activeFilter, customDate, isEnterprise, effectiveActiveOutlet, enterpriseLocations]
   );
 
   const periodAllTransactions = useMemo(() => {
@@ -331,11 +361,20 @@ export default function ReportingModule({
 
   const handleAddExpense = async (payload) => {
     const operatorName = currentOperator?.name || 'Admin';
+    const targetExpenseLoc =
+      selectedEnterpriseLoc ||
+      (isEnterprise ? enterpriseLocations.find((l) => l.type === 'outlet') : null);
+    const resolvedOutletName =
+      targetExpenseLoc?.name ||
+      (isAllBranchesScope(effectiveActiveOutlet) ? 'Utama' : effectiveActiveOutlet);
+    const resolvedLocationId = targetExpenseLoc?.id || currentOperator?.locationId || '';
+
     const created = isSimulationMode
       ? {
           id: `SIM-EXP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           ...payload,
-          outlet: activeOutlet === 'Semua Cabang (Terpusat)' ? 'Utama' : activeOutlet,
+          outlet: resolvedOutletName,
+          location_id: resolvedLocationId,
           created_by: operatorName,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString()
@@ -343,7 +382,8 @@ export default function ReportingModule({
       : await createExpense(
           {
             ...payload,
-            outlet: activeOutlet === 'Semua Cabang (Terpusat)' ? 'Utama' : activeOutlet
+            outlet: resolvedOutletName,
+            location_id: resolvedLocationId
           },
           operatorName
         );
@@ -488,16 +528,16 @@ export default function ReportingModule({
   };
 
   const handleDownloadReport = () => {
-    if (transactions.length === 0) {
+    if (filteredTransactions.length === 0) {
       showAlert({
         title: 'Data Belum Tersedia',
-        message: 'Belum ada data transaksi untuk diunduh sebagai laporan CSV.',
+        message: 'Belum ada data transaksi pada periode terpilih untuk diunduh sebagai CSV.',
         variant: 'info'
       });
       return;
     }
     let csvContent = "Tanggal,Waktu,ID Transaksi,Sumber/Meja,Metode Bayar,Total Item,Total Pendapatan\n";
-    transactions.forEach(tx => {
+    filteredTransactions.forEach(tx => {
       const dateObj = new Date(tx.created_at);
       const totalItem = tx.items ? tx.items.reduce((acc, curr) => acc + Number(curr.qty), 0) : 0;
       csvContent += `${dateObj.toLocaleDateString('id-ID')},${dateObj.toLocaleTimeString('id-ID')},${tx.id},"${tx.table_number || 'Kasir'}",${(tx.payment_method || 'cash').toUpperCase()},${totalItem},${tx.total_amount}\n`;
@@ -510,7 +550,7 @@ export default function ReportingModule({
     link.click();
     showToast({
       title: 'Laporan CSV berhasil diunduh',
-      message: `${transactions.length} transaksi diekspor ke file CSV.`,
+      message: `${filteredTransactions.length} transaksi (${fLabel}) diekspor ke file CSV.`,
       variant: 'success'
     });
   };
@@ -539,18 +579,25 @@ export default function ReportingModule({
         customDate={customDate}
         setCustomDate={setCustomDate}
         subscriptionPlan={subscriptionPlan}
-        activeOutlet={activeOutlet}
+        userRole={userRole}
+        activeOutlet={effectiveActiveOutlet}
         onUpgradePlan={onUpgradePlan}
       />
 
-      {/* Tab Switcher dengan Animasi Shared Layout (layoutId) */}
+      {/* Navigasi 3 Tab Profesional + Pilihan Lokasi Enterprise */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center p-1 bg-zinc-200/75 rounded-2xl border border-zinc-200">
+        <div className="inline-flex items-center p-1 bg-zinc-200/75 rounded-2xl border border-zinc-200 overflow-x-auto hide-scrollbar max-w-full">
           {[
-            { id: 'overview', label: 'Ringkasan & Perbandingan', icon: BarChart3 },
+            { id: 'overview', label: 'Ringkasan Keuangan', icon: BarChart3 },
+            {
+              id: 'transactions',
+              label: 'Transaksi & Rekap',
+              icon: ClipboardList,
+              count: filteredTransactions.length
+            },
             {
               id: 'expenses',
-              label: 'Catat Pengeluaran',
+              label: 'Pengeluaran',
               icon: ReceiptText,
               count: filteredExpenses.length
             }
@@ -562,7 +609,7 @@ export default function ReportingModule({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`relative px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                className={`relative px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   active ? 'text-[#F59E0B]' : 'text-[#52525B] hover:text-[#141414]'
                 }`}
               >
@@ -601,18 +648,21 @@ export default function ReportingModule({
                 htmlFor="reporting-branch-select"
                 className="text-[11px] font-bold text-[#52525B] whitespace-nowrap"
               >
-                Cabang Analisis:
+                Lokasi:
               </label>
               <select
                 id="reporting-branch-select"
                 value={
-                  enterpriseLocations.some((l) => l.name === activeOutlet)
-                    ? activeOutlet
-                    : enterpriseLocations[0]?.name || ''
+                  isAllBranchesScope(effectiveActiveOutlet)
+                    ? 'Semua Cabang (Terpusat)'
+                    : enterpriseLocations.some((l) => l.name === effectiveActiveOutlet)
+                    ? effectiveActiveOutlet
+                    : 'Semua Cabang (Terpusat)'
                 }
                 onChange={(e) => onChangeActiveOutlet(e.target.value)}
                 className="bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-[#141414] cursor-pointer"
               >
+                <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
                 {enterpriseLocations.map((loc) => (
                   <option key={loc.id} value={loc.name}>
                     {loc.name}
@@ -623,7 +673,7 @@ export default function ReportingModule({
           )}
       </div>
 
-      {/* Info Khusus Scope Warehouse vs Perbandingan Cabang Enterprise */}
+      {/* Info Khusus Scope Warehouse */}
       {isEnterprise && isViewingWarehouseFinance && (
         <div className="bg-[#141414] text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-zinc-800">
           <div className="flex items-start gap-3">
@@ -632,7 +682,7 @@ export default function ReportingModule({
             </div>
             <div>
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#F59E0B]">
-                Cost &amp; Asset Center — Gudang Pusat
+                Pusat Biaya &amp; Aset Gudang
               </span>
               <h3 className="text-sm font-extrabold mt-0.5">{selectedEnterpriseLoc?.name}</h3>
               <p className="text-xs text-zinc-400">
@@ -651,88 +701,6 @@ export default function ReportingModule({
         </div>
       )}
 
-      {/* Ringkasan Arus Kas (Pemasukan vs Pengeluaran) */}
-      <CashflowComparisonPanel
-        totalIncome={displayMetrics.revenue}
-        totalExpense={totalFilteredExpense}
-        expenseCount={filteredExpenses.length}
-        transactionCount={displayMetrics.transactionCount}
-        filterLabel={fLabel}
-        showExpenseShortcut={activeSubTab === 'overview'}
-        onGoToExpenses={() => setActiveSubTab('expenses')}
-      />
-
-      {isEnterprise && branchComparisonRows.length > 0 && activeSubTab === 'overview' && (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-3">
-            <div>
-              <h2 className="text-sm font-extrabold text-[#141414]">
-                Perbandingan Performa Gudang &amp; Cabang ({fLabel})
-              </h2>
-              <p className="text-[11px] text-[#52525B]">
-                Gudang Pusat dihitung sebagai pusat biaya &amp; aset stok; setiap Cabang Outlet dihitung omzet, pengeluaran, dan laba bersihnya.
-              </p>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-zinc-200 font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                  <th className="py-2.5 px-3">Lokasi</th>
-                  <th className="py-2.5 px-3 text-right">Transaksi</th>
-                  <th className="py-2.5 px-3 text-right">Omzet POS</th>
-                  <th className="py-2.5 px-3 text-right">Pengeluaran</th>
-                  <th className="py-2.5 px-3 text-right">Laba / Selisih</th>
-                  <th className="py-2.5 px-3 text-right">Nilai Aset Stok</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {branchComparisonRows.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#FAFAFA]">
-                    <td className="py-3 px-3 font-bold text-[#141414] inline-flex items-center gap-2">
-                      {row.type === 'warehouse' ? (
-                        <Warehouse size={14} className="text-[#D97706] shrink-0" />
-                      ) : (
-                        <Store size={14} className="text-emerald-700 shrink-0" />
-                      )}
-                      <span>{row.name}</span>
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-[#52525B]">
-                      {row.type === 'warehouse' ? 'Pusat Stok' : `${row.txCount} trx`}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono font-bold text-[#141414]">
-                      {row.type === 'warehouse'
-                        ? '-'
-                        : `Rp ${Math.round(row.revenue).toLocaleString('id-ID')}`}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-red-700 font-semibold">
-                      Rp {Math.round(row.expense).toLocaleString('id-ID')}
-                    </td>
-                    <td
-                      className={`py-3 px-3 text-right font-mono font-extrabold ${
-                        row.type === 'warehouse'
-                          ? 'text-[#52525B]'
-                          : row.netProfit >= 0
-                          ? 'text-emerald-700'
-                          : 'text-red-700'
-                      }`}
-                    >
-                      {row.type === 'warehouse'
-                        ? 'Cost Center'
-                        : `Rp ${Math.round(row.netProfit).toLocaleString('id-ID')}`}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono font-bold text-[#141414]">
-                      Rp {Math.round(row.stockAssetValue).toLocaleString('id-ID')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       <AnimatePresence mode="wait">
         {activeSubTab === 'overview' ? (
           <motion.div
@@ -741,11 +709,102 @@ export default function ReportingModule({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-8"
+            className="space-y-6"
           >
+            {/* Ringkasan Arus Kas (Pemasukan vs Pengeluaran) */}
+            <CashflowComparisonPanel
+              totalIncome={displayMetrics.revenue}
+              totalExpense={totalFilteredExpense}
+              expenseCount={filteredExpenses.length}
+              transactionCount={displayMetrics.transactionCount}
+              filterLabel={fLabel}
+              showExpenseShortcut
+              onGoToExpenses={() => setActiveSubTab('expenses')}
+            />
+
             <ReportingMetrics metrics={displayMetrics} businessType={businessType} />
-            
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+            {isEnterprise && branchComparisonRows.length > 0 && (
+              <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#141414]">
+                      Perbandingan Performa Gudang &amp; Cabang ({fLabel})
+                    </h2>
+                    <p className="text-[11px] text-[#52525B]">
+                      Gudang Pusat dihitung sebagai pusat biaya &amp; aset stok; setiap Cabang Outlet dihitung omzet, pengeluaran, dan selisih kasnya.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-zinc-200 font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                        <th className="py-2.5 px-3">Lokasi</th>
+                        <th className="py-2.5 px-3 text-right">Transaksi</th>
+                        <th className="py-2.5 px-3 text-right">Omzet POS</th>
+                        <th className="py-2.5 px-3 text-right">Pengeluaran</th>
+                        <th className="py-2.5 px-3 text-right">Selisih Kas</th>
+                        <th className="py-2.5 px-3 text-right">Nilai Aset Stok</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {branchComparisonRows.map((row) => (
+                        <tr key={row.id} className="hover:bg-[#FAFAFA]">
+                          <td className="py-3 px-3 font-bold text-[#141414] inline-flex items-center gap-2">
+                            {row.type === 'warehouse' ? (
+                              <Warehouse size={14} className="text-[#D97706] shrink-0" />
+                            ) : (
+                              <Store size={14} className="text-emerald-700 shrink-0" />
+                            )}
+                            <span>{row.name}</span>
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-[#52525B]">
+                            {row.type === 'warehouse' ? 'Pusat Stok' : `${row.txCount} transaksi`}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-[#141414]">
+                            {row.type === 'warehouse'
+                              ? '-'
+                              : `Rp ${Math.round(row.revenue).toLocaleString('id-ID')}`}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-red-700 font-semibold">
+                            Rp {Math.round(row.expense).toLocaleString('id-ID')}
+                          </td>
+                          <td
+                            className={`py-3 px-3 text-right font-mono font-extrabold ${
+                              row.type === 'warehouse'
+                                ? 'text-[#52525B]'
+                                : row.netProfit >= 0
+                                ? 'text-emerald-700'
+                                : 'text-red-700'
+                            }`}
+                          >
+                            {row.type === 'warehouse'
+                              ? 'Pusat Biaya'
+                              : `Rp ${Math.round(row.netProfit).toLocaleString('id-ID')}`}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-[#141414]">
+                            Rp {Math.round(row.stockAssetValue).toLocaleString('id-ID')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </motion.div>
+        ) : activeSubTab === 'transactions' ? (
+          <motion.div
+            key="reporting-transactions-tab"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <BestSellersTable bestSellers={bestSellers} />
               <TransactionHistory 
                 transactions={filteredTransactions} 
@@ -766,7 +825,7 @@ export default function ReportingModule({
                       <Lock size={10} /> Khusus Paket Pro &amp; Enterprise
                     </span>
                     <h3 className="text-lg font-extrabold text-[#141414] tracking-tight">
-                      Riwayat Penjualan Harian &amp; Menu Favorit
+                      Rekap Penjualan Harian &amp; Menu Terlaris
                     </h3>
                     <p className="text-xs text-[#52525B] font-medium max-w-2xl leading-relaxed">
                       Lihat catatan penjualan lengkap per tanggal, peringkat menu paling laris harian, serta filter pilih tanggal penjualan bebas dengan upgrade ke <strong>Paket Pro</strong>.
@@ -802,7 +861,15 @@ export default function ReportingModule({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6"
           >
+            <CashflowComparisonPanel
+              totalIncome={displayMetrics.revenue}
+              totalExpense={totalFilteredExpense}
+              expenseCount={filteredExpenses.length}
+              transactionCount={displayMetrics.transactionCount}
+              filterLabel={fLabel}
+            />
             <ExpenseManagerPanel
               expenses={filteredExpenses}
               filterLabel={fLabel}

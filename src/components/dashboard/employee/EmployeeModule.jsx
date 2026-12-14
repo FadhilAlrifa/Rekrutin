@@ -235,7 +235,7 @@ export default function EmployeeModule({
         const cleanEmail = usernameToInternalAuthEmail(nameValidation.cleanName);
         const selectedSimLoc =
           enterpriseLocations.find((l) => l.id === newEmployee.locationId) ||
-          (newEmployee.role === 'kasir'
+          (newEmployee.role === 'kasir' || newEmployee.role === 'finance'
             ? enterpriseLocations.find((l) => l.type === 'outlet')
             : null);
         const createdEmp = {

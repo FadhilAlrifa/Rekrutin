@@ -31,12 +31,35 @@ import NotificationProvider from './components/common/NotificationProvider';
 import { useNotify } from './components/common/NotificationContext';
 import HolidayReminderModal from './components/dashboard/inventory/HolidayReminderModal';
 import SimulationSetupModal from './components/dashboard/pos/SimulationSetupModal';
+import SubscriptionBanner from './components/dashboard/subscription/SubscriptionBanner';
+import SubscriptionBillingModal from './components/dashboard/subscription/SubscriptionBillingModal';
+import SubscriptionExpiredGate from './components/dashboard/subscription/SubscriptionExpiredGate';
+import OfflineStatusBanner from './components/dashboard/OfflineStatusBanner';
+import {
+  clearOfflineQueue,
+  enqueueOfflineOperation,
+  formatOfflineQueueLabel,
+  getOfflineQueueCount,
+  getOfflineQueueSummary,
+  getSimulatedOfflineMode,
+  isEffectiveOffline,
+  setSimulatedOfflineMode,
+  subscribeOfflineState
+} from './services/offlineSyncService';
+import {
+  buildSimulationSubscriptionPreset,
+  confirmSubscriptionInvoicePayment,
+  createSubscriptionInvoiceRecord,
+  evaluateSubscriptionState,
+  fetchOrInitCompanySubscription
+} from './services/subscriptionService';
 import { supabase } from './services/supabaseClient';
 import {
   fetchProducts,
   fetchIngredients,
   registerCompanyIngredientId,
   saveTransaction,
+  syncPendingOfflineOperations,
   updateIngredientStock,
   fetchPriceHistory,
   updateIngredientPrice,
@@ -321,6 +344,9 @@ function AppContent() {
       });
       return;
     }
+    if (tabId !== activeTab) {
+      setSidebarPreference('auto');
+    }
     setActiveTab(tabId);
     if (tabId === 'audit-trail') {
       refreshAuditData();
@@ -332,6 +358,30 @@ function AppContent() {
 
   // State Paket Langganan ('starter' | 'pro' | 'enterprise') - Default 'pro' (Core Product)
   const [subscriptionPlan, setSubscriptionPlan] = useState('pro');
+  // State Masa Aktif Uji Coba 14 Hari & Langganan Bulanan/Tahunan
+  const [subscriptionRecord, setSubscriptionRecord] = useState(() =>
+    buildSimulationSubscriptionPreset('trial_14', 'pro')
+  );
+  const [subscriptionInvoices, setSubscriptionInvoices] = useState([]);
+  const [isBillingModalOpen, setIsBillingModalOpen] = useState(false);
+  const [workspaceBusinessName, setWorkspaceBusinessName] = useState('Usaha Anda');
+  const [isOffline, setIsOffline] = useState(() => isEffectiveOffline());
+  const [isSimulatedOffline, setIsSimulatedOffline] = useState(() => getSimulatedOfflineMode());
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const [offlineQueueSummary, setOfflineQueueSummary] = useState({
+    totalCount: 0,
+    txCount: 0,
+    expenseCount: 0,
+    stockCount: 0
+  });
+  const [isSyncingOffline, setIsSyncingOffline] = useState(false);
+  const isSyncingOfflineRef = useRef(false);
+  const offlineRetryTimerRef = useRef(null);
+  const offlineRetryAttemptsRef = useRef(0);
+  const subscriptionState = useMemo(
+    () => evaluateSubscriptionState(subscriptionRecord),
+    [subscriptionRecord]
+  );
   // State Cabang Aktif (Khusus Paket Enterprise / Multi-Outlet)
   const [activeOutlet, setActiveOutlet] = useState('Semua Cabang (Terpusat)');
   const [branchPrices, setBranchPrices] = useState({});
@@ -1459,7 +1509,22 @@ function AppContent() {
       profile.role === 'superadmin' && user.user_metadata?.subscription_plan === 'enterprise'
         ? 'enterprise'
         : workspace?.subscriptionPlan || user.user_metadata?.subscription_plan || 'pro';
-    setSubscriptionPlan(resolvedPlan);
+    const subRes = await fetchOrInitCompanySubscription({
+      companyId: resolvedCompanyId,
+      preferredPlan: resolvedPlan,
+      billingCycle: user.user_metadata?.billing_cycle || 'monthly',
+      paymentMethod: user.user_metadata?.payment_method || 'qris',
+      isSimulationMode: false
+    });
+    const nextSubRecord = subRes?.subscription || null;
+    setSubscriptionRecord(nextSubRecord);
+    setSubscriptionInvoices(Array.isArray(subRes?.invoices) ? subRes.invoices : []);
+    const nextSubState = evaluateSubscriptionState(nextSubRecord);
+    const activeEffectivePlan = nextSubState?.effectivePlanId || resolvedPlan;
+    setSubscriptionPlan(activeEffectivePlan);
+    setWorkspaceBusinessName(
+      workspace?.businessName || user.user_metadata?.business_name || 'Usaha Anda'
+    );
     setBranchPrices(workspace?.branchPrices || {});
 
     const resolvedBusinessType =
@@ -2062,6 +2127,13 @@ function AppContent() {
 
   const handleChangeSubscriptionPlan = (nextPlan) => {
     setSubscriptionPlan(nextPlan);
+    if (isSimulationMode) {
+      setSubscriptionRecord((prev) =>
+        prev
+          ? { ...prev, planId: nextPlan, preferredPlanId: nextPlan }
+          : buildSimulationSubscriptionPreset('trial_14', nextPlan)
+      );
+    }
     if (nextPlan === 'enterprise' && isSimulationMode && enterpriseLocations.length === 0) {
       const simWh = createSimulationEnterpriseWarehouseData(businessType);
       setEnterpriseLocations(simWh.locations);
@@ -2133,14 +2205,344 @@ function AppContent() {
     }
   }, [currentView, subscriptionPlan, isSimulationMode, products.length]);
 
+  const handleSelectSimulationSubscriptionPreset = (presetId) => {
+    const nextSub = buildSimulationSubscriptionPreset(presetId, subscriptionPlan);
+    setSubscriptionRecord(nextSub);
+    if (presetId === 'expired') {
+      showToast({
+        title: 'Simulasi Paket Habis Aktif',
+        message: 'Akses operasional kini dikunci hingga pembayaran diperbarui.',
+        variant: 'warning'
+      });
+    } else if (presetId === 'trial_expiring') {
+      showToast({
+        title: 'Simulasi Masa Uji Coba Hampir Habis',
+        message: 'Sisa 2 hari — banner pengingat merah aktif di atas dashboard.',
+        variant: 'warning'
+      });
+    } else if (presetId === 'trial_14') {
+      showToast({
+        title: 'Simulasi Uji Coba 14 Hari',
+        message: 'Status dikembalikan ke Uji Coba Gratis 14 hari.',
+        variant: 'info'
+      });
+    } else {
+      showToast({
+        title: `Simulasi Langganan ${presetId === 'active_yearly' ? 'Tahunan' : 'Bulanan'}`,
+        message: `Paket aktif untuk ${presetId === 'active_yearly' ? '365 hari' : '30 hari'}.`,
+        variant: 'success'
+      });
+    }
+  };
+
+  const handleCreateSubscriptionInvoice = async ({ planId, billingCycle, paymentMethod }) => {
+    const res = await createSubscriptionInvoiceRecord({
+      companyId: activeCompanyId || 'SIM-COMPANY',
+      planId,
+      billingCycle,
+      paymentMethod,
+      isSimulationMode
+    });
+    if (res?.success && res?.invoice) {
+      setSubscriptionInvoices((prev) => [
+        res.invoice,
+        ...prev.filter((inv) => inv.id !== res.invoice.id)
+      ]);
+    }
+    return res;
+  };
+
+  const handleRefreshLiveSubscription = async () => {
+    if (isSimulationMode || !activeCompanyId) return;
+    const subRes = await fetchOrInitCompanySubscription({
+      companyId: activeCompanyId,
+      preferredPlan: subscriptionPlan || 'pro',
+      billingCycle: subscriptionRecord?.billingCycle || 'monthly',
+      paymentMethod: subscriptionRecord?.paymentMethod || 'qris',
+      isSimulationMode: false
+    });
+    if (subRes?.subscription) {
+      setSubscriptionRecord(subRes.subscription);
+      setSubscriptionInvoices(Array.isArray(subRes.invoices) ? subRes.invoices : []);
+      const refreshedState = evaluateSubscriptionState(subRes.subscription);
+      if (!refreshedState.isLocked) {
+        handleChangeSubscriptionPlan(refreshedState.effectivePlanId);
+        showToast({
+          title: 'Paket Sudah Aktif!',
+          message: `Verifikasi pembayaran berhasil. Akses ${refreshedState.effectivePlanId.toUpperCase()} kini terbuka penuh.`,
+          variant: 'success'
+        });
+      } else {
+        showToast({
+          title: 'Masih Menunggu Verifikasi',
+          message: 'Tim Billing STOCKO belum menyelesaikan verifikasi. Silakan kirim bukti via WhatsApp.',
+          variant: 'info'
+        });
+      }
+    }
+  };
+
+  const handleSyncOfflineQueue = useCallback(async ({ notifyIfEmpty = false } = {}) => {
+    const queueCompanyKey = isSimulationMode ? 'SIM-OFFLINE' : activeCompanyId || 'default';
+    const summaryBefore = getOfflineQueueSummary(queueCompanyKey);
+    if (isEffectiveOffline() || isSyncingOfflineRef.current) return;
+    if (summaryBefore.totalCount === 0) {
+      offlineRetryAttemptsRef.current = 0;
+      if (notifyIfEmpty) {
+        showToast({
+          title: 'Kembali Online',
+          message: 'Koneksi cloud kembali aktif. Tidak ada antrean transaksi tertunda.',
+          variant: 'success'
+        });
+      }
+      return;
+    }
+
+    isSyncingOfflineRef.current = true;
+    setIsSyncingOffline(true);
+    try {
+      if (isSimulationMode) {
+        const label = formatOfflineQueueLabel(summaryBefore);
+        clearOfflineQueue('SIM-OFFLINE');
+        setTransactions((prev) =>
+          (prev || []).map((tx) => (tx?._offlinePending ? { ...tx, _offlinePending: false } : tx))
+        );
+        setOfflinePendingCount(0);
+        setOfflineQueueSummary({ totalCount: 0, txCount: 0, expenseCount: 0, stockCount: 0 });
+        showToast({
+          title: 'Sinkronisasi Cloud Selesai!',
+          message: `${label} berhasil diunggah ke cloud (Simulasi).`,
+          variant: 'success'
+        });
+        return;
+      }
+
+      const res = await syncPendingOfflineOperations(activeCompanyId);
+      const nextSummary = getOfflineQueueSummary(queueCompanyKey);
+      setOfflinePendingCount(nextSummary.totalCount);
+      setOfflineQueueSummary(nextSummary);
+
+      if (res.syncedCount > 0) {
+        const shouldRefreshStock = (res.syncedStockCount || 0) > 0;
+        const [freshTx, freshIngs, freshProds, freshLocStocks] = await Promise.all([
+          fetchTransactions(),
+          shouldRefreshStock ? fetchIngredients() : Promise.resolve(null),
+          shouldRefreshStock ? fetchProducts() : Promise.resolve(null),
+          shouldRefreshStock && subscriptionPlan === 'enterprise' && activeCompanyId
+            ? fetchLocationStocks(activeCompanyId)
+            : Promise.resolve(null)
+        ]);
+        if (Array.isArray(freshTx)) {
+          setTransactions(freshTx);
+        }
+        if (Array.isArray(freshIngs)) {
+          setIngredients(freshIngs);
+        }
+        if (Array.isArray(freshProds)) {
+          setProducts(freshProds);
+        }
+        if (Array.isArray(freshLocStocks)) {
+          setLocationStocks(freshLocStocks);
+        }
+      }
+
+      // HANYA tampilkan toast sukses jika 100% antrean benar-benar terkonfirmasi masuk Supabase!
+      if (res.failedCount === 0 && nextSummary.totalCount === 0 && res.syncedCount > 0) {
+        offlineRetryAttemptsRef.current = 0;
+        const syncedLabel = formatOfflineQueueLabel({
+          totalCount: res.syncedCount,
+          txCount: res.syncedTxCount || 0,
+          expenseCount: res.syncedExpenseCount || 0,
+          stockCount: res.syncedStockCount || 0
+        });
+        showToast({
+          title: 'Sinkronisasi Cloud Selesai!',
+          message: `${syncedLabel} berhasil tersimpan di Supabase.`,
+          variant: 'success'
+        });
+      } else if (res.failedCount > 0 || nextSummary.totalCount > 0) {
+        const remainingLabel = formatOfflineQueueLabel(nextSummary);
+        showToast({
+          title: res.syncedCount > 0 ? 'Sinkronisasi Belum Lengkap' : 'Sinkronisasi Tertunda',
+          message:
+            res.syncedCount > 0
+              ? `${res.syncedCount} item masuk, namun ${remainingLabel} belum terkirim dan masih aman di antrean perangkat.`
+              : `Belum bisa terhubung ke Supabase. ${remainingLabel} tetap aman di antrean perangkat.`,
+          variant: 'warning',
+          duration: 5000
+        });
+
+        if (offlineRetryAttemptsRef.current < 3 && !isEffectiveOffline()) {
+          offlineRetryAttemptsRef.current += 1;
+          if (offlineRetryTimerRef.current) {
+            window.clearTimeout(offlineRetryTimerRef.current);
+          }
+          offlineRetryTimerRef.current = window.setTimeout(() => {
+            if (!isEffectiveOffline()) {
+              handleSyncOfflineQueue();
+            }
+          }, 4000);
+        }
+      }
+    } finally {
+      isSyncingOfflineRef.current = false;
+      setIsSyncingOffline(false);
+    }
+  }, [isSimulationMode, activeCompanyId, subscriptionPlan, showToast]);
+
+  const handleToggleSimulatedOffline = useCallback(
+    (nextOffline) => {
+      const pendingBefore = getOfflineQueueCount('SIM-OFFLINE');
+      setSimulatedOfflineMode(nextOffline);
+      setIsSimulatedOffline(nextOffline);
+      setIsOffline(isEffectiveOffline());
+      if (nextOffline) {
+        showToast({
+          title: 'Simulasi Mode Offline Aktif',
+          message: 'Kasir POS tetap bisa transaksi & potong stok. Data akan masuk antrean sinkronisasi lokal.',
+          variant: 'warning'
+        });
+      } else if (pendingBefore === 0) {
+        showToast({
+          title: 'Kembali Online',
+          message: 'Koneksi cloud kembali aktif. Tidak ada antrean transaksi tertunda.',
+          variant: 'success'
+        });
+      } else {
+        handleSyncOfflineQueue();
+      }
+    },
+    [handleSyncOfflineQueue, showToast]
+  );
+
+  useEffect(() => {
+    const queueCompanyKey = isSimulationMode ? 'SIM-OFFLINE' : activeCompanyId || 'default';
+    let onlineDelayTimer = null;
+
+    const refreshOfflineMetrics = () => {
+      const offlineNow = isEffectiveOffline();
+      setIsOffline(offlineNow);
+      setIsSimulatedOffline(getSimulatedOfflineMode());
+      const summary = getOfflineQueueSummary(queueCompanyKey);
+      setOfflinePendingCount(summary.totalCount);
+      setOfflineQueueSummary(summary);
+      if (!offlineNow && summary.totalCount > 0 && currentView === 'app') {
+        if (onlineDelayTimer) window.clearTimeout(onlineDelayTimer);
+        // Tunggu singkat 900ms setelah event online agar koneksi Wi-Fi/TLS ke Supabase benar-benar siap
+        onlineDelayTimer = window.setTimeout(() => {
+          if (!isEffectiveOffline()) {
+            handleSyncOfflineQueue();
+          }
+        }, isSimulationMode ? 120 : 900);
+      }
+    };
+    refreshOfflineMetrics();
+    const unsub = subscribeOfflineState(refreshOfflineMetrics);
+    return () => {
+      unsub();
+      if (onlineDelayTimer) window.clearTimeout(onlineDelayTimer);
+      if (offlineRetryTimerRef.current) window.clearTimeout(offlineRetryTimerRef.current);
+    };
+  }, [isSimulationMode, activeCompanyId, currentView, handleSyncOfflineQueue]);
+
+  useEffect(() => {
+    if (currentView !== 'app' || isSimulationMode || !activeCompanyId) return undefined;
+    let active = true;
+    const syncSubscriptionSilently = async () => {
+      const subRes = await fetchOrInitCompanySubscription({
+        companyId: activeCompanyId,
+        preferredPlan: subscriptionPlan || 'pro',
+        billingCycle: subscriptionRecord?.billingCycle || 'monthly',
+        paymentMethod: subscriptionRecord?.paymentMethod || 'qris',
+        isSimulationMode: false
+      });
+      if (!active || !subRes?.subscription) return;
+      setSubscriptionRecord(subRes.subscription);
+      setSubscriptionInvoices(Array.isArray(subRes.invoices) ? subRes.invoices : []);
+      const evaluated = evaluateSubscriptionState(subRes.subscription);
+      if (!evaluated.isLocked && evaluated.effectivePlanId) {
+        setSubscriptionPlan(evaluated.effectivePlanId);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncSubscriptionSilently();
+      }
+    };
+    const intervalId = window.setInterval(syncSubscriptionSilently, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [
+    currentView,
+    isSimulationMode,
+    activeCompanyId,
+    subscriptionPlan,
+    subscriptionRecord?.billingCycle,
+    subscriptionRecord?.paymentMethod
+  ]);
+
+  const handleConfirmSubscriptionPayment = async ({ invoice, paymentReference }) => {
+    const res = await confirmSubscriptionInvoicePayment({
+      companyId: activeCompanyId || 'SIM-COMPANY',
+      invoice,
+      currentSubscription: subscriptionRecord,
+      paymentReference,
+      isSimulationMode
+    });
+    if (res?.success && res?.awaitingVerification) {
+      if (res.subscription) setSubscriptionRecord(res.subscription);
+      if (Array.isArray(res.invoices)) {
+        setSubscriptionInvoices(res.invoices);
+      }
+      showToast({
+        title: 'Konfirmasi Pembayaran Terkirim',
+        message: `Invoice ${invoice.id} berstatus Menunggu Verifikasi Admin STOCKO. Silakan kirim bukti via WhatsApp.`,
+        variant: 'info'
+      });
+      return res;
+    }
+    if (res?.success && res?.subscription) {
+      setSubscriptionRecord(res.subscription);
+      if (Array.isArray(res.invoices)) {
+        if (isSimulationMode && res.paidInvoice) {
+          setSubscriptionInvoices((prev) => [
+            res.paidInvoice,
+            ...prev.filter((inv) => inv.id !== res.paidInvoice.id)
+          ]);
+        } else {
+          setSubscriptionInvoices(res.invoices);
+        }
+      }
+      const nextPlan = res.subscription.planId || invoice.planId;
+      handleChangeSubscriptionPlan(nextPlan);
+      setIsBillingModalOpen(false);
+      showToast({
+        title: 'Pembayaran Berhasil Dikonfirmasi!',
+        message: `Paket ${nextPlan.toUpperCase()} (${
+          invoice.billingCycle === 'yearly' ? 'Tahunan 365 hari' : 'Bulanan 30 hari'
+        }) kini aktif penuh.`,
+        variant: 'success'
+      });
+    }
+    return res;
+  };
+
   const handleConfirmSimulation = async ({
     businessType: nextBusinessType,
     fnbServiceMode: nextFnbServiceMode = 'dine_in_take_away',
     paymentFlow: nextPaymentFlow
   }) => {
+    const resolvedSimPlan = pendingSimulationPlan || subscriptionPlan || 'pro';
     if (pendingSimulationPlan) {
       setSubscriptionPlan(pendingSimulationPlan);
     }
+    setSubscriptionRecord(buildSimulationSubscriptionPreset('trial_14', resolvedSimPlan));
+    setSubscriptionInvoices([]);
+    setIsBillingModalOpen(false);
     setActiveCompanyId(null);
     starterShowcaseAppliedRef.current = true;
     let simProducts = [];
@@ -3084,9 +3486,11 @@ function AppContent() {
       nextRole === 'stocker'
         ? enterpriseLocations.find((l) => l.type === (currentOperator?.locationType || 'warehouse')) ||
           enterpriseLocations[0]
-        : enterpriseLocations.find((l) => l.type === 'outlet');
+        : enterpriseLocations.find((l) => l.id === currentOperator?.locationId && l.type === 'outlet') ||
+          enterpriseLocations.find((l) => l.type === 'outlet');
 
     setUserRole(nextRole);
+    setSidebarPreference('auto');
     setCurrentOperator((prev) => ({
       ...prev,
       id: `OP-SIM-${nextRole.toUpperCase()}`,
@@ -3097,9 +3501,14 @@ function AppContent() {
         nextRole === 'stocker'
           ? targetLoc?.type || prev.locationType || 'warehouse'
           : 'outlet',
+      outlet: targetLoc?.name || prev.outlet || '',
       shiftActive: true,
       isAuthenticatedEmployee: false
     }));
+
+    if (subscriptionPlan === 'enterprise' && nextRole !== 'superadmin' && targetLoc?.name) {
+      setActiveOutlet(targetLoc.name);
+    }
 
     if (
       !canRoleAccessTab(nextRole, activeTab, {
@@ -3189,24 +3598,32 @@ function AppContent() {
         : merchantSettings?.defaultOrderChannel || 'dine_in';
     let savedTxRows = null;
     if (isSimulationMode) {
-      savedTxRows = [
-        {
-          id: `SIM-TX-${Date.now()}`,
-          total_amount: currentSubtotal,
-          items: cartItems,
-          table_number: tableNumber || 'Takeaway / Kasir',
-          payment_method: paymentMethod,
-          created_at: new Date().toISOString(),
-          order_channel: resolvedDefaultChannel,
-          payment_flow: 'pay_first',
-          payment_status: 'paid',
-          kitchen_status: 'served',
-          outlet_name: resolvedOutletLabel,
-          location_id: activeLocationId || null,
-          cashier_id: currentOperator?.id,
-          cashier_name: currentOperator?.name || 'Kasir Simulasi'
-        }
-      ];
+      const simOffline = isEffectiveOffline();
+      const simTxRow = {
+        id: simOffline ? `OFFLINE-SIM-TX-${Date.now()}` : `SIM-TX-${Date.now()}`,
+        total_amount: currentSubtotal,
+        items: cartItems,
+        table_number: tableNumber || 'Takeaway / Kasir',
+        payment_method: paymentMethod,
+        created_at: new Date().toISOString(),
+        order_channel: resolvedDefaultChannel,
+        payment_flow: 'pay_first',
+        payment_status: 'paid',
+        kitchen_status: 'served',
+        outlet_name: resolvedOutletLabel,
+        location_id: activeLocationId || null,
+        cashier_id: currentOperator?.id,
+        cashier_name: currentOperator?.name || 'Kasir Simulasi',
+        ...(simOffline ? { _offlinePending: true } : {})
+      };
+      if (simOffline) {
+        enqueueOfflineOperation('SIM-OFFLINE', {
+          type: 'CREATE_TRANSACTION',
+          payload: { totalAmount: currentSubtotal, tableNumber, paymentMethod },
+          previewRow: simTxRow
+        });
+      }
+      savedTxRows = [simTxRow];
     } else {
       savedTxRows = await saveTransaction(currentSubtotal, cartItems, tableNumber, paymentMethod, {
         orderChannel: resolvedDefaultChannel,
@@ -3244,14 +3661,17 @@ function AppContent() {
       orderChannel: resolvedDefaultChannel
     });
 
+    const savedOfflineTx = Boolean(savedTxRows?.[0]?._offlinePending);
     showToast({
-      title: 'Transaksi POS tercatat',
-      message: starterDeducted
+      title: savedOfflineTx ? 'Transaksi Disimpan Lokal (Mode Offline)' : 'Transaksi POS tercatat',
+      message: savedOfflineTx
+        ? `Struk & potongan stok ${tableNumber} selesai. Transaksi otomatis diunggah saat internet kembali.`
+        : starterDeducted
         ? `Kuota porsi menu berkurang untuk ${tableNumber}.`
         : reqs.length > 0 || retailReqs.length > 0
         ? `Stok otomatis terpotong untuk ${tableNumber}.`
         : `Pembayaran ${tableNumber} berhasil diproses.`,
-      variant: 'success'
+      variant: savedOfflineTx ? 'warning' : 'success'
     });
   };
 
@@ -3395,8 +3815,9 @@ function AppContent() {
 
     if (finalOrder.paymentStatus === 'paid' && !isClosedKitchenOrder) {
       if (isSimulationMode) {
+        const simOffline = isEffectiveOffline();
         const simTx = {
-          id: `SIM-TX-${Date.now()}`,
+          id: simOffline ? `OFFLINE-SIM-TX-${Date.now()}` : `SIM-TX-${Date.now()}`,
           order_id: finalOrder.id,
           order_number: finalOrder.orderNumber,
           total_amount: finalOrder.totalAmount,
@@ -3411,8 +3832,25 @@ function AppContent() {
           location_id: activeLocationId || null,
           cashier_id: finalOrder.cashierId,
           cashier_name: finalOrder.cashierName,
-          created_at: finalOrder.createdAt || new Date().toISOString()
+          created_at: finalOrder.createdAt || new Date().toISOString(),
+          ...(simOffline ? { _offlinePending: true } : {})
         };
+        if (simOffline) {
+          enqueueOfflineOperation('SIM-OFFLINE', {
+            type: 'CREATE_TRANSACTION',
+            payload: {
+              totalAmount: finalOrder.totalAmount,
+              tableNumber: finalOrder.tableNumber,
+              paymentMethod: finalOrder.paymentMethod
+            },
+            previewRow: simTx
+          });
+          showToast({
+            title: 'Transaksi Disimpan Lokal (Mode Offline)',
+            message: `${finalOrder.orderNumber} masuk antrean lokal dan otomatis naik ke cloud saat online.`,
+            variant: 'warning'
+          });
+        }
         setTransactions((prev) => [simTx, ...prev]);
       } else {
         const savedTxRows = await saveTransaction(
@@ -3434,6 +3872,13 @@ function AppContent() {
           }
         );
         if (Array.isArray(savedTxRows) && savedTxRows.length > 0) {
+          if (savedTxRows[0]?._offlinePending) {
+            showToast({
+              title: 'Transaksi Disimpan Lokal (Mode Offline)',
+              message: `${finalOrder.orderNumber} masuk antrean lokal dan otomatis dikirim ke Supabase saat online.`,
+              variant: 'warning'
+            });
+          }
           const nextTxList = [savedTxRows[0], ...transactions];
           setTransactions(nextTxList);
           const rebuiltDaily = buildDailySalesHistory({
@@ -3903,8 +4348,9 @@ function AppContent() {
         syncDailySalesHistoryEntries(rebuiltDaily.flatRows, resolvedOutletLabel);
       }
     } else {
+      const simOffline = isEffectiveOffline();
       const simTx = {
-        id: `SIM-TX-BILL-${Date.now()}`,
+        id: simOffline ? `OFFLINE-SIM-BILL-${Date.now()}` : `SIM-TX-BILL-${Date.now()}`,
         order_id: updated.id,
         order_number: updated.orderNumber,
         total_amount: updated.totalAmount,
@@ -3915,10 +4361,29 @@ function AppContent() {
         payment_flow: 'pay_later',
         payment_status: 'paid',
         kitchen_status: updated.kitchenStatus,
+        outlet_name: updated.outlet || resolvedOutletLabel,
+        location_id: activeLocationId || null,
         cashier_id: updated.cashierId,
         cashier_name: updated.cashierName,
-        created_at: new Date().toISOString()
+        created_at: new Date().toISOString(),
+        ...(simOffline ? { _offlinePending: true } : {})
       };
+      if (simOffline) {
+        enqueueOfflineOperation('SIM-OFFLINE', {
+          type: 'CREATE_TRANSACTION',
+          payload: {
+            totalAmount: updated.totalAmount,
+            tableNumber: updated.tableNumber,
+            paymentMethod: method
+          },
+          previewRow: simTx
+        });
+        showToast({
+          title: 'Pelunasan Disimpan Lokal (Mode Offline)',
+          message: `${updated.orderNumber} masuk antrean lokal dan otomatis naik ke cloud saat online.`,
+          variant: 'warning'
+        });
+      }
       setTransactions((prev) => [simTx, ...prev]);
     }
     syncTableOnBillSettled(updated);
@@ -4122,10 +4587,19 @@ function AppContent() {
           </button>
         </div>
       ) : (
-        <div className="pt-2">
+        <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
           <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] text-xs font-bold">
             <Lock size={14} /> Akun perusahaan Anda terdaftar pada Paket Starter
           </span>
+          {userRole === 'superadmin' && (
+            <button
+              type="button"
+              onClick={() => setIsBillingModalOpen(true)}
+              className="px-5 py-2.5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] font-extrabold text-xs cursor-pointer active:scale-95 transition-all"
+            >
+              Upgrade ke Pro / Enterprise
+            </button>
+          )}
         </div>
       )}
     </motion.div>
@@ -4177,10 +4651,17 @@ function AppContent() {
               initialPlan={subscriptionPlan}
               onPlanChange={setSubscriptionPlan}
               onCompleteRegistration={async ({
+                companyId: registeredCompanyId,
                 subscriptionPlan: chosenPlan,
+                preferredPlan,
+                billingCycle: chosenBillingCycle,
+                subscription: initialSub,
+                invoices: initialInvoices,
                 businessType: chosenBusinessType,
                 fnbServiceMode: chosenFnbServiceMode,
                 paymentFlow: chosenPaymentFlow,
+                paymentMethod: chosenPaymentMethod,
+                businessName: registeredBusinessName,
                 username,
                 email,
                 user
@@ -4190,7 +4671,29 @@ function AppContent() {
                 resetWorkspaceState();
                 setIsSimulationMode(false);
                 starterShowcaseAppliedRef.current = false;
-                if (chosenPlan) setSubscriptionPlan(chosenPlan);
+                if (registeredBusinessName) {
+                  setWorkspaceBusinessName(registeredBusinessName);
+                }
+                if (registeredCompanyId) {
+                  setActiveCompanyId(registeredCompanyId);
+                  setActiveCompanyIdState(registeredCompanyId);
+                }
+                const resolvedTrialSub =
+                  initialSub ||
+                  (
+                    await fetchOrInitCompanySubscription({
+                      companyId: registeredCompanyId || user?.id,
+                      preferredPlan: preferredPlan || chosenPlan || 'pro',
+                      billingCycle: chosenBillingCycle || 'monthly',
+                      paymentMethod: chosenPaymentMethod || 'qris',
+                      isSimulationMode: false
+                    })
+                  )?.subscription ||
+                  buildSimulationSubscriptionPreset('trial_14', chosenPlan || 'pro');
+                setSubscriptionRecord(resolvedTrialSub);
+                setSubscriptionInvoices(Array.isArray(initialInvoices) ? initialInvoices : []);
+                const trialState = evaluateSubscriptionState(resolvedTrialSub);
+                setSubscriptionPlan(trialState?.effectivePlanId || chosenPlan || 'pro');
                 const isRetailChoice = (chosenBusinessType || 'fnb') === 'retail';
                 const resolvedFnbMode = !isRetailChoice
                   ? chosenFnbServiceMode || 'dine_in_take_away'
@@ -4297,8 +4800,76 @@ function AppContent() {
             ? true
             : sidebarPreference === 'expanded'
             ? false
-            : effectiveActiveTab === 'pos' || userRole === 'kasir';
+            : effectiveActiveTab === 'pos';
         const isPosFullWorkspace = effectiveActiveTab === 'pos';
+
+        const handleExitAppSession = async () => {
+          if (activeSessionIdRef.current) {
+            await recordEmployeeSessionEvent({
+              sessionId: activeSessionIdRef.current,
+              eventType: 'logout'
+            });
+            activeSessionIdRef.current = null;
+          }
+          await supabase.auth.signOut();
+          activeAuthUserIdRef.current = null;
+          setActiveCompanyId(null);
+          setActiveCompanyIdState(null);
+          setSubscriptionPlan('pro');
+          setSubscriptionRecord(buildSimulationSubscriptionPreset('trial_14', 'pro'));
+          setSubscriptionInvoices([]);
+          setIsBillingModalOpen(false);
+          setSimulatedOfflineMode(false);
+          clearOfflineQueue('SIM-OFFLINE');
+          setEnterpriseLocations([]);
+          setBranchPrices({});
+          setLocationStocks([]);
+          setStockTransfers([]);
+          setIsSimulationMode(false);
+          starterShowcaseAppliedRef.current = false;
+          resetWorkspaceState();
+          setUserRole('superadmin');
+          setCurrentView('landing');
+          setActiveTab('pos');
+        };
+
+        // HARD LOCK: Jika masa uji coba 14 hari atau paket langganan habis, kunci seluruh operasional
+        if (subscriptionState.isLocked) {
+          return (
+            <motion.div
+              key="app-subscription-locked"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="w-full"
+            >
+              <SubscriptionExpiredGate
+                subscriptionState={subscriptionState}
+                invoices={subscriptionInvoices}
+                userRole={userRole}
+                businessName={
+                  isSimulationMode
+                    ? 'Stocko Demo Store'
+                    : workspaceBusinessName || currentOperator?.outlet || 'Usaha Anda'
+                }
+                isSimulationMode={isSimulationMode}
+                onCreateInvoice={handleCreateSubscriptionInvoice}
+                onConfirmPayment={handleConfirmSubscriptionPayment}
+                onRefreshSubscription={
+                  !isSimulationMode ? handleRefreshLiveSubscription : undefined
+                }
+                onLogout={handleExitAppSession}
+                onSwitchRole={isSimulationMode ? handleSwitchSimulationRole : undefined}
+                onResetSimulationTrial={
+                  isSimulationMode
+                    ? () => handleSelectSimulationSubscriptionPreset('trial_14')
+                    : undefined
+                }
+              />
+            </motion.div>
+          );
+        }
 
         return (
           <motion.div
@@ -4327,6 +4898,15 @@ function AppContent() {
                 onSwitchRole={isSimulationMode ? handleSwitchSimulationRole : undefined}
                 subscriptionPlan={subscriptionPlan}
                 setSubscriptionPlan={isSimulationMode ? handleChangeSubscriptionPlan : undefined}
+                subscriptionState={subscriptionState}
+                onOpenBillingModal={
+                  userRole === 'superadmin' ? () => setIsBillingModalOpen(true) : undefined
+                }
+                isOffline={isOffline}
+                offlinePendingCount={offlinePendingCount}
+                onToggleSimulatedOffline={
+                  isSimulationMode ? handleToggleSimulatedOffline : undefined
+                }
                 activeLocationType={activeLocationType}
                 enterpriseLocations={enterpriseLocations}
                 activeLocationId={activeLocationId}
@@ -4349,29 +4929,7 @@ function AppContent() {
                 onToggleCollapse={() =>
                   setSidebarPreference(isSidebarCollapsed ? 'expanded' : 'collapsed')
                 }
-                onBackToLanding={async () => {
-                  if (activeSessionIdRef.current) {
-                    await recordEmployeeSessionEvent({
-                      sessionId: activeSessionIdRef.current,
-                      eventType: 'logout'
-                    });
-                    activeSessionIdRef.current = null;
-                  }
-                  await supabase.auth.signOut();
-                  activeAuthUserIdRef.current = null;
-                  setActiveCompanyId(null);
-                  setSubscriptionPlan('pro');
-                  setEnterpriseLocations([]);
-    setBranchPrices({});
-                  setLocationStocks([]);
-                  setStockTransfers([]);
-                  setIsSimulationMode(false);
-                  starterShowcaseAppliedRef.current = false;
-                  resetWorkspaceState();
-                  setUserRole('superadmin');
-                  setCurrentView('landing');
-                  setActiveTab('pos');
-                }}
+                onBackToLanding={handleExitAppSession}
               />
 
               {/* Konten Utama */}
@@ -4395,6 +4953,35 @@ function AppContent() {
                       : 'max-w-7xl mx-auto w-full min-w-0 space-y-6'
                   }
                 >
+                  {/* BANNER MODE OFFLINE & ANTREAN SINKRONISASI CLOUD */}
+                  {!(activeTab === 'self-order') && (
+                    <OfflineStatusBanner
+                      isOffline={isOffline}
+                      isSimulatedOffline={isSimulatedOffline}
+                      pendingCount={offlinePendingCount}
+                      queueSummary={offlineQueueSummary}
+                      isSyncing={isSyncingOffline}
+                      isPosFullWorkspace={isPosFullWorkspace}
+                      onSyncNow={() => handleSyncOfflineQueue({ notifyIfEmpty: true })}
+                      onToggleSimulatedOffline={
+                        isSimulationMode ? handleToggleSimulatedOffline : undefined
+                      }
+                    />
+                  )}
+
+                  {/* BANNER UJI COBA 14 HARI / PENGINGAT MASA AKTIF LANGGANAN (KHUSUS OWNER) */}
+                  {!(activeTab === 'self-order') && (
+                    <SubscriptionBanner
+                      subscriptionState={subscriptionState}
+                      userRole={userRole}
+                      isSimulationMode={isSimulationMode}
+                      isPosFullWorkspace={isPosFullWorkspace}
+                      onOpenBillingModal={() => setIsBillingModalOpen(true)}
+                      onSelectSimulationPreset={
+                        isSimulationMode ? handleSelectSimulationSubscriptionPreset : undefined
+                      }
+                    />
+                  )}
                   {/* BAR KHUSUS PAKET ENTERPRISE: HANYA UNTUK ADMIN (SUPERADMIN) */}
                   {subscriptionPlan === 'enterprise' &&
                     userRole === 'superadmin' &&
@@ -5077,7 +5664,8 @@ function AppContent() {
                       {effectiveActiveTab === 'reporting' &&
                         canRoleAccessTab(userRole, 'reporting', {
                           businessType,
-                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan
                         }) && (
                         <ReportingModule
                           subscriptionPlan={subscriptionPlan}
@@ -5110,7 +5698,8 @@ function AppContent() {
                       {effectiveActiveTab === 'profitability' &&
                         canRoleAccessTab(userRole, 'profitability', {
                           businessType,
-                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan
                         }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
@@ -5150,7 +5739,8 @@ function AppContent() {
                       {effectiveActiveTab === 'seasonal-analytics' &&
                         canRoleAccessTab(userRole, 'seasonal-analytics', {
                           businessType,
-                          fnbServiceMode: merchantSettings?.fnbServiceMode
+                          fnbServiceMode: merchantSettings?.fnbServiceMode,
+                          subscriptionPlan
                         }) &&
                         (subscriptionPlan === 'starter' ? (
                           renderStarterLockedFeature(
@@ -5164,6 +5754,13 @@ function AppContent() {
                           )
                         ) : (
                           <SeasonalAnalyticsModule
+                            subscriptionPlan={subscriptionPlan}
+                            userRole={userRole}
+                            activeOutlet={activeOutlet}
+                            onChangeActiveOutlet={
+                              userRole === 'superadmin' ? setActiveOutlet : undefined
+                            }
+                            enterpriseLocations={enterpriseLocations}
                             products={scopedProducts}
                             ingredients={
                               selectedTopEnterpriseLoc
@@ -5223,6 +5820,27 @@ function AppContent() {
       <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
         {renderCurrentView()}
       </AnimatePresence>
+
+      {isBillingModalOpen && currentView === 'app' && !subscriptionState.isLocked && (
+        <SubscriptionBillingModal
+          isOpen={true}
+          onClose={() => setIsBillingModalOpen(false)}
+          subscriptionState={subscriptionState}
+          invoices={subscriptionInvoices}
+          businessName={
+            isSimulationMode
+              ? 'Stocko Demo Store'
+              : workspaceBusinessName || currentOperator?.outlet || 'Usaha Anda'
+          }
+          isSimulationMode={isSimulationMode}
+          onCreateInvoice={handleCreateSubscriptionInvoice}
+          onConfirmPayment={handleConfirmSubscriptionPayment}
+          onRefreshSubscription={!isSimulationMode ? handleRefreshLiveSubscription : undefined}
+          onSelectSimulationPreset={
+            isSimulationMode ? handleSelectSimulationSubscriptionPreset : undefined
+          }
+        />
+      )}
 
       <SimulationSetupModal
         isOpen={simulationSetupOpen}

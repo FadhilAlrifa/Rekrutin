@@ -40,7 +40,13 @@ import {
   validatePersonalEmployeeName,
   usernameToInternalAuthEmail
 } from '../../services/employeeAuditService';
-import { SUBSCRIPTION_PLANS } from '../../data/subscriptionPlans';
+import {
+  SUBSCRIPTION_PLANS,
+  FREE_TRIAL_DAYS,
+  formatRupiah,
+  getSubscriptionPlanPrice
+} from '../../data/subscriptionPlans';
+import { fetchOrInitCompanySubscription } from '../../services/subscriptionService';
 import { useNotify } from '../../components/common/NotificationContext';
 import CustomCursor from '../../components/landing/CustomCursor';
 
@@ -110,6 +116,7 @@ export default function Register({
 
   // Slide 3: Paket & Metode Pembayaran
   const [selectedPlanId, setSelectedPlanId] = useState(initialPlan || 'pro');
+  const [billingCycle, setBillingCycle] = useState('monthly');
   const [paymentMethod, setPaymentMethod] = useState('va_bank');
 
   // Slide 4: Tambah Karyawan atau Tidak
@@ -585,11 +592,13 @@ export default function Register({
         fnb_service_mode: effectiveFnbServiceMode,
         payment_flow: effectivePaymentFlow,
         subscription_plan: selectedPlanId,
+        billing_cycle: billingCycle,
         payment_method: paymentMethod
       }
     });
 
     // 3. Buat workspace perusahaan baru yang 100% bersih & terpisah dari perusahaan/akun sebelumnya
+    const trialEffectivePlan = selectedPlanId === 'enterprise' ? 'enterprise' : 'pro';
     await fetchOrInitCompanyWorkspace({
       companyId,
       adminId: companyId,
@@ -599,8 +608,16 @@ export default function Register({
       businessType,
       fnbServiceMode: effectiveFnbServiceMode,
       paymentFlow: effectivePaymentFlow,
-      subscriptionPlan: selectedPlanId,
+      subscriptionPlan: trialEffectivePlan,
       forceReset: true
+    });
+
+    const subInit = await fetchOrInitCompanySubscription({
+      companyId,
+      preferredPlan: selectedPlanId,
+      billingCycle,
+      paymentMethod,
+      isSimulationMode: false
     });
 
     await saveMerchantSettings(
@@ -651,7 +668,11 @@ export default function Register({
 
     await onCompleteRegistration?.({
       companyId,
-      subscriptionPlan: selectedPlanId,
+      subscriptionPlan: trialEffectivePlan,
+      preferredPlan: selectedPlanId,
+      billingCycle,
+      subscription: subInit?.subscription || null,
+      invoices: subInit?.invoices || [],
       businessType,
       fnbServiceMode: effectiveFnbServiceMode,
       paymentFlow: effectivePaymentFlow,
@@ -1450,15 +1471,62 @@ export default function Register({
                   onSubmit={handleSubmitStep3}
                   className="space-y-6"
                 >
-                  {/* Grid Paket */}
-                  <div className="space-y-2.5">
-                    <label className="block text-xs font-bold text-[#141414]">
-                      Pilih Paket Langganan
-                    </label>
+                  {/* Info Uji Coba Gratis 14 Hari Fitur Pro */}
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                      <Check size={16} strokeWidth={3} />
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-extrabold text-emerald-950">
+                        Gratis Uji Coba {FREE_TRIAL_DAYS} Hari — Akses Penuh Fitur Pro!
+                      </p>
+                      <p className="text-[11px] text-emerald-800 font-medium leading-relaxed">
+                        Tanpa bayar di muka. Akun baru otomatis mendapat uji coba gratis {FREE_TRIAL_DAYS} hari
+                        dengan fitur stok bahan otomatis &amp; peringatan kedaluwarsa. Setelah masa uji coba berakhir,
+                        Anda dapat melanjutkan dengan paket Bulanan atau Tahunan di bawah.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Grid Paket + Toggle Bulanan / Tahunan */}
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-[#141414]">
+                        Pilih Rencana Paket Setelah Uji Coba
+                      </label>
+                      <div className="inline-flex items-center bg-zinc-100 border border-zinc-200 p-1 rounded-xl w-fit">
+                        <button
+                          type="button"
+                          onClick={() => setBillingCycle('monthly')}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                            billingCycle === 'monthly'
+                              ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
+                              : 'text-[#52525B] hover:text-[#141414]'
+                          }`}
+                        >
+                          Bulanan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBillingCycle('yearly')}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                            billingCycle === 'yearly'
+                              ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
+                              : 'text-[#52525B] hover:text-[#141414]'
+                          }`}
+                        >
+                          <span>Tahunan</span>
+                          <span className="bg-emerald-500 text-white text-[9px] font-mono px-1.5 py-0.5 rounded-full">
+                            Hemat 2 Bln
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       {SUBSCRIPTION_PLANS.map((plan) => {
                         const selected = selectedPlanId === plan.id;
                         const PlanIcon = plan.icon || Briefcase;
+                        const planPricing = getSubscriptionPlanPrice(plan.id, billingCycle);
                         return (
                           <button
                             key={plan.id}
@@ -1511,14 +1579,20 @@ export default function Register({
 
                               <div>
                                 <p className="font-mono text-base font-black text-[#141414]">
-                                  {plan.price}
+                                  {formatRupiah(planPricing.totalAmount)}
                                   <span className="text-[10px] font-semibold text-[#52525B] ml-0.5">
-                                    {plan.period}
+                                    {planPricing.periodLabel}
                                   </span>
                                 </p>
-                                <p className="text-[10px] text-[#52525B] font-semibold mt-0.5">
-                                  {plan.subtitle}
-                                </p>
+                                {billingCycle === 'yearly' ? (
+                                  <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
+                                    Hemat {formatRupiah(planPricing.savingsAmount)} / tahun
+                                  </p>
+                                ) : (
+                                  <p className="text-[10px] text-[#52525B] font-semibold mt-0.5">
+                                    {plan.subtitle}
+                                  </p>
+                                )}
                               </div>
 
                               <ul className="space-y-1 pt-2 border-t border-zinc-200/70">
@@ -1603,10 +1677,12 @@ export default function Register({
                       </span>
                     </div>
                     <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-[#E5E5E5]">
-                      <span className="text-[#52525B] font-medium">Paket &amp; Pembayaran</span>
+                      <span className="text-[#52525B] font-medium">Uji Coba &amp; Rencana Paket</span>
                       <span className="font-extrabold text-[#B45309]">
-                        {activePlan.name} ({activePlan.price}
-                        {activePlan.period}) • {activePaymentLabel}
+                        Gratis {FREE_TRIAL_DAYS} Hari (Fitur Pro) → {activePlan.name} (
+                        {formatRupiah(getSubscriptionPlanPrice(selectedPlanId, billingCycle).totalAmount)}
+                        {getSubscriptionPlanPrice(selectedPlanId, billingCycle).periodLabel}) •{' '}
+                        {activePaymentLabel}
                       </span>
                     </div>
                   </div>

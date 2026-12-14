@@ -85,21 +85,18 @@ export default function DailySalesHistoryPanel({
       <div className="bg-white border border-[#E5E5E5] rounded-2xl p-6 shadow-sm space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-zinc-100">
           <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1.5">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">
-                Daily Sales History • Acuan Kuota Event
-              </span>
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <h2 className={`${compactTitle ? 'text-lg' : 'text-xl'} font-extrabold text-[#141414] tracking-tight`}>
+                Rekap Penjualan Harian &amp; Menu Terlaris
+              </h2>
               {filteredHistory.totals.daysCount > 0 && (
                 <span className="font-mono text-[10px] font-bold text-[#52525B] bg-[#FAFAFA] border border-[#E5E5E5] px-2.5 py-0.5 rounded-full">
                   {filteredHistory.totals.daysCount} Hari Tercatat
                 </span>
               )}
             </div>
-            <h2 className={`${compactTitle ? 'text-lg' : 'text-xl'} font-extrabold text-[#141414] tracking-tight`}>
-              Riwayat Penjualan Harian &amp; Menu Favorit
-            </h2>
             <p className="text-xs text-[#52525B] font-medium mt-0.5">
-              Lihat menu paling diminati dan kuota penjualan per hari sebagai acuan persiapan hari besar tanpa mengubah buffer stock historis.
+              Pantau total penjualan dan menu paling diminati berdasarkan tanggal sebagai bahan evaluasi operasional.
             </p>
           </div>
 
@@ -182,19 +179,19 @@ export default function DailySalesHistoryPanel({
           </div>
         )}
 
-        {/* Info Acuan Buffer Stock Tetap */}
+        {/* Info Singkat Rekap Harian */}
         <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-[11px] font-semibold text-[#52525B]">
           <ShieldCheck size={15} className="text-emerald-700 shrink-0" />
           <span>
-            <strong className="text-[#141414]">Acuan Kuota Event:</strong> Data kuota terjual per hari membantu persiapan stok hari besar. Nilai <em>buffer stock</em> minimum di gudang tetap mengacu riwayat dan tidak diubah otomatis.
+            <strong className="text-[#141414]">Catatan Rekap:</strong> Angka penjualan harian dihitung otomatis dari transaksi lunas dan tidak mengubah pengaturan stok aman minimum di gudang.
           </span>
         </div>
 
-        {/* Section 1: Menu Favorit & Benchmark Kuota Harian */}
+        {/* Section 1: Menu Favorit & Rata-Rata Penjualan Harian */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
-              <Award size={16} className="text-[#D97706]" /> Acuan Menu Favorit &amp; Kuota Harian
+              <Award size={16} className="text-[#D97706]" /> Peringkat Menu &amp; Rata-Rata Terjual Harian
             </h3>
             <span className="font-mono text-[10px] font-bold text-[#52525B]">
               Diurutkan dari total terjual terbanyak
