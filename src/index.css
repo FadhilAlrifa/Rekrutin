@@ -33,6 +33,23 @@
     @apply bg-[#FAFAFA] text-[#141414];
   }
 
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  /* Cegah Safari iOS melakukan auto-zoom saat mengetuk kolom input, textarea, atau select di HP/tablet */
+  @media (max-width: 1024px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;

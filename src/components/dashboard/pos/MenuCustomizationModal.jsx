@@ -181,49 +181,7 @@ function MenuCustomizationContent({
     });
   };
 
-  const handleSubmit = (useStandardOnly = false) => {
-    if (useStandardOnly) {
-      const stdChoiceMap = {};
-      (preset.optionGroups || []).forEach((og) => {
-        const def = getDefaultChoice(og);
-        if (def) stdChoiceMap[og.id] = def.id;
-      });
-      const stdTempHot = isTempSelectedHot(preset.optionGroups, stdChoiceMap);
-      const stdEntries = (preset.optionGroups || [])
-        .filter((og) => !(og.hideWhenTempHot && stdTempHot))
-        .map((og) => {
-          const def = getDefaultChoice(og);
-          return def ? { groupId: og.id, groupLabel: og.label, choice: def } : null;
-        })
-        .filter(Boolean);
-
-      const stdExtra = stdEntries.reduce(
-        (sum, entry) => sum + (Number(entry.choice?.price) || 0),
-        0
-      );
-
-      const stdOptions = {
-        presetType: preset.presetType,
-        optionSelections: stdChoiceMap,
-        optionEntries: stdEntries,
-        addons: [],
-        customNote: ''
-      };
-
-      onConfirm?.({
-        product,
-        qty,
-        basePrice,
-        addonTotal: stdExtra,
-        finalUnitPrice: basePrice + stdExtra,
-        selectedOptions: stdOptions,
-        note: formatCustomizationNote(stdOptions),
-        cartKey: buildCartKeyForCustomization(product.id, stdOptions),
-        previousCartKey: editingCartItem?.cartKey || null
-      });
-      return;
-    }
-
+  const handleSubmit = () => {
     const selectedOptions = {
       presetType: preset.presetType,
       optionSelections: selectedChoiceMap,
@@ -461,7 +419,7 @@ function MenuCustomizationContent({
       </div>
 
       {/* Footer: Qty Stepper + Total & Tombol Tambah */}
-      <div className="shrink-0 px-5 py-4 bg-[#FAFAFA] border-t border-[#E5E5E5] space-y-3">
+      <div className="shrink-0 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#FAFAFA] border-t border-[#E5E5E5] space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
@@ -503,26 +461,15 @@ function MenuCustomizationContent({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!editingCartItem && (
-            <button
-              type="button"
-              onClick={() => handleSubmit(true)}
-              className="px-3.5 py-3 rounded-xl bg-white hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-bold cursor-pointer transition-colors shrink-0"
-            >
-              Standar Saja
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleSubmit(false)}
-            className="flex-1 py-3 px-4 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold shadow-sm cursor-pointer transition-all active:scale-[0.99] tabular-nums"
-          >
-            {editingCartItem
-              ? `Simpan Perubahan • Rp ${lineTotal.toLocaleString('id-ID')}`
-              : `Tambahkan ke Keranjang • Rp ${lineTotal.toLocaleString('id-ID')}`}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleSubmit}
+          className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold shadow-sm cursor-pointer transition-all active:scale-[0.99] tabular-nums"
+        >
+          {editingCartItem
+            ? `Simpan Perubahan • Rp ${lineTotal.toLocaleString('id-ID')}`
+            : `Tambahkan ke Keranjang • Rp ${lineTotal.toLocaleString('id-ID')}`}
+        </button>
       </div>
     </motion.div>
   );
