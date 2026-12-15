@@ -1137,9 +1137,13 @@ export default function PosModule({
                                   </span>
                                   <button
                                     type="button"
-                                    title="Tambah 1 porsi standar cepat"
-                                    aria-label={`Tambah cepat ${prod.name}`}
-                                    onClick={() => addToCart(prod)}
+                                    title={isRetailProd ? `Tambah ${prod.name}` : 'Tambah dengan pilihan Add-on'}
+                                    aria-label={`Tambah ${prod.name}`}
+                                    onClick={() =>
+                                      isRetailProd
+                                        ? addToCart(prod)
+                                        : handleOpenCustomization(prod, stockEval, unitSuffix)
+                                    }
                                     className="w-5 h-5 flex items-center justify-center rounded-md hover:bg-zinc-700 cursor-pointer"
                                   >
                                     <Plus size={11} />
@@ -1153,15 +1157,17 @@ export default function PosModule({
                                       ? `Lihat bahan habis: ${missingLabel}`
                                       : isRetailProd
                                       ? `Tambah ${prod.name}`
-                                      : `Tambah cepat 1x standar (atau klik kartu untuk Add-on)`
+                                      : 'Pilih Add-on & Tambah ke Keranjang'
                                   }
                                   aria-label={`Tambah ${prod.name}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (!isAvailable) {
                                       showOutOfStockDetail(prod, stockEval);
-                                    } else {
+                                    } else if (isRetailProd) {
                                       addToCart(prod);
+                                    } else {
+                                      handleOpenCustomization(prod, stockEval, unitSuffix);
                                     }
                                   }}
                                   className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
@@ -1311,9 +1317,13 @@ export default function PosModule({
                                   </span>
                                   <button
                                     type="button"
-                                    title="Tambah 1 porsi standar cepat"
-                                    aria-label={`Tambah cepat ${prod.name}`}
-                                    onClick={() => addToCart(prod)}
+                                    title={isRetailProd ? `Tambah ${prod.name}` : 'Tambah dengan pilihan Add-on'}
+                                    aria-label={`Tambah ${prod.name}`}
+                                    onClick={() =>
+                                      isRetailProd
+                                        ? addToCart(prod)
+                                        : handleOpenCustomization(prod, stockEval, unitSuffix)
+                                    }
                                     className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-zinc-700 cursor-pointer"
                                   >
                                     <Plus size={11} />
@@ -1327,15 +1337,17 @@ export default function PosModule({
                                       ? `Lihat bahan habis: ${missingLabel}`
                                       : isRetailProd
                                       ? `Tambah ${prod.name}`
-                                      : 'Tambah cepat 1x standar (atau klik kartu untuk Add-on)'
+                                      : 'Pilih Add-on & Tambah ke Keranjang'
                                   }
                                   aria-label={`Tambah ${prod.name}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (!isAvailable) {
                                       showOutOfStockDetail(prod, stockEval);
-                                    } else {
+                                    } else if (isRetailProd) {
                                       addToCart(prod);
+                                    } else {
+                                      handleOpenCustomization(prod, stockEval, unitSuffix);
                                     }
                                   }}
                                   className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all shrink-0 cursor-pointer ${
