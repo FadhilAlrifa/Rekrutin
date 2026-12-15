@@ -175,6 +175,44 @@ import {
   resolveTransferDiscrepancy
 } from './utils/warehouseTransferEngine';
 
+function isSelfOrderRecord(order) {
+  if (!order) return false;
+  if (order.cashierId === 'self-order-qr' || order.cashierRole === 'self_order') return true;
+  return String(order.cashierName || '').toLowerCase().includes('qr meja');
+}
+
+function playNewOrderChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 880, start: 0, duration: 0.14 },
+      { freq: 1174.66, start: 0.13, duration: 0.22 }
+    ];
+    notes.forEach(({ freq, start, duration }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0.0001, now + start);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + duration + 0.02);
+    });
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // Abaikan jika autoplay audio dibatasi browser
+  }
+}
+
 function AppContent() {
   const { showToast } = useNotify();
   const [currentView, setCurrentView] = useState('landing');
@@ -216,6 +254,50 @@ function AppContent() {
   const tableRoomsRef = useRef(tableRooms);
   const tableLocalWriteTsRef = useRef(0);
   const isSyncingTablesRef = useRef(false);
+  const [unreadSelfOrders, setUnreadSelfOrders] = useState([]);
+  const knownOrderIdsRef = useRef(new Set());
+  const ordersHydratedRef = useRef(false);
+
+  const seedKnownOrders = useCallback((orderList = []) => {
+    const nextSet = new Set();
+    if (Array.isArray(orderList)) {
+      orderList.forEach((o) => {
+        if (o?.id != null) nextSet.add(String(o.id));
+      });
+    }
+    knownOrderIdsRef.current = nextSet;
+    ordersHydratedRef.current = true;
+  }, []);
+
+  const detectIncomingSelfOrders = useCallback((nextOrders = []) => {
+    if (!Array.isArray(nextOrders)) return;
+    if (!ordersHydratedRef.current) {
+      seedKnownOrders(nextOrders);
+      return;
+    }
+    const newlyArrived = [];
+    nextOrders.forEach((o) => {
+      if (o?.id == null) return;
+      const key = String(o.id);
+      if (!knownOrderIdsRef.current.has(key)) {
+        knownOrderIdsRef.current.add(key);
+        const isCancelled =
+          o.kitchenStatus === 'cancelled' || o.kitchenStatus === 'cancelled_waste';
+        if (isSelfOrderRecord(o) && !isCancelled) {
+          newlyArrived.push(o);
+        }
+      }
+    });
+    if (newlyArrived.length > 0) {
+      setUnreadSelfOrders((prev) => {
+        const seen = new Set(newlyArrived.map((o) => String(o.id)));
+        const merged = [...newlyArrived, ...prev.filter((o) => !seen.has(String(o.id)))];
+        return merged.slice(0, 15);
+      });
+      playNewOrderChime();
+    }
+  }, [seedKnownOrders]);
+
   const [posTableDraft, setPosTableDraft] = useState('');
   const [isRefreshingAudit, setIsRefreshingAudit] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
@@ -308,6 +390,7 @@ function AppContent() {
         }
 
         if (Array.isArray(remoteOrders)) {
+          detectIncomingSelfOrders(remoteOrders);
           setOrders(remoteOrders);
         }
 
@@ -321,7 +404,7 @@ function AppContent() {
         isSyncingTablesRef.current = false;
       }
     },
-    [activeCompanyId, isSimulationMode]
+    [activeCompanyId, isSimulationMode, detectIncomingSelfOrders]
   );
 
   const [enterpriseLocations, setEnterpriseLocations] = useState([]);
@@ -469,6 +552,9 @@ function AppContent() {
     setPriceHistory([]);
     setRetailPriceHistory([]);
     setOrders([]);
+    knownOrderIdsRef.current = new Set();
+    ordersHydratedRef.current = false;
+    setUnreadSelfOrders([]);
     setAuditLogs([]);
     setStockMovements([]);
     setStockLogs([]);
@@ -1592,7 +1678,10 @@ function AppContent() {
         : []
     );
     setRetailPriceHistory(Array.isArray(retailHistoryRes) ? retailHistoryRes : []);
-    setOrders(Array.isArray(dbOrders) ? dbOrders : []);
+    const safeDbOrders = Array.isArray(dbOrders) ? dbOrders : [];
+    seedKnownOrders(safeDbOrders);
+    setUnreadSelfOrders([]);
+    setOrders(safeDbOrders);
     setAuditLogs(Array.isArray(dbAudit) ? dbAudit : []);
     setStockMovements(Array.isArray(dbMovements) ? dbMovements : []);
     setStaffProfiles(staffRes?.success && Array.isArray(staffRes.data) ? staffRes.data : []);
@@ -1824,7 +1913,10 @@ function AppContent() {
       }
       if (Array.isArray(retailHistoryRes?.data)) setRetailPriceHistory(retailHistoryRes.data);
       if (savedSettings) setMerchantSettings(savedSettings);
-      if (Array.isArray(dbOrders)) setOrders(dbOrders);
+      if (Array.isArray(dbOrders)) {
+        seedKnownOrders(dbOrders);
+        setOrders(dbOrders);
+      }
       if (Array.isArray(dbAudit)) setAuditLogs(dbAudit);
       if (Array.isArray(dbMovements)) setStockMovements(dbMovements);
       if (Array.isArray(dbEvents) && dbEvents.length > 0) setSeasonalEvents(dbEvents);
@@ -1896,8 +1988,9 @@ function AppContent() {
 
     const unsubscribeRealtime = subscribeWorkspaceTableState(activeCompanyId, (evt) => {
       if (evt?.source === 'tables' && Array.isArray(evt.tables)) {
-        const remoteUpdatedMs = evt.updatedAt ? new Date(evt.updatedAt).getTime() : Date.now();
-        const recentlyWroteLocally = Date.now() - tableLocalWriteTsRef.current < 1200;
+        const nowMs = new Date().getTime();
+        const remoteUpdatedMs = evt.updatedAt ? new Date(evt.updatedAt).getTime() : nowMs;
+        const recentlyWroteLocally = nowMs - tableLocalWriteTsRef.current < 1200;
         if (!recentlyWroteLocally || remoteUpdatedMs >= tableLocalWriteTsRef.current) {
           const syncedRooms = mergeTableRoomsWithTables(
             Array.isArray(evt.rooms) && evt.rooms.length > 0 ? evt.rooms : tableRoomsRef.current,
@@ -1913,6 +2006,16 @@ function AppContent() {
             ...prev,
             lastSyncedAt: evt.updatedAt || new Date().toISOString()
           }));
+        }
+        if (!recentlyWroteLocally) {
+          fetchOrders({ refreshManifest: true })
+            .then((freshOrders) => {
+              if (Array.isArray(freshOrders)) {
+                detectIncomingSelfOrders(freshOrders);
+                setOrders(freshOrders);
+              }
+            })
+            .catch(() => {});
         }
         return;
       }
@@ -1933,7 +2036,23 @@ function AppContent() {
 
     const handleStorageSync = (e) => {
       if (!e?.key) return;
-      if (e.key.includes('stocko_tables_layout_v1:') && e.key.endsWith(`:${activeCompanyId}`)) {
+      if (
+        e.key === 'stocko_orders_v1' ||
+        (e.key.includes('stocko_orders_v1:') && e.key.endsWith(`:${activeCompanyId}`))
+      ) {
+        if (e.newValue) {
+          try {
+            const parsedOrders = JSON.parse(e.newValue);
+            if (Array.isArray(parsedOrders)) {
+              detectIncomingSelfOrders(parsedOrders);
+              setOrders(parsedOrders);
+              setTableSyncMeta((prev) => ({ ...prev, lastSyncedAt: new Date().toISOString() }));
+            }
+          } catch {
+            // Abaikan JSON rusak
+          }
+        }
+      } else if (e.key.includes('stocko_tables_layout_v1:') && e.key.endsWith(`:${activeCompanyId}`)) {
         const freshTables = loadWorkspaceTables(activeCompanyId);
         tablesRef.current = freshTables;
         setTables(freshTables);
@@ -1972,7 +2091,15 @@ function AppContent() {
       window.removeEventListener('storage', handleStorageSync);
       document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
-  }, [currentView, isSimulationMode, activeCompanyId, activeTab, userRole, syncTablesAndOrders]);
+  }, [
+    currentView,
+    isSimulationMode,
+    activeCompanyId,
+    activeTab,
+    userRole,
+    syncTablesAndOrders,
+    detectIncomingSelfOrders
+  ]);
 
   const checkExpiryAlert = (dateString) => {
     const status = checkExpiryStatus(dateString);
@@ -2583,6 +2710,8 @@ function AppContent() {
     setStockLogs(simAnalytics.stockLogs);
     setDailySalesRows([]);
     setOrders([]);
+    seedKnownOrders([]);
+    setUnreadSelfOrders([]);
     if (nextBusinessType === 'fnb' && resolvedFnbMode !== 'take_away_only') {
       const simTableData = createSimulationTablesAndWaitlist();
       setTables(simTableData.tables);
@@ -3724,6 +3853,8 @@ function AppContent() {
       setAuditLogs(simAnalytics.auditLogs);
       setStockLogs(simAnalytics.stockLogs);
       setOrders([]);
+      seedKnownOrders([]);
+      setUnreadSelfOrders([]);
     }
 
     if (
@@ -3754,7 +3885,8 @@ function AppContent() {
     paymentMethod,
     tableNumber,
     customerName = '',
-    isClosedKitchenOrder = false
+    isClosedKitchenOrder = false,
+    isSelfOrder = false
   }) => {
     const order = createOrderPayload({
       items,
@@ -3763,7 +3895,9 @@ function AppContent() {
       paymentMethod,
       tableNumber,
       customerName,
-      operator: currentOperator,
+      operator: isSelfOrder
+        ? { id: 'self-order-qr', name: 'QR Meja (Pelanggan)', role: 'self_order' }
+        : currentOperator,
       outlet: resolvedOutletLabel,
       isClosedKitchenOrder,
       businessType
@@ -3776,9 +3910,17 @@ function AppContent() {
       !isClosedKitchenOrder;
 
     const finalOrder = { ...order, stockDeducted: shouldDeductNow };
+    knownOrderIdsRef.current.add(String(finalOrder.id));
     setOrders((prev) => [finalOrder, ...prev]);
+    if (isSelfOrder) {
+      setUnreadSelfOrders((prev) => [
+        finalOrder,
+        ...prev.filter((o) => String(o.id) !== String(finalOrder.id))
+      ].slice(0, 15));
+      playNewOrderChime();
+    }
     if (!isSimulationMode) {
-      createOrderRecord(finalOrder);
+      await createOrderRecord(finalOrder);
     }
     if (finalOrder.orderChannel === 'dine_in') {
       syncTableOnOrderCreated({
@@ -4908,6 +5050,7 @@ function AppContent() {
                   isSimulationMode ? handleToggleSimulatedOffline : undefined
                 }
                 activeLocationType={activeLocationType}
+                unreadSelfOrderCount={unreadSelfOrders.length}
                 enterpriseLocations={enterpriseLocations}
                 activeLocationId={activeLocationId}
                 onSelectEnterpriseLocation={
@@ -5331,6 +5474,13 @@ function AppContent() {
                           }
                           isSimulationMode={isSimulationMode}
                           addonConfig={addonConfig}
+                          unreadSelfOrders={unreadSelfOrders}
+                          onDismissSelfOrderAlert={(orderId) =>
+                            setUnreadSelfOrders((prev) =>
+                              prev.filter((o) => String(o.id) !== String(orderId))
+                            )
+                          }
+                          onClearUnreadSelfOrders={() => setUnreadSelfOrders([])}
                         />
                       )}
 
@@ -5419,7 +5569,8 @@ function AppContent() {
                                 paymentFlow: flow,
                                 paymentMethod: flow === 'pay_later' ? 'open_bill' : 'qris',
                                 tableNumber: tableLabel,
-                                customerName: meta?.customerName || ''
+                                customerName: meta?.customerName || '',
+                                isSelfOrder: true
                               });
                               showToast({
                                 title: `Pesanan ${tableLabel} masuk`,

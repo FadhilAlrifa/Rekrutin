@@ -12,7 +12,7 @@ import ChangePaymentMethodModal from './reporting/ChangePaymentMethodModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShoppingCart, CheckCircle2, MessageSquare, 
-  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3
+  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight
 } from 'lucide-react';
 
 export default function PosModule({
@@ -37,7 +37,10 @@ export default function PosModule({
   onExternalTableLabelChange,
   onOpenTableMap,
   isSimulationMode = false,
-  addonConfig = null
+  addonConfig = null,
+  unreadSelfOrders = [],
+  onDismissSelfOrderAlert,
+  onClearUnreadSelfOrders
 }) {
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('Semua');
@@ -822,19 +825,33 @@ export default function PosModule({
               </button>
               <button
                 type="button"
-                onClick={() => setPosView('kitchen')}
+                onClick={() => {
+                  setPosView('kitchen');
+                  onClearUnreadSelfOrders?.();
+                }}
                 className={`h-7 px-3 rounded-md text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
                   posView === 'kitchen'
                     ? 'bg-[#141414] text-[#F59E0B]'
+                    : unreadSelfOrders.length > 0
+                    ? 'bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]'
                     : 'text-[#52525B] hover:text-[#141414]'
                 }`}
               >
-                <Receipt size={12} className="shrink-0" />
+                {unreadSelfOrders.length > 0 && posView !== 'kitchen' ? (
+                  <BellRing size={12} className="shrink-0 text-[#D97706]" />
+                ) : (
+                  <Receipt size={12} className="shrink-0" />
+                )}
                 <span>
                   {isRetailBusiness
                     ? `Nota (${activeKitchenCount})`
                     : `Bill & Nota (${activeKitchenCount})`}
                 </span>
+                {unreadSelfOrders.length > 0 && posView !== 'kitchen' && (
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#F59E0B] text-[#141414] font-mono text-[10px] font-extrabold leading-none">
+                    +{unreadSelfOrders.length}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -879,6 +896,39 @@ export default function PosModule({
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden">
           {/* PANEL KIRI: Filter + Katalog Produk Ringkas (Scrollable Mandiri) */}
           <div className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-hidden">
+            {/* Banner Persisten Pesanan Baru dari QR Meja */}
+            {!isStarter && unreadSelfOrders.length > 0 && (
+              <div className="shrink-0 bg-[#FFFBEB] border-b border-[#FDE68A] px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-lg bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
+                    <BellRing size={13} />
+                  </span>
+                  <p className="text-xs font-bold text-[#141414] truncate">
+                    {unreadSelfOrders.length === 1
+                      ? `Pesanan baru masuk dari ${unreadSelfOrders[0]?.tableNumber || 'Meja QR'}`
+                      : `${unreadSelfOrders.length} pesanan baru masuk dari Meja QR`}
+                    {unreadSelfOrders[0]?.customerName ? (
+                      <span className="font-medium text-[#52525B]">
+                        {' '}• {unreadSelfOrders[0].customerName}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileCartOpen(false);
+                    setPosView('kitchen');
+                    onClearUnreadSelfOrders?.();
+                  }}
+                  className="h-7 px-3 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Lihat Bill & Nota</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            )}
+
             {/* Toolbar Filter Kategori, Pencarian & Mode Padat */}
             <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-[#FAFAFA] border-b border-[#E5E5E5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-center p-1 bg-white border border-[#E5E5E5] rounded-xl overflow-x-auto hide-scrollbar w-fit max-w-full">
@@ -2208,6 +2258,113 @@ export default function PosModule({
         onClose={() => setSettlingBillOrder(null)}
         onConfirm={handleConfirmSettleOpenBill}
       />
+
+      {/* NOTIFIKASI LIVE PESANAN BARU DARI MEJA (QR SELF-ORDER) */}
+      <AnimatePresence>
+        {!isStarter && unreadSelfOrders.length > 0 && (() => {
+          const latestOrder = unreadSelfOrders[0];
+          const extraCount = unreadSelfOrders.length - 1;
+          const previewItems = Array.isArray(latestOrder?.items) ? latestOrder.items : [];
+          return (
+            <motion.div
+              key={latestOrder.id}
+              initial={{ opacity: 0, y: -14, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              role="status"
+              aria-live="polite"
+              className="fixed top-[72px] lg:top-4 right-3 sm:right-5 left-3 sm:left-auto sm:w-[376px] z-[55] bg-white border-2 border-[#F59E0B] rounded-2xl shadow-xl overflow-hidden"
+            >
+              <div className="bg-[#FFFBEB] border-b border-[#FDE68A] px-4 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#F59E0B] opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#D97706]" />
+                  </span>
+                  <BellRing size={14} className="text-[#B45309] shrink-0" />
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E] truncate">
+                    Pesanan Baru dari Meja
+                  </span>
+                  {extraCount > 0 && (
+                    <span className="font-mono text-[10px] font-extrabold bg-[#F59E0B] text-[#141414] px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                      +{extraCount} lagi
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDismissSelfOrderAlert?.(latestOrder.id)}
+                  aria-label="Tutup notifikasi pesanan baru"
+                  className="w-6 h-6 rounded-lg hover:bg-[#FDE68A]/70 text-[#92400E] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-[#141414] leading-snug truncate">
+                      {latestOrder.tableNumber || 'Meja QR'}
+                      {latestOrder.customerName ? ` • ${latestOrder.customerName}` : ''}
+                    </p>
+                    <p className="font-mono text-[11px] font-semibold text-[#52525B] mt-0.5">
+                      {latestOrder.orderNumber} •{' '}
+                      {latestOrder.paymentStatus === 'paid' ? 'Sudah Bayar (QRIS)' : 'Open Bill'}
+                    </p>
+                  </div>
+                  <span className="font-mono text-sm font-extrabold text-[#141414] tabular-nums shrink-0">
+                    Rp {Number(latestOrder.totalAmount || 0).toLocaleString('id-ID')}
+                  </span>
+                </div>
+
+                {previewItems.length > 0 && (
+                  <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3 py-2 space-y-1">
+                    {previewItems.slice(0, 2).map((item, idx) => (
+                      <div key={idx} className="text-xs leading-snug">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-[#141414] font-semibold">
+                            <span className="font-mono font-extrabold text-[#B45309] mr-1 tabular-nums">
+                              {item.qty}x
+                            </span>
+                            {item.name}
+                          </span>
+                        </div>
+                        {item.note && (
+                          <p className="text-[10px] text-[#92400E] truncate pl-5">{item.note}</p>
+                        )}
+                      </div>
+                    ))}
+                    {previewItems.length > 2 && (
+                      <p className="text-[10px] font-semibold text-[#52525B]">
+                        +{previewItems.length - 2} menu lainnya
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileCartOpen(false);
+                      if (posView !== 'kitchen') {
+                        setPosView('kitchen');
+                      }
+                      onClearUnreadSelfOrders?.();
+                    }}
+                    className="flex-1 h-9 px-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <span>{posView === 'kitchen' ? 'Tandai Sudah Dilihat' : 'Lihat di Bill & Nota'}</span>
+                    {posView !== 'kitchen' && <ArrowRight size={13} />}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
 
       {/* MODAL GANTI METODE PEMBAYARAN & REKONSILIASI */}
       <ChangePaymentMethodModal

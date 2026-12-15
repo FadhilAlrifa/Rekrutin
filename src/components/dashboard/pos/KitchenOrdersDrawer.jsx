@@ -12,7 +12,8 @@ import {
   X,
   LayoutGrid,
   List,
-  MapPin
+  MapPin,
+  QrCode
 } from 'lucide-react';
 import { ORDER_CHANNEL_LABELS } from '../../../utils/orderStateMachine';
 import { formatPaymentMethodLabel } from '../../../services/stockoService';
@@ -31,6 +32,12 @@ function formatChannelLabel(channel, isRetail) {
   if (channel === 'take_away') return 'Bawa Pulang';
   if (channel === 'online_closed_kitchen') return 'Online Order';
   return ORDER_CHANNEL_LABELS[channel] || channel || 'Langsung';
+}
+
+function isQrSelfOrder(order) {
+  if (!order) return false;
+  if (order.cashierId === 'self-order-qr' || order.cashierRole === 'self_order') return true;
+  return String(order.cashierName || '').toLowerCase().includes('qr meja');
 }
 
 export default function KitchenOrdersDrawer({
@@ -322,13 +329,22 @@ export default function KitchenOrdersDrawer({
                       const tableDisplay = formatCleanTable(order.tableNumber);
                       const channelText = formatChannelLabel(order.orderChannel, isRetail);
                       const items = order.items || [];
+                      const fromQrTable = isQrSelfOrder(order);
 
                       return (
                         <tr key={order.id} className="hover:bg-[#FAFAFA]/70 transition-colors">
                           <td className="py-3 px-4 align-top whitespace-nowrap">
-                            <p className="font-mono font-extrabold text-[#141414]">
-                              {order.orderNumber}
-                            </p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-mono font-extrabold text-[#141414]">
+                                {order.orderNumber}
+                              </p>
+                              {fromQrTable && (
+                                <span className="inline-flex items-center gap-1 bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] text-[10px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                                  <QrCode size={10} className="shrink-0" />
+                                  QR Meja
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] text-[#52525B] mt-0.5 inline-flex items-center gap-1 tabular-nums">
                               <Clock size={11} className="text-zinc-400" />
                               <span>{formatTime(order.createdAt)}</span>
@@ -488,6 +504,7 @@ export default function KitchenOrdersDrawer({
               const channelText = formatChannelLabel(order.orderChannel, isRetail);
               const tableDisplay = formatCleanTable(order.tableNumber);
               const paymentMethodText = formatPaymentMethodLabel(order.paymentMethod || 'cash');
+              const fromQrTable = isQrSelfOrder(order);
 
               return (
                 <article
@@ -511,6 +528,12 @@ export default function KitchenOrdersDrawer({
                           <MapPin size={10} className="text-[#D97706] shrink-0" />
                           <span className="truncate">{tableDisplay}</span>
                         </span>
+                        {fromQrTable && (
+                          <span className="inline-flex items-center gap-1 bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] text-[10px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                            <QrCode size={10} className="shrink-0" />
+                            QR Meja
+                          </span>
+                        )}
                       </div>
 
                       <span

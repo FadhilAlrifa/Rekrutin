@@ -42,6 +42,7 @@ export default function DashboardNavbar({
   lowStockCount = 0,
   retailLowStockCount = 0,
   waitlistCount = 0,
+  unreadSelfOrderCount = 0,
   businessType = 'fnb',
   fnbServiceMode = 'dine_in_take_away',
   onBackToLanding,
@@ -85,7 +86,8 @@ export default function DashboardNavbar({
         {
           id: 'pos',
           label: 'Kasir (POS)',
-          icon: Store
+          icon: Store,
+          count: unreadSelfOrderCount
         },
         {
           id: 'tables',
