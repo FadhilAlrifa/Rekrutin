@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { evaluateMenuStockStatus, getSmartUpsellRecommendations } from '../../utils/cogsCalculator';
 import { ORDER_CHANNEL_LABELS } from '../../utils/orderStateMachine';
 import { TABLE_STATUS_META } from '../../utils/tableQueueEngine';
@@ -52,6 +52,7 @@ export default function PosModule({
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
   const isSubmittingCheckoutRef = useRef(false);
   const [posView, setPosView] = useState('catalog');
+  const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
   const [catalogViewMode, setCatalogViewMode] = useState('compact'); // 'compact' (foto ringkas) | 'tiles' (super padat tanpa foto)
   const [orderChannel, setOrderChannel] = useState(
     externalTableLabel ? 'dine_in' : merchantSettings?.defaultOrderChannel || 'dine_in'
@@ -63,6 +64,25 @@ export default function PosModule({
     typeof onExternalTableLabelChange === 'function'
       ? onExternalTableLabelChange
       : setInternalTableLabel;
+
+  useEffect(() => {
+    if (!isMobileCartOpen) return;
+    const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 1024;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobileScreen) {
+      document.body.style.overflow = 'hidden';
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsMobileCartOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      if (isMobileScreen) {
+        document.body.style.overflow = prevOverflow;
+      }
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isMobileCartOpen]);
   const [workflowModalOpen, setWorkflowModalOpen] = useState(false);
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [modifyingOrder, setModifyingOrder] = useState(null);
@@ -545,6 +565,7 @@ export default function PosModule({
       }
       setCart([]);
       setTableLabel('');
+      setIsMobileCartOpen(false);
       setSuccessMsg(true);
       setTimeout(() => setSuccessMsg(false), 3000);
       return;
@@ -552,6 +573,7 @@ export default function PosModule({
 
     setSettlingBillOrder(null);
     if (paymentMethod === 'cash') {
+      setIsMobileCartOpen(false);
       setCashModalOpen(true);
       setCashReceived('');
     } else {
@@ -636,6 +658,7 @@ export default function PosModule({
 
       // Tutup modal tunai & kosongkan keranjang lebih awal agar respons instan dan anti double-click/spam
       setCashModalOpen(false);
+      setIsMobileCartOpen(false);
       setCart([]);
       setTableLabel('');
 
@@ -1335,11 +1358,29 @@ export default function PosModule({
             </div>
           </div>
 
-          {/* PANEL KANAN: Fixed Docked Keranjang Pesanan (Penuh dari Atas ke Bawah di Desktop) */}
+          {/* Backdrop Mobile untuk Bottom Sheet Keranjang */}
+          {isMobileCartOpen && (
+            <div
+              onClick={() => setIsMobileCartOpen(false)}
+              className="lg:hidden fixed inset-0 bg-[#141414]/45 backdrop-blur-[2px] z-40"
+              aria-hidden="true"
+            />
+          )}
+
+          {/* PANEL KANAN: Bottom Sheet di Mobile (< lg) • Fixed Docked Panel di Desktop (>= lg) */}
           <aside
             id="pos-cart-panel"
-            className="w-full lg:w-[376px] xl:w-[404px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-[#E5E5E5] flex flex-col lg:h-full"
+            className={`${
+              isMobileCartOpen
+                ? 'fixed inset-x-0 bottom-0 z-40 max-h-[88dvh] rounded-t-3xl shadow-2xl border-t flex'
+                : 'hidden lg:flex'
+            } lg:static lg:z-auto lg:max-h-none lg:rounded-none lg:shadow-none w-full lg:w-[376px] xl:w-[404px] shrink-0 bg-white lg:border-t-0 lg:border-l border-[#E5E5E5] flex-col lg:h-full overflow-hidden`}
           >
+            {/* Mobile Drag Handle */}
+            <div className="lg:hidden shrink-0 pt-2.5 pb-1 bg-white flex justify-center">
+              <span className="w-10 h-1 rounded-full bg-zinc-300" />
+            </div>
+
             {/* Header Keranjang (Fixed Top) */}
             <div className="shrink-0 px-4 py-3 border-b border-[#E5E5E5] flex items-center justify-between gap-2 bg-white">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -1372,11 +1413,19 @@ export default function PosModule({
                 <span className="bg-[#141414] text-[#F59E0B] font-mono text-[11px] font-extrabold px-2.5 py-1 rounded-lg tabular-nums">
                   {totalCartItems} Item
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileCartOpen(false)}
+                  aria-label="Tutup keranjang"
+                  className="lg:hidden w-8 h-8 rounded-full bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X size={15} />
+                </button>
               </div>
             </div>
 
             {/* Daftar Item Pesanan (Area Luas & Scroll Mandiri agar Pesanan Terpampang Jelas) */}
-            <div className="flex-1 min-h-[210px] lg:min-h-0 overflow-y-auto px-4 py-3 space-y-2 bg-white">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-2 bg-white">
               <AnimatePresence>
                 {cart.length === 0 ? (
                   <motion.div
@@ -1549,8 +1598,8 @@ export default function PosModule({
               </div>
             )}
 
-            {/* Footer Checkout Fixed Bottom (Selalu Siap Klik Tanpa Scroll Halaman) */}
-            <div className="shrink-0 border-t border-[#E5E5E5] bg-[#FAFAFA] px-4 py-3 space-y-2.5">
+            {/* Footer Checkout Fixed Bottom (Selalu Siap Klik Tanpa Scroll Halaman & Aman dari Home Bar iPhone) */}
+            <div className="shrink-0 border-t border-[#E5E5E5] bg-[#FAFAFA] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] space-y-2.5">
               {/* Kanal Order & Nomor Meja Ringkas */}
               {!isStarter && (
                 <div className="space-y-1.5">
@@ -1615,7 +1664,10 @@ export default function PosModule({
                         {onOpenTableMap && (
                           <button
                             type="button"
-                            onClick={onOpenTableMap}
+                            onClick={() => {
+                              setIsMobileCartOpen(false);
+                              onOpenTableMap();
+                            }}
                             className="shrink-0 text-[10px] font-extrabold text-[#B45309] hover:text-[#141414] px-1.5 py-1 cursor-pointer transition-colors"
                           >
                             Denah →
@@ -1711,7 +1763,7 @@ export default function PosModule({
                   type="button"
                   onClick={handleProcessPayment}
                   disabled={cart.length === 0 || isSubmittingCheckout}
-                  className="w-full bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 disabled:cursor-not-allowed text-[#141414] font-extrabold py-3 rounded-xl text-xs shadow-sm cursor-pointer transition-all active:scale-[0.99] tabular-nums"
+                  className="w-full min-h-[44px] bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 disabled:cursor-not-allowed text-[#141414] font-extrabold py-3 rounded-xl text-xs shadow-sm cursor-pointer transition-all active:scale-[0.99] tabular-nums"
                 >
                   {isPayLaterMode
                     ? isRetailBusiness
@@ -1727,21 +1779,21 @@ export default function PosModule({
         </div>
       )}
 
-      {/* Mobile Floating Quick-Jump Cart Bar */}
-      {posView === 'catalog' && cart.length > 0 && (
-        <div className="lg:hidden fixed bottom-4 inset-x-4 z-30">
+      {/* Mobile Floating Cart Trigger (otomatis sembunyi saat bottom-sheet keranjang terbuka) */}
+      {posView === 'catalog' && cart.length > 0 && !isMobileCartOpen && (
+        <div className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-4 z-30">
           <button
             type="button"
-            onClick={() => document.getElementById('pos-cart-panel')?.scrollIntoView({ behavior: 'smooth' })}
-            className="w-full bg-[#141414] text-white border border-zinc-800 rounded-2xl px-4 py-3.5 shadow-xl flex items-center justify-between cursor-pointer active:scale-[0.99] transition-transform"
+            onClick={() => setIsMobileCartOpen(true)}
+            className="w-full bg-[#141414] text-white border border-zinc-800 rounded-2xl px-4 py-3.5 shadow-xl flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition-transform"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-[#F59E0B] text-[#141414] flex items-center justify-center font-extrabold text-xs font-mono">
-                {cart.reduce((t, i) => t + i.qty, 0)}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#F59E0B] text-[#141414] flex items-center justify-center font-extrabold text-xs font-mono tabular-nums shrink-0">
+                {totalCartItems}
               </div>
-              <span className="text-xs font-bold">Lihat Keranjang & Bayar</span>
+              <span className="text-xs font-bold truncate">Lihat Keranjang &amp; Bayar</span>
             </div>
-            <span className="font-mono text-sm font-extrabold text-[#F59E0B]">
+            <span className="font-mono text-sm font-extrabold text-[#F59E0B] tabular-nums shrink-0">
               Rp {totalPrice.toLocaleString('id-ID')}
             </span>
           </button>
