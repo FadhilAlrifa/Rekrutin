@@ -1517,7 +1517,7 @@ export default function Register({
                         >
                           <span>Tahunan</span>
                           <span className="bg-emerald-500 text-white text-[9px] font-mono px-1.5 py-0.5 rounded-full">
-                            Hemat 2 Bln
+                            Diskon 20%
                           </span>
                         </button>
                       </div>
@@ -1578,6 +1578,16 @@ export default function Register({
                               </div>
 
                               <div>
+                                {billingCycle === 'yearly' && (
+                                  <div className="flex items-center gap-1.5 mb-0.5">
+                                    <span className="font-mono text-[11px] font-semibold text-zinc-400 line-through tabular-nums">
+                                      {formatRupiah(planPricing.originalTotalAmount)}
+                                    </span>
+                                    <span className="font-mono text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                      -{planPricing.discountPct}%
+                                    </span>
+                                  </div>
+                                )}
                                 <p className="font-mono text-base font-black text-[#141414]">
                                   {formatRupiah(planPricing.totalAmount)}
                                   <span className="text-[10px] font-semibold text-[#52525B] ml-0.5">

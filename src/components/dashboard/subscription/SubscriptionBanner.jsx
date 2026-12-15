@@ -79,7 +79,7 @@ export default function SubscriptionBanner({
             {isUrgent
               ? `Masa aktif berakhir ${formatEndDate(subscriptionState.periodEndIso)}. Segera perpanjang agar akses operasional tidak terkunci.`
               : subscriptionState.isTrialing
-              ? `Aktif penuh hingga ${formatEndDate(subscriptionState.periodEndIso)}. Pilih paket Bulanan atau Tahunan (hemat 2 bulan) kapan saja.`
+              ? `Aktif penuh hingga ${formatEndDate(subscriptionState.periodEndIso)}. Pilih paket Bulanan atau Tahunan (diskon 20%) kapan saja.`
               : `Aktif hingga ${formatEndDate(subscriptionState.periodEndIso)}.`}
           </p>
         </div>

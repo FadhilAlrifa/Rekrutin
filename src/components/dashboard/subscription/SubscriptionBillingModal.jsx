@@ -304,7 +304,7 @@ export default function SubscriptionBillingModal({
                     1. Pilih Siklus &amp; Paket Langganan
                   </h3>
                   <p className="text-xs text-[#52525B] font-medium">
-                    Pilih bayar bulanan yang fleksibel atau tahunan untuk hemat 2 bulan.
+                    Pilih bayar bulanan yang fleksibel atau tahunan dengan diskon 20%.
                   </p>
                 </div>
 
@@ -331,7 +331,7 @@ export default function SubscriptionBillingModal({
                   >
                     <span>Tahunan</span>
                     <span className="bg-emerald-500 text-white text-[9px] font-mono px-1.5 py-0.5 rounded-full">
-                      Hemat 2 Bln
+                      Diskon 20%
                     </span>
                   </button>
                 </div>
@@ -388,6 +388,16 @@ export default function SubscriptionBillingModal({
                         </div>
 
                         <div className="pt-1">
+                          {billingCycle === 'yearly' && (
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span className="font-mono text-[11px] font-semibold text-zinc-400 line-through tabular-nums">
+                                {formatRupiah(pInfo.originalTotalAmount)}
+                              </span>
+                              <span className="font-mono text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                Diskon {pInfo.discountPct}%
+                              </span>
+                            </div>
+                          )}
                           <p className="font-mono text-lg font-black text-[#141414] tabular-nums">
                             {formatRupiah(pInfo.totalAmount)}
                             <span className="text-[10px] font-semibold text-[#52525B] ml-1">

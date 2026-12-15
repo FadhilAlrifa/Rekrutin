@@ -114,7 +114,7 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
                 )}
                 <span className="relative z-10">Tahunan</span>
                 <span className="relative z-10 font-mono bg-[#F59E0B] text-[#141414] text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap">
-                  -2 Bln
+                  -20%
                 </span>
               </button>
             </div>
@@ -226,6 +226,16 @@ export default function Pricing({ onSelectPlan, onSimulatePlan }) {
 
                   {/* Price */}
                   <div className="pb-5 border-b border-[#E5E5E5]">
+                    {billingCycle === 'annual' && (
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="font-mono text-xs sm:text-sm font-semibold text-zinc-400 line-through tabular-nums">
+                          {formatRupiah(annualPricing.originalTotalAmount)}
+                        </span>
+                        <span className="font-mono text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                          Diskon {annualPricing.discountPct}%
+                        </span>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight font-mono text-[#141414] tabular-nums">
                         {displayPrice}

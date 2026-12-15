@@ -22,7 +22,7 @@ export const BILLING_CYCLES = {
     label: 'Tahunan',
     shortLabel: '/ tahun',
     durationDays: 365,
-    badge: 'Hemat 2 Bulan'
+    badge: 'Diskon 20%'
   }
 };
 
@@ -58,8 +58,8 @@ export const SUBSCRIPTION_PLANS = [
     price: 'Rp79.000',
     period: '/ bulan',
     monthlyPrice: 79000,
-    yearlyPrice: 790000,
-    yearlySavings: 158000,
+    yearlyPrice: 758400,
+    yearlySavings: 189600,
     icon: Store,
     target: 'Kedai kecil, booth minuman, atau toko pemula yang butuh kasir cepat dengan kontrol kuota porsi per menu.',
     highlight: false,
@@ -80,11 +80,11 @@ export const SUBSCRIPTION_PLANS = [
     id: 'pro',
     name: 'Paket Pro / Business',
     subtitle: 'Smart Inventory & Automated BOM',
-    price: 'Rp149.000',
+    price: 'Rp199.000',
     period: '/ bulan',
-    monthlyPrice: 149000,
-    yearlyPrice: 1490000,
-    yearlySavings: 298000,
+    monthlyPrice: 199000,
+    yearlyPrice: 1910400,
+    yearlySavings: 477600,
     icon: Layers,
     target: 'Kafe, restoran menengah, atau kedai dengan inventaris bahan baku aktif yang ingin mencegah kerugian & food waste.',
     highlight: true,
@@ -105,11 +105,11 @@ export const SUBSCRIPTION_PLANS = [
     id: 'enterprise',
     name: 'Paket Enterprise / Franchise',
     subtitle: 'Multi-Outlet & Central Kitchen',
-    price: 'Rp299.000',
+    price: 'Rp349.000',
     period: '/ outlet / bln',
-    monthlyPrice: 299000,
-    yearlyPrice: 2990000,
-    yearlySavings: 598000,
+    monthlyPrice: 349000,
+    yearlyPrice: 3350400,
+    yearlySavings: 837600,
     icon: Building2,
     target: 'Bisnis F&B berantai, waralaba (franchise), atau cloud kitchen dengan banyak cabang dan gudang pusat.',
     highlight: false,
@@ -136,11 +136,14 @@ export function getSubscriptionPlanPrice(planId, billingCycle = 'monthly') {
   const plan = getSubscriptionPlanById(planId);
   const isYearly = billingCycle === 'yearly';
   const totalAmount = isYearly ? plan.yearlyPrice : plan.monthlyPrice;
+  const originalTotalAmount = isYearly ? plan.monthlyPrice * 12 : plan.monthlyPrice;
   const monthlyEquivalent = isYearly ? Math.round(plan.yearlyPrice / 12) : plan.monthlyPrice;
   return {
     plan,
     billingCycle: isYearly ? 'yearly' : 'monthly',
     totalAmount,
+    originalTotalAmount,
+    discountPct: isYearly ? 20 : 0,
     monthlyEquivalent,
     savingsAmount: isYearly ? plan.yearlySavings : 0,
     durationDays: isYearly ? 365 : 30,

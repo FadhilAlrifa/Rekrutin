@@ -4719,7 +4719,7 @@ function AppContent() {
             onClick={() => setSubscriptionPlan('pro')}
             className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-bold text-xs shadow-sm cursor-pointer active:scale-95 transition-all"
           >
-            Coba Simulasi Paket Pro (Rp149.000/bln)
+            Coba Simulasi Paket Pro (Rp199.000/bln)
           </button>
           <button
             onClick={() => setSubscriptionPlan('enterprise')}

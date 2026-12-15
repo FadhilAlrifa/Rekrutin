@@ -221,12 +221,12 @@ BEGIN
 
   -- Harga dihitung di server (tidak bisa dimanipulasi dari client)
   v_amount := CASE
-    WHEN v_plan = 'starter' AND v_cycle = 'yearly' THEN 790000
+    WHEN v_plan = 'starter' AND v_cycle = 'yearly' THEN 758400
     WHEN v_plan = 'starter' THEN 79000
-    WHEN v_plan = 'pro' AND v_cycle = 'yearly' THEN 1490000
-    WHEN v_plan = 'pro' THEN 149000
-    WHEN v_plan = 'enterprise' AND v_cycle = 'yearly' THEN 2990000
-    ELSE 299000
+    WHEN v_plan = 'pro' AND v_cycle = 'yearly' THEN 1910400
+    WHEN v_plan = 'pro' THEN 199000
+    WHEN v_plan = 'enterprise' AND v_cycle = 'yearly' THEN 3350400
+    ELSE 349000
   END;
 
   v_days := CASE WHEN v_cycle = 'yearly' THEN 365 ELSE 30 END;

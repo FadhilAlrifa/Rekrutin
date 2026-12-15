@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import logoKominfo from '../../assets/logo_kominfo.svg';
-import { MapPin, Phone, Mail, Globe, ShieldCheck, X } from 'lucide-react';
+import { MapPin, Globe, ShieldCheck, Cloud, X } from 'lucide-react';
 
 export default function Footer({ onOpenRegister }) {
   const [showFloatingBar, setShowFloatingBar] = useState(true);
@@ -23,45 +22,37 @@ export default function Footer({ onOpenRegister }) {
             </div>
 
             <p className="text-xs sm:text-sm text-zinc-400 font-medium leading-relaxed max-w-md">
-              Aplikasi kasir dan pengelolaan stok bahan baku dari PT. Duluin Solusi Indonesia untuk membantu operasional usaha kuliner sehari-hari.
+              Aplikasi kasir (POS) dan pengelolaan stok bahan baku otomatis untuk membantu operasional usaha kuliner dan ritel sehari-hari.
             </p>
 
             <div className="space-y-2.5 text-xs sm:text-sm font-medium pt-1">
               <div className="flex items-start gap-2.5 text-zinc-400 hover:text-[#FAFAFA] transition-colors">
                 <MapPin size={16} className="text-[#F59E0B] shrink-0 mt-0.5" />
-                <span>
-                  Jl. Batununggal Indah Raya No.365, Batununggal, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40266
-                </span>
+                <span>Royal Spring, Makassar</span>
               </div>
-              <div className="flex items-center gap-2.5 text-zinc-400 hover:text-[#FAFAFA] transition-colors">
-                <Phone size={15} className="text-[#F59E0B] shrink-0" />
-                <span>081910031000</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-zinc-400 hover:text-[#FAFAFA] transition-colors">
-                <Mail size={15} className="text-[#F59E0B] shrink-0" />
-                <span>hello@duluin.com</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-zinc-400 hover:text-[#FAFAFA] transition-colors">
+              <a
+                href="https://stocko-duluinnovation.vercel.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2.5 text-zinc-400 hover:text-[#FAFAFA] transition-colors w-fit"
+              >
                 <Globe size={15} className="text-[#F59E0B] shrink-0" />
-                <span>duluinstocko.com</span>
-              </div>
+                <span>stocko-duluinnovation.vercel.app</span>
+              </a>
             </div>
           </div>
 
-          {/* Column 2: Compliance & Security */}
+          {/* Column 2: Platform Reliability & Data Protection */}
           <div className="md:col-span-4 space-y-3.5">
             <div className="bg-[#18181B] border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-2.5">
-              <div className="inline-flex items-center bg-white px-2.5 py-1.5 rounded-lg">
-                <img src={logoKominfo} alt="Logo Kominfo" className="h-5 sm:h-6 w-auto object-contain" />
+              <div className="inline-flex items-center gap-2 bg-[#F59E0B]/10 border border-[#F59E0B]/25 text-[#F59E0B] px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold uppercase tracking-wider">
+                <Cloud size={13} />
+                <span>Cloud &amp; Mode Offline</span>
               </div>
               <p className="text-xs font-medium text-zinc-400 leading-relaxed">
-                <strong className="text-[#FAFAFA]">PT. Duluin Solusi Indonesia</strong>
+                <strong className="text-[#FAFAFA]">Zero Hardware Lock-in</strong>
                 <br />
-                Terdaftar di Penyelenggara Sistem Elektronik
-                <br />
-                <span className="font-mono text-[11px] text-[#F59E0B] font-bold break-all">
-                  018780.01/DJAI.PSE/06/2025
-                </span>
+                Langsung jalan di HP, tablet, atau laptop yang sudah dimiliki. Transaksi tetap aman saat offline dan tersinkron otomatis saat koneksi kembali.
               </p>
             </div>
 
@@ -70,9 +61,9 @@ export default function Footer({ onOpenRegister }) {
                 <ShieldCheck className="text-emerald-400" size={18} />
               </div>
               <div className="text-xs font-bold text-[#FAFAFA]">
-                ISO/IEC 27001:2022
+                Isolasi Data &amp; Hak Akses (RBAC)
                 <span className="block font-medium text-zinc-400 text-[11px]">
-                  Certified Security Management
+                  Data terpisah per usaha dengan kontrol peran Owner, Kasir, Stocker, &amp; Finance
                 </span>
               </div>
             </div>
@@ -120,7 +111,7 @@ export default function Footer({ onOpenRegister }) {
 
         {/* Copyright */}
         <div className="pt-6 md:pt-8 flex flex-col sm:flex-row items-center justify-between gap-2 font-mono text-[11px] sm:text-xs text-zinc-500 text-center sm:text-left">
-          <span>&copy; {new Date().getFullYear()} PT. Duluin Solusi Indonesia.</span>
+          <span>&copy; {new Date().getFullYear()} STOCKO. All rights reserved.</span>
           <span>APLIKASI KASIR &amp; STOK GUDANG</span>
         </div>
       </div>
