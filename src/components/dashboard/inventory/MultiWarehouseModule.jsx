@@ -60,7 +60,8 @@ export default function MultiWarehouseModule({
   onAddOutletLocation,
   onRenameOutletLocation,
   onDeleteOutletLocation,
-  onSelectLocation
+  onSelectLocation,
+  onOpenBranchModal
 }) {
   const isAdmin = userRole === 'superadmin';
   const isRetail = businessType === 'retail';
@@ -499,17 +500,75 @@ export default function MultiWarehouseModule({
 
   return (
     <div className="space-y-6 pb-16">
-      {/* TOMBOL KELOLA CABANG KHUSUS ADMIN */}
-      {isAdmin && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setNewOutletOpen(true)}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <Store size={14} aria-hidden="true" /> Kelola Cabang ({outletLocations.length})
-          </button>
-        </div>
+      {/* ONBOARDING STEPPER: KHUSUS ADMIN ENTERPRISE YANG BELUM MEMILIKI CABANG OUTLET */}
+      {isAdmin && outletLocations.length === 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25 }}
+          className="bg-gradient-to-br from-[#141414] via-zinc-900 to-zinc-950 text-white rounded-3xl p-6 sm:p-7 border border-zinc-800 shadow-lg space-y-5"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30">
+                <Store size={12} aria-hidden="true" /> Langkah Awal Enterprise
+              </span>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                Buat Cabang Outlet Pertama Anda
+              </h2>
+              <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
+                Saat ini perusahaan Anda baru memiliki <strong className="text-white">Gudang Pusat (Central Warehouse)</strong>. Buat minimal 1 Cabang Outlet agar Anda bisa mengirim stok, menempatkan karyawan, dan mulai berjualan di Kasir POS.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenBranchModal ? onOpenBranchModal() : setNewOutletOpen(true)
+              }
+              className="min-h-[46px] px-5 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer active:scale-[0.98] transition-all shrink-0"
+            >
+              <Plus size={16} aria-hidden="true" /> Buat Cabang Outlet Pertama
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+            {[
+              { step: '1', title: 'Buat Cabang Outlet', desc: 'Cabang ke-1 gratis termasuk paket', active: true },
+              { step: '2', title: 'Tetapkan Karyawan', desc: 'Tugaskan Kasir, Stocker, Finance', active: false },
+              { step: '3', title: 'Kirim Stok ke Cabang', desc: 'Surat jalan & konfirmasi Stocker', active: false },
+              { step: '4', title: 'Mulai Jualan di Kasir', desc: 'Potong stok FEFO & laba cabang', active: false }
+            ].map((item) => (
+              <div
+                key={item.step}
+                className={`rounded-2xl p-3.5 border transition-colors ${
+                  item.active
+                    ? 'bg-[#F59E0B]/10 border-[#F59E0B]/45'
+                    : 'bg-white/[0.03] border-zinc-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <span
+                    className={`w-5 h-5 rounded-full text-[10px] font-mono font-extrabold flex items-center justify-center ${
+                      item.active
+                        ? 'bg-[#F59E0B] text-[#141414]'
+                        : 'bg-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {item.step}
+                  </span>
+                  <span
+                    className={`text-xs font-extrabold ${
+                      item.active ? 'text-[#F59E0B]' : 'text-zinc-200'
+                    }`}
+                  >
+                    {item.title}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400 pl-7">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </motion.div>
       )}
 
       {/* HEADER UTAMA: TERPISAH JELAS ANTARA WAREHOUSE VS OUTLET */}

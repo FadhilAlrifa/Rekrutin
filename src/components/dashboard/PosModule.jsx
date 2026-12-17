@@ -54,6 +54,18 @@ export default function PosModule({
   const [receiptData, setReceiptData] = useState(null);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
   const isSubmittingCheckoutRef = useRef(false);
+  const prevOutletRef = useRef(activeOutlet);
+
+  useEffect(() => {
+    if (
+      subscriptionPlan === 'enterprise' &&
+      prevOutletRef.current &&
+      prevOutletRef.current !== activeOutlet
+    ) {
+      setCart([]);
+    }
+    prevOutletRef.current = activeOutlet;
+  }, [activeOutlet, subscriptionPlan]);
   const [posView, setPosView] = useState('catalog');
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
   const [catalogViewMode, setCatalogViewMode] = useState('compact'); // 'compact' (foto ringkas) | 'tiles' (super padat tanpa foto)

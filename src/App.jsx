@@ -9,7 +9,8 @@ import {
   ArrowRight,
   CalendarClock,
   History,
-  X
+  X,
+  Store
 } from 'lucide-react';
 import LandingPage from './components/landing/LandingPage';
 import Register from './Page/auth/Register';
@@ -19,6 +20,7 @@ import PosModule from './components/dashboard/PosModule';
 import MenuManagementModule from './components/dashboard/menu/MenuManagementModal';
 import InventoryModule from './components/dashboard/inventory/InventoryModule';
 import MultiWarehouseModule from './components/dashboard/inventory/MultiWarehouseModule';
+import EnterpriseBranchModal from './components/dashboard/inventory/EnterpriseBranchModal';
 import AlertsModule from './components/dashboard/AlertsModule';
 import ReportingModule from './components/dashboard/reporting/ReportingModule';
 import ProfitabilityAiModule from './components/dashboard/reporting/ProfitabilityAiModule';
@@ -87,6 +89,8 @@ import {
   fetchWorkspaceAddonConfigFromDb,
   saveWorkspaceAddonConfigToDb,
   saveWorkspaceBranchPrices,
+  saveWorkspaceBranchProductIds,
+  saveWorkspaceExtraOutletSlots,
   updateRetailProductStock,
   fetchRetailPurchasePriceHistory,
   fetchTransactions,
@@ -111,6 +115,7 @@ import {
   fetchStaffProfiles,
   resolveAuthenticatedEmployeeProfile,
   recordEmployeeSessionEvent,
+  updateEmployeeProfile,
   clearEmployeeLocalCaches
 } from './services/employeeAuditService';
 import {
@@ -126,6 +131,7 @@ import {
   getHistoricalPurchaseReferenceForEvent
 } from './utils/seasonalForecasting';
 import { buildDailySalesHistory } from './utils/dailySalesHistory';
+import { calculateMenuCogs } from './utils/cogsCalculator';
 import {
   loadWorkspaceAddonConfig,
   saveWorkspaceAddonConfig
@@ -413,11 +419,28 @@ function AppContent() {
   const [isWarehouseSyncing, setIsWarehouseSyncing] = useState(false);
 
   const handleChangeTab = (tabId) => {
+    const effectiveLocationType =
+      subscriptionPlan === 'enterprise' && userRole === 'superadmin'
+        ? selectedTopEnterpriseLoc?.type || activeLocationType
+        : activeLocationType;
+    if (
+      subscriptionPlan === 'enterprise' &&
+      userRole === 'superadmin' &&
+      effectiveLocationType === 'warehouse' &&
+      ['pos', 'tables', 'self-order'].includes(tabId)
+    ) {
+      showToast({
+        title: 'Pilih Cabang Outlet Dulu',
+        message: 'Kasir & Meja tidak tersedia di Gudang Pusat. Pindahkan cabang di menu kiri bawah.',
+        variant: 'warning'
+      });
+      return;
+    }
     const allowed = canRoleAccessTab(userRole, tabId, {
       businessType: merchantSettings?.businessType || 'fnb',
       fnbServiceMode: merchantSettings?.fnbServiceMode || 'dine_in_take_away',
       subscriptionPlan,
-      locationType: activeLocationType
+      locationType: effectiveLocationType
     });
     if (!allowed) {
       showToast({
@@ -468,6 +491,12 @@ function AppContent() {
   // State Cabang Aktif (Khusus Paket Enterprise / Multi-Outlet)
   const [activeOutlet, setActiveOutlet] = useState('Semua Cabang (Terpusat)');
   const [branchPrices, setBranchPrices] = useState({});
+  const [branchProductIds, setBranchProductIds] = useState({});
+  const [extraOutletSlots, setExtraOutletSlots] = useState(0);
+  const [isTopBranchModalOpen, setIsTopBranchModalOpen] = useState(false);
+  const [showUnassignedEmployeesFilter, setShowUnassignedEmployeesFilter] = useState(false);
+  const [isAssigningUnassignedStaff, setIsAssigningUnassignedStaff] = useState(false);
+  const [dismissedUnassignedBanner, setDismissedUnassignedBanner] = useState(false);
 
   const activeLocationType =
     currentOperator?.locationType || (userRole === 'stocker' ? 'warehouse' : 'outlet');
@@ -514,7 +543,11 @@ function AppContent() {
 
   const scopedProducts = useMemo(() => {
     if (subscriptionPlan !== 'enterprise' || !activeLocationId) return products;
-    return products.map((p) => {
+    const allowedIds = branchProductIds?.[activeLocationId];
+    const branchFiltered = Array.isArray(allowedIds)
+      ? products.filter((p) => allowedIds.includes(String(p.id)))
+      : products;
+    return branchFiltered.map((p) => {
       const perBranch = branchPrices?.[String(p.id)] || {};
       const customPrice = Number(perBranch[activeLocationId]);
       const basePrice = Number(p.basePrice ?? p.price) || 0;
@@ -525,7 +558,167 @@ function AppContent() {
         price: Number.isFinite(customPrice) && customPrice > 0 ? customPrice : basePrice
       };
     });
-  }, [products, subscriptionPlan, activeLocationId, branchPrices]);
+  }, [products, subscriptionPlan, activeLocationId, branchPrices, branchProductIds]);
+
+  const scopedOrders = useMemo(() => {
+    if (
+      subscriptionPlan !== 'enterprise' ||
+      !activeOutlet ||
+      activeOutlet === 'Semua Cabang (Terpusat)'
+    ) {
+      return orders;
+    }
+    const targetName = String(activeOutlet).trim().toLowerCase();
+    return orders.filter((o) => {
+      const oLocId = String(o?.locationId || o?.location_id || '').trim();
+      const oOutlet = String(o?.outlet || o?.outletName || o?.outlet_name || '')
+        .trim()
+        .toLowerCase();
+      if (!oLocId && !oOutlet) return true;
+      if (activeLocationId && oLocId && oLocId === activeLocationId) return true;
+      return oOutlet === targetName;
+    });
+  }, [orders, subscriptionPlan, activeOutlet, activeLocationId]);
+
+  const scopedStockLogs = useMemo(() => {
+    if (
+      subscriptionPlan !== 'enterprise' ||
+      !activeOutlet ||
+      activeOutlet === 'Semua Cabang (Terpusat)'
+    ) {
+      return stockLogs;
+    }
+    const targetName = String(activeOutlet).trim().toLowerCase();
+    return stockLogs.filter((log) => {
+      const logOutlet = String(log?.outlet || log?.outletName || '').trim().toLowerCase();
+      if (!logOutlet) return true;
+      return logOutlet === targetName;
+    });
+  }, [stockLogs, subscriptionPlan, activeOutlet]);
+
+  const unassignedEnterpriseStaff = useMemo(() => {
+    if (subscriptionPlan !== 'enterprise' || userRole !== 'superadmin') return [];
+    const outlets = enterpriseLocations.filter((l) => l.type === 'outlet');
+    if (outlets.length === 0) return [];
+    const validLocIds = new Set(enterpriseLocations.map((l) => l.id));
+    const validLocNames = new Set(
+      enterpriseLocations.map((l) => String(l.name || '').trim().toLowerCase())
+    );
+    return (staffProfiles || []).filter((emp) => {
+      if ((emp.role || '').toLowerCase() === 'superadmin') return false;
+      const hasValidId = emp.locationId && validLocIds.has(emp.locationId);
+      const hasValidName =
+        emp.outletName && validLocNames.has(String(emp.outletName).trim().toLowerCase());
+      return !hasValidId && !hasValidName;
+    });
+  }, [subscriptionPlan, userRole, enterpriseLocations, staffProfiles]);
+
+  const handleAssignAllUnassignedStaff = async (targetOutlet) => {
+    if (!targetOutlet || unassignedEnterpriseStaff.length === 0) return;
+    setIsAssigningUnassignedStaff(true);
+    try {
+      const updatedMap = new Map();
+      for (const emp of unassignedEnterpriseStaff) {
+        const res = await updateEmployeeProfile({
+          employee: emp,
+          fullName: emp.fullName,
+          role: emp.role,
+          outletName: targetOutlet.name,
+          locationId: targetOutlet.id,
+          locationType: 'outlet'
+        });
+        if (res?.success && res?.employee) {
+          updatedMap.set(emp.id, res.employee);
+        } else {
+          updatedMap.set(emp.id, {
+            ...emp,
+            outletName: targetOutlet.name,
+            locationId: targetOutlet.id,
+            locationType: 'outlet'
+          });
+        }
+      }
+      setStaffProfiles((prev) => prev.map((p) => updatedMap.get(p.id) || p));
+      setShowUnassignedEmployeesFilter(false);
+      showToast({
+        title: 'Karyawan Ditempatkan',
+        message: `${unassignedEnterpriseStaff.length} karyawan berhasil ditugaskan ke ${targetOutlet.name}.`,
+        variant: 'success'
+      });
+    } finally {
+      setIsAssigningUnassignedStaff(false);
+    }
+  };
+
+  const handleAdminSelectOutlet = (nextName) => {
+    if (!nextName) return;
+    setActiveOutlet(nextName);
+    const cid = activeCompanyId || getActiveCompanyId() || '';
+    if (subscriptionPlan === 'enterprise' && userRole === 'superadmin' && cid) {
+      saveAdminSelectedOutlet(cid, nextName);
+    }
+    const nextLoc = enterpriseLocations.find((l) => l.name === nextName);
+    if (nextLoc?.type === 'warehouse' && ['pos', 'tables', 'self-order'].includes(activeTab)) {
+      setActiveTab('warehouse');
+      showToast({
+        title: 'Beralih ke Gudang Pusat',
+        message: 'Modul Kasir & Meja hanya tersedia untuk Cabang Outlet.',
+        variant: 'info'
+      });
+    }
+  };
+
+  const handleProductCreatedInBranch = async (productId) => {
+    if (subscriptionPlan !== 'enterprise' || !activeLocationId || !productId) return;
+    const pid = String(productId);
+    const existingList = Array.isArray(branchProductIds?.[activeLocationId])
+      ? branchProductIds[activeLocationId]
+      : products.map((p) => String(p.id));
+    const nextMap = {
+      ...(branchProductIds || {}),
+      [activeLocationId]: Array.from(new Set([pid, ...existingList]))
+    };
+    setBranchProductIds(nextMap);
+    if (!isSimulationMode) {
+      await saveWorkspaceBranchProductIds(nextMap);
+    }
+  };
+
+  const handleProductDeletedInBranch = async (productId) => {
+    if (subscriptionPlan !== 'enterprise' || !activeLocationId || !productId) return;
+    const pid = String(productId);
+    const existingList = Array.isArray(branchProductIds?.[activeLocationId])
+      ? branchProductIds[activeLocationId]
+      : products.map((p) => String(p.id));
+    const nextMap = {
+      ...(branchProductIds || {}),
+      [activeLocationId]: existingList.filter((id) => id !== pid)
+    };
+    setBranchProductIds(nextMap);
+    if (!isSimulationMode) {
+      await saveWorkspaceBranchProductIds(nextMap);
+    }
+  };
+
+  const enrichSoldItemsWithHppSnapshot = (items = [], bomIngredients = []) => {
+    if (!Array.isArray(items)) return [];
+    const activeIngs =
+      bomIngredients && bomIngredients.length > 0
+        ? bomIngredients
+        : selectedTopEnterpriseLoc
+        ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+        : ingredients;
+    return items.map((item) => {
+      if (Number.isFinite(Number(item?.hppSnapshot)) && Number(item.hppSnapshot) >= 0) {
+        return item;
+      }
+      const { cogs } = calculateMenuCogs(item, activeIngs, businessType);
+      return {
+        ...item,
+        hppSnapshot: Math.max(0, Math.round(Number(cogs) || 0))
+      };
+    });
+  };
 
   const handleSaveBranchPrices = async (productId, branchPriceMap) => {
     if (!productId) return;
@@ -575,9 +768,35 @@ function AppContent() {
     setPosTableDraft('');
     setEnterpriseLocations([]);
     setBranchPrices({});
+    setBranchProductIds({});
+    setExtraOutletSlots(0);
     setLocationStocks([]);
     setStockTransfers([]);
   };
+
+  const getTableScopeKey = (baseCid) => {
+    const cid = baseCid || activeCompanyId || getActiveCompanyId();
+    if (!cid) return null;
+    return subscriptionPlan === 'enterprise' && activeLocationId ? `${cid}:${activeLocationId}` : cid;
+  };
+
+  useEffect(() => {
+    if (currentView !== 'app' || isSimulationMode || subscriptionPlan !== 'enterprise' || !activeLocationId) {
+      return;
+    }
+    const baseCid = activeCompanyId || getActiveCompanyId();
+    if (!baseCid) return;
+    const scopeKey = `${baseCid}:${activeLocationId}`;
+    const localTables = loadWorkspaceTables(scopeKey);
+    const localWaitlist = loadWorkspaceWaitlist(scopeKey);
+    const localRooms = loadWorkspaceTableRooms(scopeKey);
+    tablesRef.current = localTables;
+    waitlistRef.current = localWaitlist;
+    tableRoomsRef.current = localRooms;
+    setTables(localTables);
+    setWaitlist(localWaitlist);
+    setTableRooms(localRooms);
+  }, [currentView, isSimulationMode, subscriptionPlan, activeCompanyId, activeLocationId]);
 
   const persistTablesState = (updater) => {
     const prev = tablesRef.current;
@@ -585,7 +804,7 @@ function AppContent() {
     tablesRef.current = next;
     setTables(next);
     if (!isSimulationMode) {
-      const cid = activeCompanyId || getActiveCompanyId();
+      const cid = getTableScopeKey();
       saveWorkspaceTables(cid, next);
       if (cid) {
         tableLocalWriteTsRef.current = new Date().getTime();
@@ -611,7 +830,7 @@ function AppContent() {
     waitlistRef.current = next;
     setWaitlist(next);
     if (!isSimulationMode) {
-      const cid = activeCompanyId || getActiveCompanyId();
+      const cid = getTableScopeKey();
       saveWorkspaceWaitlist(cid, next);
       if (cid) {
         tableLocalWriteTsRef.current = new Date().getTime();
@@ -637,7 +856,7 @@ function AppContent() {
     tableRoomsRef.current = next;
     setTableRooms(next);
     if (!isSimulationMode) {
-      const cid = activeCompanyId || getActiveCompanyId();
+      const cid = getTableScopeKey();
       saveWorkspaceTableRooms(cid, next);
       if (cid) {
         tableLocalWriteTsRef.current = new Date().getTime();
@@ -1612,6 +1831,8 @@ function AppContent() {
       workspace?.businessName || user.user_metadata?.business_name || 'Usaha Anda'
     );
     setBranchPrices(workspace?.branchPrices || {});
+    setBranchProductIds(workspace?.branchProductIds || {});
+    setExtraOutletSlots(Number(workspace?.extraOutletSlots) || 0);
 
     const resolvedBusinessType =
       workspace?.businessType || user.user_metadata?.business_type || 'fnb';
@@ -1745,11 +1966,26 @@ function AppContent() {
       setEnterpriseLocations(finalLocs);
       if (finalLocs.length > 0) {
         if (profile.role === 'superadmin') {
-          setActiveOutlet((prev) =>
-            finalLocs.some((l) => l.name === prev)
-              ? prev
-              : finalLocs.find((l) => l.type === 'outlet')?.name || finalLocs[0].name
+          const hasAnyOutlet = finalLocs.some((l) => l.type === 'outlet');
+          const savedOutlet = loadAdminSelectedOutlet(
+            profile.companyId || getActiveCompanyId() || ''
           );
+          const matchedSaved = finalLocs.find((l) => l.name === savedOutlet);
+          const resolvedOutlet =
+            matchedSaved?.name ||
+            finalLocs.find((l) => l.type === 'outlet')?.name ||
+            finalLocs[0].name;
+          setActiveOutlet((prev) =>
+            finalLocs.some((l) => l.name === prev) ? prev : resolvedOutlet
+          );
+          if (!hasAnyOutlet) {
+            setActiveTab('warehouse');
+          } else if (
+            matchedSaved?.type === 'warehouse' &&
+            ['pos', 'tables', 'self-order'].includes(activeTab)
+          ) {
+            setActiveTab('warehouse');
+          }
         } else {
           // Kasir, Stocker, dan Finance dikunci ketat ke lokasi cabangnya masing-masing
           const matchedStaffLoc =
@@ -2800,6 +3036,12 @@ function AppContent() {
       if (freshWs?.branchPrices) {
         setBranchPrices(freshWs.branchPrices);
       }
+      if (freshWs?.branchProductIds) {
+        setBranchProductIds(freshWs.branchProductIds);
+      }
+      if (freshWs?.extraOutletSlots !== undefined) {
+        setExtraOutletSlots(Number(freshWs.extraOutletSlots) || 0);
+      }
       const [dbLocs, dbLocStocks, dbTransfers, dbExpenses, dbTransactions] = await Promise.all([
         fetchEnterpriseLocations(cid, { preferDbTruth: userRole === 'superadmin' }),
         fetchLocationStocks(cid),
@@ -3523,26 +3765,67 @@ function AppContent() {
     });
   };
 
-  const handleAddOutletLocation = async (name) => {
+  const handleAddOutletLocation = async (name, { bypassQuota = false } = {}) => {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return { ok: false, error: 'Nama cabang wajib diisi.' };
+    const currentOutletsCount = enterpriseLocations.filter((l) => l.type === 'outlet').length;
+    const maxOutletQuota = 1 + Math.max(0, Number(extraOutletSlots) || 0);
+    if (!bypassQuota && currentOutletsCount >= maxOutletQuota) {
+      return {
+        ok: false,
+        requiresPayment: true,
+        pendingName: cleanName,
+        fee: 299000
+      };
+    }
     const cid = getActiveCompanyId() || 'SIM-ENT';
     const newLoc = {
       id: `LOC-OUT-${Date.now().toString().slice(-5)}-${cid}`,
       companyId: cid,
-      name,
+      name: cleanName,
       type: 'outlet',
       isActive: true
     };
     const nextLocs = [...enterpriseLocations, newLoc];
     setEnterpriseLocations(nextLocs);
+    if (currentOutletsCount === 0) {
+      handleAdminSelectOutlet(newLoc.name);
+      setDismissedUnassignedBanner(false);
+    }
+    const firstOutlet = enterpriseLocations.find((l) => l.type === 'outlet');
+    const nextBranchProductsMap = { ...(branchProductIds || {}) };
+    if (firstOutlet && !Array.isArray(nextBranchProductsMap[firstOutlet.id])) {
+      nextBranchProductsMap[firstOutlet.id] = products.map((p) => String(p.id));
+    }
+    nextBranchProductsMap[newLoc.id] = [];
+    setBranchProductIds(nextBranchProductsMap);
     if (!isSimulationMode) {
       await upsertEnterpriseLocation(newLoc);
+      await saveWorkspaceBranchProductIds(nextBranchProductsMap);
     }
     showToast({
       title: 'Cabang baru ditambahkan',
-      message: `${name} siap menerima kiriman stok dari Gudang Pusat.`,
+      message: `${cleanName} siap menerima kiriman stok dari Gudang Pusat.`,
       variant: 'success'
     });
     return newLoc;
+  };
+
+  const handleUnlockExtraOutletSlot = async (pendingName) => {
+    const nextSlots = Math.max(0, Number(extraOutletSlots) || 0) + 1;
+    setExtraOutletSlots(nextSlots);
+    if (!isSimulationMode) {
+      await saveWorkspaceExtraOutletSlots(nextSlots);
+    }
+    if (pendingName) {
+      return handleAddOutletLocation(pendingName, { bypassQuota: true });
+    }
+    showToast({
+      title: 'Slot Cabang Aktif (+1)',
+      message: 'Pembayaran Rp 299.000 tercatat. Slot cabang baru siap digunakan.',
+      variant: 'success'
+    });
+    return { ok: true };
   };
 
   const handleRenameOutletLocation = async (locId, newName) => {
@@ -3720,7 +4003,11 @@ function AppContent() {
       });
     }
 
-    const currentSubtotal = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+    const soldItemsWithHpp = enrichSoldItemsWithHppSnapshot(
+      cartItems,
+      selectedTopEnterpriseLoc ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id) : ingredients
+    );
+    const currentSubtotal = soldItemsWithHpp.reduce((sum, item) => sum + item.price * item.qty, 0);
     const resolvedDefaultChannel =
       businessType === 'fnb' && merchantSettings?.fnbServiceMode === 'take_away_only'
         ? 'take_away'
@@ -3731,7 +4018,7 @@ function AppContent() {
       const simTxRow = {
         id: simOffline ? `OFFLINE-SIM-TX-${Date.now()}` : `SIM-TX-${Date.now()}`,
         total_amount: currentSubtotal,
-        items: cartItems,
+        items: soldItemsWithHpp,
         table_number: tableNumber || 'Takeaway / Kasir',
         payment_method: paymentMethod,
         created_at: new Date().toISOString(),
@@ -3754,7 +4041,7 @@ function AppContent() {
       }
       savedTxRows = [simTxRow];
     } else {
-      savedTxRows = await saveTransaction(currentSubtotal, cartItems, tableNumber, paymentMethod, {
+      savedTxRows = await saveTransaction(currentSubtotal, soldItemsWithHpp, tableNumber, paymentMethod, {
         orderChannel: resolvedDefaultChannel,
         paymentFlow: 'pay_first',
         paymentStatus: 'paid',
@@ -3995,9 +4282,13 @@ function AppContent() {
         }
         setTransactions((prev) => [simTx, ...prev]);
       } else {
+        const itemsWithHpp = enrichSoldItemsWithHppSnapshot(
+          finalOrder.items,
+          selectedTopEnterpriseLoc ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id) : ingredients
+        );
         const savedTxRows = await saveTransaction(
           finalOrder.totalAmount,
-          finalOrder.items,
+          itemsWithHpp,
           finalOrder.tableNumber,
           finalOrder.paymentMethod,
           {
@@ -4454,9 +4745,13 @@ function AppContent() {
     setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
     if (!isSimulationMode) {
       await updateOrderRecord(updated);
+      const itemsWithHpp = enrichSoldItemsWithHppSnapshot(
+        updated.items,
+        selectedTopEnterpriseLoc ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id) : ingredients
+      );
       const savedTxRows = await saveTransaction(
         updated.totalAmount,
-        updated.items,
+        itemsWithHpp,
         updated.tableNumber,
         method,
         {
@@ -5049,10 +5344,17 @@ function AppContent() {
                 onToggleSimulatedOffline={
                   isSimulationMode ? handleToggleSimulatedOffline : undefined
                 }
-                activeLocationType={activeLocationType}
+                activeLocationType={
+                  subscriptionPlan === 'enterprise' && userRole === 'superadmin'
+                    ? selectedTopEnterpriseLoc?.type || activeLocationType
+                    : activeLocationType
+                }
                 unreadSelfOrderCount={unreadSelfOrders.length}
                 enterpriseLocations={enterpriseLocations}
                 activeLocationId={activeLocationId}
+                activeOutlet={activeOutlet}
+                onAdminSelectOutlet={handleAdminSelectOutlet}
+                onOpenBranchModal={() => setIsTopBranchModalOpen(true)}
                 onSelectEnterpriseLocation={
                   isSimulationMode ? handleSelectEnterpriseLocation : undefined
                 }
@@ -5125,60 +5427,111 @@ function AppContent() {
                       }
                     />
                   )}
-                  {/* BAR KHUSUS PAKET ENTERPRISE: HANYA UNTUK ADMIN (SUPERADMIN) */}
+                  {/* CONTEXT PILL: SELALU TERLIHAT SAAT ADMIN BERADA DI MODE GUDANG PUSAT */}
                   {subscriptionPlan === 'enterprise' &&
                     userRole === 'superadmin' &&
-                    !(activeTab === 'self-order') && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className={`bg-[#111111] text-[#FAFAFA] rounded-2xl px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-zinc-800 shadow-sm ${
-                        isPosFullWorkspace ? 'mx-4 mt-3 shrink-0' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
-                          <Building2 size={18} />
+                    selectedTopEnterpriseLoc?.type === 'warehouse' && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2 text-xs text-amber-950 font-medium">
+                          <span className="font-mono text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-[#141414] text-[#F59E0B] shrink-0">
+                            Mode Gudang Pusat
+                          </span>
+                          <span>
+                            Belanja &amp; stok di sini tercatat sebagai <strong>Cost Center Gudang Pusat</strong>, bukan cabang outlet.
+                          </span>
                         </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-extrabold tracking-tight">
-                              Pengelolaan Banyak Cabang &amp; Gudang Pusat
-                            </span>
-                            <span className="font-mono text-[9px] font-bold uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-                              Sinkronisasi Aktif
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-zinc-400 font-medium">
-                            Pantau inventaris, mutasi stok antar-cabang, dan laporan penjualan terpusat.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-[10px] font-bold text-zinc-400 uppercase">
-                          Cabang:
-                        </span>
-                        <select
-                          value={
-                            enterpriseLocations.some((l) => l.name === activeOutlet)
-                              ? activeOutlet
-                              : enterpriseLocations.find((l) => l.type === 'outlet')?.name ||
-                                enterpriseLocations[0]?.name ||
-                                ''
+                        {(() => {
+                          const firstOutlet = enterpriseLocations.find((l) => l.type === 'outlet');
+                          if (firstOutlet) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleAdminSelectOutlet(firstOutlet.name)}
+                                className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#141414] hover:text-[#F59E0B] border border-amber-300 text-[#141414] text-[11px] font-extrabold cursor-pointer transition-colors shrink-0"
+                              >
+                                Pindah ke {firstOutlet.name} →
+                              </button>
+                            );
                           }
-                          onChange={(e) => setActiveOutlet(e.target.value)}
-                          className="bg-zinc-900 border border-zinc-700 text-white text-xs font-bold rounded-xl px-3.5 py-2 focus:outline-none focus:border-[#F59E0B] cursor-pointer"
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setIsTopBranchModalOpen(true)}
+                              className="px-3 py-1.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[11px] font-extrabold cursor-pointer transition-colors shrink-0"
+                            >
+                              + Buat Cabang Pertama
+                            </button>
+                          );
+                        })()}
+                      </motion.div>
+                    )}
+
+                  {/* PROMPT KARYAWAN BELUM DITEMPATKAN KE CABANG (HASIL FORM REGISTER ENTERPRISE) */}
+                  {subscriptionPlan === 'enterprise' &&
+                    userRole === 'superadmin' &&
+                    !dismissedUnassignedBanner &&
+                    unassignedEnterpriseStaff.length > 0 && (() => {
+                      const targetOutlet =
+                        enterpriseLocations.find(
+                          (l) => l.type === 'outlet' && l.name === activeOutlet
+                        ) || enterpriseLocations.find((l) => l.type === 'outlet');
+                      if (!targetOutlet) return null;
+                      return (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.22 }}
+                          className="mb-4 bg-white border border-amber-300 rounded-2xl px-4 py-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                         >
-                          {enterpriseLocations.map((loc) => (
-                            <option key={loc.id} value={loc.name}>
-                              {loc.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </motion.div>
-                  )}
+                          <div className="flex items-start sm:items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+                              <Store size={16} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-[#141414]">
+                                Ada {unassignedEnterpriseStaff.length} karyawan yang belum ditempatkan ke cabang.
+                              </p>
+                              <p className="text-[11px] text-[#52525B] font-medium mt-0.5">
+                                Tugaskan ke <strong>{targetOutlet.name}</strong> sekarang agar muncul di jadwal &amp; filter cabang tersebut?
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isAssigningUnassignedStaff}
+                              onClick={() => handleAssignAllUnassignedStaff(targetOutlet)}
+                              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold cursor-pointer transition-colors disabled:opacity-50"
+                            >
+                              {isAssigningUnassignedStaff ? 'Menugaskan...' : 'Tugaskan Semua'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowUnassignedEmployeesFilter(true);
+                                setActiveTab('employees');
+                              }}
+                              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              Atur Manual
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDismissedUnassignedBanner(true)}
+                              aria-label="Tutup pengingat penempatan karyawan"
+                              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    })()}
 
                   {/* PENGINGAT JADWAL MUSIMAN / HARI BESAR (KHUSUS PEMILIK / SUPERADMIN) */}
                   {!dismissedReminderBanner &&
@@ -5438,7 +5791,52 @@ function AppContent() {
                         canRoleAccessTab(userRole, 'pos', {
                           businessType,
                           fnbServiceMode: merchantSettings?.fnbServiceMode
-                        }) && (
+                        }) &&
+                        (subscriptionPlan === 'enterprise' &&
+                        userRole === 'superadmin' &&
+                        selectedTopEnterpriseLoc?.type === 'warehouse' ? (
+                          <motion.div
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="bg-white border border-zinc-200 rounded-3xl p-8 max-w-xl mx-auto my-8 text-center space-y-4 shadow-sm"
+                          >
+                            <div className="w-12 h-12 rounded-2xl bg-[#141414] text-[#F59E0B] flex items-center justify-center mx-auto">
+                              <Building2 size={22} />
+                            </div>
+                            <span className="inline-block font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] px-3 py-1 rounded-full">
+                              Mode Gudang Pusat (Central Warehouse)
+                            </span>
+                            <h2 className="text-xl font-extrabold text-[#141414]">
+                              Gudang Pusat Bukan Lokasi Transaksi Kasir
+                            </h2>
+                            <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed">
+                              Kasir (POS) hanya digunakan di <strong>Cabang Outlet</strong> agar stok dapur dan omzet penjualan tercatat tepat per cabang. Pilih cabang outlet Anda atau buat cabang baru untuk mulai berjualan.
+                            </p>
+                            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                              {enterpriseLocations.find((l) => l.type === 'outlet') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const firstOutlet = enterpriseLocations.find(
+                                      (l) => l.type === 'outlet'
+                                    );
+                                    if (firstOutlet) handleAdminSelectOutlet(firstOutlet.name);
+                                  }}
+                                  className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] font-extrabold text-xs cursor-pointer transition-colors"
+                                >
+                                  Pindah ke {enterpriseLocations.find((l) => l.type === 'outlet')?.name}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setIsTopBranchModalOpen(true)}
+                                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] font-extrabold text-xs cursor-pointer transition-colors"
+                              >
+                                + Buat Cabang Baru
+                              </button>
+                            </div>
+                          </motion.div>
+                        ) : (
                         <PosModule
                           products={scopedProducts}
                           ingredients={
@@ -5449,7 +5847,7 @@ function AppContent() {
                           onCheckout={handleCheckout}
                           subscriptionPlan={subscriptionPlan}
                           activeOutlet={activeOutlet}
-                          orders={orders}
+                          orders={scopedOrders}
                           merchantSettings={merchantSettings}
                           onSaveMerchantSettings={handleSaveMerchantSettings}
                           currentOperator={currentOperator}
@@ -5482,7 +5880,7 @@ function AppContent() {
                           }
                           onClearUnreadSelfOrders={() => setUnreadSelfOrders([])}
                         />
-                      )}
+                        ))}
 
                       {effectiveActiveTab === 'tables' &&
                         canRoleAccessTab(userRole, 'tables', {
@@ -5493,7 +5891,7 @@ function AppContent() {
                             tables={tables}
                             waitlist={waitlist}
                             rooms={tableRooms}
-                            orders={orders}
+                            orders={scopedOrders}
                             merchantSettings={merchantSettings}
                             userRole={userRole}
                             onAddRoom={handleAddTableRoom}
@@ -5556,8 +5954,12 @@ function AppContent() {
                           )
                         ) : (
                           <SelfOrderModule
-                            products={products}
-                            ingredients={ingredients}
+                            products={scopedProducts}
+                            ingredients={
+                              selectedTopEnterpriseLoc
+                                ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+                                : ingredients
+                            }
                             tables={tables}
                             paymentFlow={merchantSettings?.paymentFlow || 'pay_first'}
                             addonConfig={addonConfig}
@@ -5600,6 +6002,14 @@ function AppContent() {
                           subscriptionPlan={subscriptionPlan}
                           enterpriseLocations={enterpriseLocations}
                           onSaveBranchPrices={handleSaveBranchPrices}
+                          onProductCreatedInBranch={handleProductCreatedInBranch}
+                          onProductDeletedInBranch={handleProductDeletedInBranch}
+                          isViewingWarehouse={selectedTopEnterpriseLoc?.type === 'warehouse'}
+                          primaryOutletName={
+                            enterpriseLocations.find((l) => l.type === 'outlet')?.name || ''
+                          }
+                          onSwitchToOutlet={handleAdminSelectOutlet}
+                          onOpenBranchModal={() => setIsTopBranchModalOpen(true)}
                           addonConfig={addonConfig}
                           onSaveAddonConfig={handleSaveAddonConfig}
                           onUpgradePlan={isSimulationMode ? handleChangeSubscriptionPlan : undefined}
@@ -5650,8 +6060,9 @@ function AppContent() {
                             onRenameOutletLocation={handleRenameOutletLocation}
                             onDeleteOutletLocation={handleDeleteOutletLocation}
                             onSelectLocation={(loc) => {
-                              if (loc?.name) setActiveOutlet(loc.name);
+                              if (loc?.name) handleAdminSelectOutlet(loc.name);
                             }}
+                            onOpenBranchModal={() => setIsTopBranchModalOpen(true)}
                           />
                         )}
 
@@ -5686,7 +6097,7 @@ function AppContent() {
                             onBatchFillMarketPrices={handleBatchFillMarketPrices}
                             subscriptionPlan={subscriptionPlan}
                             activeOutlet={activeOutlet}
-                            stockLogs={stockLogs}
+                            stockLogs={scopedStockLogs}
                             onAddStockLog={handleAddStockLog}
                             onRecordAudit={handleRecordAudit}
                             currentOperator={currentOperator}
@@ -5694,6 +6105,7 @@ function AppContent() {
                             onUpgradePlan={isSimulationMode ? setSubscriptionPlan : undefined}
                             holidayReminders={userRole === 'superadmin' ? activeHolidayReminders : []}
                             onOpenHolidayReminder={setSelectedReminderEvent}
+                            onNavigateToWarehouse={() => setActiveTab('warehouse')}
                             onDeleteVirtualIngredient={async (itemId) => {
                               const matchingRows = locationStocks.filter(
                                 (s) => String(s.itemId) === String(itemId)
@@ -5805,7 +6217,12 @@ function AppContent() {
                           onUpgradePlan={isSimulationMode ? setSubscriptionPlan : undefined}
                           onRecordAudit={handleRecordAudit}
                           isSimulationMode={isSimulationMode}
+                          activeOutlet={activeOutlet}
                           enterpriseLocations={enterpriseLocations}
+                          extraOutletSlots={extraOutletSlots}
+                          onUnlockExtraOutletSlot={handleUnlockExtraOutletSlot}
+                          initialShowUnassigned={showUnassignedEmployeesFilter}
+                          onClearInitialShowUnassigned={() => setShowUnassignedEmployeesFilter(false)}
                           onAddOutletLocation={handleAddOutletLocation}
                           onRenameOutletLocation={handleRenameOutletLocation}
                           onDeleteOutletLocation={handleDeleteOutletLocation}
@@ -5843,6 +6260,7 @@ function AppContent() {
                           onExternalExpensesChange={setExpenses}
                           onChangePaymentMethod={handleChangePaymentMethod}
                           currentOperator={currentOperator}
+                          offlinePendingTxCount={offlineQueueSummary?.txCount || 0}
                         />
                       )}
 
@@ -5953,6 +6371,9 @@ function AppContent() {
                             staffProfiles={staffProfiles}
                             onRefresh={refreshAuditData}
                             isRefreshing={isRefreshingAudit}
+                            subscriptionPlan={subscriptionPlan}
+                            activeOutlet={activeOutlet}
+                            enterpriseLocations={enterpriseLocations}
                           />
                         ))}
                     </motion.div>
@@ -5971,6 +6392,25 @@ function AppContent() {
       <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
         {renderCurrentView()}
       </AnimatePresence>
+
+      <EnterpriseBranchModal
+        isOpen={isTopBranchModalOpen && currentView === 'app' && subscriptionPlan === 'enterprise'}
+        onClose={() => setIsTopBranchModalOpen(false)}
+        locations={enterpriseLocations}
+        onAddOutletLocation={handleAddOutletLocation}
+        onRenameOutletLocation={handleRenameOutletLocation}
+        onDeleteOutletLocation={handleDeleteOutletLocation}
+        onAfterDeleteOutlet={(loc) => {
+          if (activeOutlet === loc.name) {
+            const warehouseLoc = enterpriseLocations.find((l) => l.type === 'warehouse');
+            if (warehouseLoc) handleAdminSelectOutlet(warehouseLoc.name);
+          }
+        }}
+        extraOutletSlots={extraOutletSlots}
+        onUnlockExtraOutletSlot={handleUnlockExtraOutletSlot}
+        isSimulationMode={isSimulationMode}
+        businessName={workspaceBusinessName || currentOperator?.outlet || 'Usaha Enterprise'}
+      />
 
       {isBillingModalOpen && currentView === 'app' && !subscriptionState.isLocked && (
         <SubscriptionBillingModal
@@ -6022,6 +6462,26 @@ function AppContent() {
     </>
   );
 }
+
+const ADMIN_OUTLET_STORAGE_PREFIX = 'stocko_admin_active_outlet_v1:';
+
+const loadAdminSelectedOutlet = (companyId) => {
+  if (!companyId || typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(`${ADMIN_OUTLET_STORAGE_PREFIX}${companyId}`) || '';
+  } catch {
+    return '';
+  }
+};
+
+const saveAdminSelectedOutlet = (companyId, outletName) => {
+  if (!companyId || !outletName || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${ADMIN_OUTLET_STORAGE_PREFIX}${companyId}`, outletName);
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 export default function App() {
   return (

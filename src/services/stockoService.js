@@ -114,6 +114,8 @@ function createEmptyWorkspaceManifest({
     orderIds: [],
     transactionIds: [],
     branchPrices: {},
+    branchProductIds: {},
+    extraOutletSlots: 0,
     createdAt: new Date().toISOString()
   };
 }
@@ -678,6 +680,21 @@ export async function saveWorkspaceBranchPrices(productId, branchPriceMap = {}) 
       ...(m.branchPrices || {}),
       [pid]: cleaned
     }
+  }));
+}
+
+export async function saveWorkspaceExtraOutletSlots(extraSlots = 0) {
+  const safeSlots = Math.max(0, Math.floor(Number(extraSlots) || 0));
+  return updateWorkspaceManifest((m) => ({
+    ...m,
+    extraOutletSlots: safeSlots
+  }));
+}
+
+export async function saveWorkspaceBranchProductIds(branchProductIds = {}) {
+  return updateWorkspaceManifest((m) => ({
+    ...m,
+    branchProductIds: branchProductIds && typeof branchProductIds === 'object' ? branchProductIds : {}
   }));
 }
 

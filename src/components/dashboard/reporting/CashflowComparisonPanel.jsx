@@ -34,7 +34,9 @@ export default function CashflowComparisonPanel({
   transactionCount = 0,
   filterLabel = 'Semua Waktu',
   onGoToExpenses,
-  showExpenseShortcut = false
+  showExpenseShortcut = false,
+  warehouseExpenseHintAmount = 0,
+  onViewBranchComparison
 }) {
   const income = Math.max(0, Number(totalIncome) || 0);
   const expense = Math.max(0, Number(totalExpense) || 0);
@@ -116,6 +118,16 @@ export default function CashflowComparisonPanel({
                 </button>
               )}
             </div>
+            {expense === 0 && Number(warehouseExpenseHintAmount) > 0 && onViewBranchComparison && (
+              <button
+                type="button"
+                onClick={onViewBranchComparison}
+                className="mt-2 text-left text-[11px] font-semibold text-[#B45309] hover:text-[#92400E] bg-[#FEF3C7]/70 hover:bg-[#FEF3C7] border border-[#FDE68A] rounded-lg px-2.5 py-1.5 w-full transition-colors cursor-pointer"
+              >
+                Ada <span className="font-extrabold font-mono">{formatIDR(warehouseExpenseHintAmount)}</span> belanja tercatat di Gudang Pusat ·{' '}
+                <span className="underline font-extrabold">Lihat Perbandingan</span>
+              </button>
+            )}
           </div>
         </motion.div>
 

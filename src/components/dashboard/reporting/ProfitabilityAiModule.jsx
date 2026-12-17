@@ -115,34 +115,6 @@ export default function ProfitabilityAiModule({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {subscriptionPlan === 'enterprise' &&
-            userRole === 'superadmin' &&
-            enterpriseLocations.length > 0 &&
-            onChangeActiveOutlet && (
-              <div className="flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm">
-                <Store size={14} className="text-[#D97706] shrink-0" />
-                <select
-                  aria-label="Pilih cabang analisis keuntungan"
-                  value={
-                    isAllBranchesScope(effectiveActiveOutlet)
-                      ? 'Semua Cabang (Terpusat)'
-                      : enterpriseLocations.some((l) => l.name === effectiveActiveOutlet)
-                      ? effectiveActiveOutlet
-                      : 'Semua Cabang (Terpusat)'
-                  }
-                  onChange={(e) => onChangeActiveOutlet(e.target.value)}
-                  className="bg-transparent text-xs font-extrabold text-[#141414] cursor-pointer focus:outline-none"
-                >
-                  <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
-                  {enterpriseLocations.map((loc) => (
-                    <option key={loc.id} value={loc.name}>
-                      {loc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
           {/* Period Filter */}
           <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
             {[

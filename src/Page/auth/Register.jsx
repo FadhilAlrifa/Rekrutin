@@ -1807,6 +1807,13 @@ export default function Register({
                         )}
                       </div>
 
+                      {selectedPlanId === 'enterprise' && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-[11px] text-amber-950 font-medium leading-relaxed">
+                          <span className="font-extrabold">Catatan Multi-Cabang:</span> Karyawan ini akan berstatus{' '}
+                          <span className="font-extrabold">&lsquo;Belum Ditempatkan&rsquo;</span> dan bisa langsung Anda atur ke cabang dalam 1 klik setelah membuat Cabang Outlet pertama di dashboard.
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-2 gap-2.5">
                         <button
                           type="button"

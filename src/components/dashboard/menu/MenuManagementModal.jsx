@@ -50,6 +50,12 @@ export default function MenuManagementModule({
   onUpgradePlan,
   enterpriseLocations = [],
   onSaveBranchPrices,
+  onProductCreatedInBranch,
+  onProductDeletedInBranch,
+  isViewingWarehouse = false,
+  primaryOutletName = '',
+  onSwitchToOutlet,
+  onOpenBranchModal,
   addonConfig = null,
   onSaveAddonConfig
 }) {
@@ -216,7 +222,8 @@ export default function MenuManagementModule({
       }
       await unregisterCompanyProductId(id);
     }
-    setProducts(products.filter((p) => p.id !== id));
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    onProductDeletedInBranch?.(id);
     showToast({
       title: `${isRetail ? 'Produk' : 'Menu'} dihapus`,
       message: `"${targetProd?.name || label}" berhasil dihapus dari katalog.`,
@@ -319,6 +326,7 @@ export default function MenuManagementModule({
       }
     } else {
       setProducts((prev) => [savedProd, ...prev]);
+      onProductCreatedInBranch?.(savedProd.id);
       if (!isRetail && !isSimItem) {
         syncMenuRecipesToDb(savedProd.id, cleanRecipe, ingredients);
       } else if (isRetail && Number(savedProd.stock) > 0) {
@@ -478,6 +486,37 @@ export default function MenuManagementModule({
           </div>
         )}
       </div>
+
+      {/* Peringatan Lembut Khusus Enterprise saat masih di Mode Gudang Pusat */}
+      {subscriptionPlan === 'enterprise' && isViewingWarehouse && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs text-amber-950 font-medium">
+            <AlertTriangle size={16} className="text-[#D97706] shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              Bahan di dropdown resep saat ini berasal dari <strong className="font-extrabold">Gudang Pusat</strong>. Pindah ke Cabang Outlet agar menu &amp; takaran resep terhubung langsung ke stok dapur cabang.
+            </span>
+          </div>
+          {primaryOutletName && onSwitchToOutlet ? (
+            <button
+              type="button"
+              onClick={() => onSwitchToOutlet(primaryOutletName)}
+              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold cursor-pointer shrink-0 transition-colors"
+            >
+              Ganti ke {primaryOutletName}
+            </button>
+          ) : (
+            onOpenBranchModal && (
+              <button
+                type="button"
+                onClick={onOpenBranchModal}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold cursor-pointer shrink-0 transition-colors"
+              >
+                + Buat Cabang Pertama
+              </button>
+            )
+          )}
+        </div>
+      )}
 
       {/* Ringkasan KPI Interaktif (Klik untuk Filter Langsung) */}
       <div className={`grid grid-cols-2 ${isStarter ? 'sm:grid-cols-2' : 'lg:grid-cols-4'} gap-3`}>

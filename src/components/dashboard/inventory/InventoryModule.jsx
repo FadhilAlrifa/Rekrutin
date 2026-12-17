@@ -65,7 +65,8 @@ export default function InventoryModule({
   holidayReminders = [],
   onOpenHolidayReminder,
   onDeleteVirtualIngredient,
-  onSyncEnterpriseStockFromInventory
+  onSyncEnterpriseStockFromInventory,
+  onNavigateToWarehouse
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [searchTerm, setSearchTerm] = useState('');
@@ -1033,20 +1034,6 @@ export default function InventoryModule({
               <span className="tabular-nums">Isi Estimasi Harga ({missingPriceCount})</span>
             </button>
           )}
-          {isEnterprise && (
-            <button
-              type="button"
-              onClick={() => {
-                if (ingredients.length > 0 && !ckTransfer.ingredientId) {
-                  setCkTransfer((prev) => ({ ...prev, ingredientId: ingredients[0].id }));
-                }
-                setIsCentralKitchenOpen(true);
-              }}
-              className="min-h-[40px] bg-[#141414] hover:bg-zinc-800 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm cursor-pointer inline-flex items-center gap-2 shrink-0 whitespace-nowrap active:scale-[0.98] transition-all"
-            >
-              <ArrowRightLeft size={14} className="text-[#F59E0B]" /> Pasok Gudang Pusat
-            </button>
-          )}
           <button
             type="button"
             onClick={handleOpenNewStockIn}
@@ -1056,6 +1043,26 @@ export default function InventoryModule({
           </button>
         </div>
       </div>
+
+      {/* Info Khusus Enterprise: Arahkan Transfer Stok ke Gudang Pusat & Cabang */}
+      {isEnterprise && onNavigateToWarehouse && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-amber-950 font-medium">
+            <ArrowRightLeft size={15} className="text-[#D97706] shrink-0" />
+            <span>
+              Untuk kirim stok ke cabang dengan surat jalan &amp; konfirmasi Stocker, gunakan menu{' '}
+              <strong className="font-extrabold">Gudang Pusat &amp; Cabang</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onNavigateToWarehouse}
+            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+          >
+            Buka Gudang Pusat &amp; Cabang
+          </button>
+        </div>
+      )}
 
       {/* Ringkasan KPI Gudang (Clickable Quick Filters) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">

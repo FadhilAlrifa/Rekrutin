@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Store, Edit3, Trash2, X } from 'lucide-react';
+import { Store, Edit3, Trash2, X, CreditCard, MessageCircle, CheckCircle2 } from 'lucide-react';
+import { buildWhatsAppPaymentConfirmationUrl } from '../../../data/subscriptionPlans';
+
+const EXTRA_BRANCH_MONTHLY_FEE = 299000;
 
 export default function EnterpriseBranchModal({
   isOpen,
@@ -9,13 +12,21 @@ export default function EnterpriseBranchModal({
   onAddOutletLocation,
   onRenameOutletLocation,
   onDeleteOutletLocation,
-  onAfterDeleteOutlet
+  onAfterDeleteOutlet,
+  extraOutletSlots = 0,
+  onUnlockExtraOutletSlot,
+  isSimulationMode = false,
+  businessName = 'Usaha Enterprise'
 }) {
   const outletLocations = locations.filter((l) => l.type === 'outlet');
+  const maxOutletQuota = 1 + Math.max(0, Number(extraOutletSlots) || 0);
   const [newOutletName, setNewOutletName] = useState('');
   const [editingOutletId, setEditingOutletId] = useState('');
   const [editingOutletName, setEditingOutletName] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [pendingPaidBranchName, setPendingPaidBranchName] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('qris');
+  const [branchInvoiceCode, setBranchInvoiceCode] = useState('');
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -31,8 +42,29 @@ export default function EnterpriseBranchModal({
     if (!newOutletName.trim()) return;
     setIsBusy(true);
     try {
-      await onAddOutletLocation?.(newOutletName.trim());
-      setNewOutletName('');
+      const res = await onAddOutletLocation?.(newOutletName.trim());
+      if (res?.requiresPayment) {
+        setPendingPaidBranchName(res.pendingName || newOutletName.trim());
+        setBranchInvoiceCode(`BR-${Date.now().toString().slice(-6)}`);
+      } else {
+        setNewOutletName('');
+        setPendingPaidBranchName('');
+      }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleConfirmBranchAddonPayment = async () => {
+    if (!pendingPaidBranchName || !onUnlockExtraOutletSlot) return;
+    setIsBusy(true);
+    try {
+      const res = await onUnlockExtraOutletSlot(pendingPaidBranchName);
+      if (res?.ok !== false) {
+        setPendingPaidBranchName('');
+        setBranchInvoiceCode('');
+        setNewOutletName('');
+      }
     } finally {
       setIsBusy(false);
     }
@@ -98,6 +130,94 @@ export default function EnterpriseBranchModal({
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
+
+            <div className="flex items-center justify-between gap-2 bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3.5 py-2.5">
+              <div>
+                <p className="text-[11px] font-extrabold text-[#141414]">
+                  Kuota Cabang Aktif: {outletLocations.length} / {maxOutletQuota} Outlet
+                </p>
+                <p className="text-[10px] text-[#52525B]">
+                  Cabang ke-1 termasuk paket • Cabang tambahan: <span className="font-bold text-[#B45309]">Rp {EXTRA_BRANCH_MONTHLY_FEE.toLocaleString('id-ID')}/bln</span>
+                </p>
+              </div>
+              <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-lg bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] shrink-0">
+                {outletLocations.length >= maxOutletQuota ? 'Perlu Slot' : 'Tersedia'}
+              </span>
+            </div>
+
+            {pendingPaidBranchName && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-amber-950">
+                      Tambah Cabang &ldquo;{pendingPaidBranchName}&rdquo; — Rp {EXTRA_BRANCH_MONTHLY_FEE.toLocaleString('id-ID')}/bln
+                    </p>
+                    <p className="text-[11px] text-amber-900 mt-0.5">
+                      Kuota cabang paket Anda ({maxOutletQuota} outlet) sudah terpakai penuh. Aktifkan 1 slot cabang tambahan untuk melanjutkan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingPaidBranchName('')}
+                    className="text-amber-900 hover:text-amber-950 p-1 cursor-pointer"
+                    aria-label="Batalkan tambah cabang berbayar"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {[
+                    { id: 'qris', label: 'QRIS' },
+                    { id: 'bank_transfer', label: 'Transfer Bank' }
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(m.id)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-colors ${
+                        paymentMethod === m.id
+                          ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                          : 'bg-white text-[#52525B] border-amber-200 hover:text-[#141414]'
+                      }`}
+                    >
+                      <CreditCard size={12} className="inline mr-1" />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  {!isSimulationMode && (
+                    <a
+                      href={buildWhatsAppPaymentConfirmationUrl({
+                        invoiceCode: branchInvoiceCode || 'BR-ADDON',
+                        businessName: `${businessName} (Tambah Cabang: ${pendingPaidBranchName})`,
+                        planName: 'Add-on Cabang Baru Enterprise',
+                        amount: EXTRA_BRANCH_MONTHLY_FEE,
+                        paymentMethod
+                      })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 min-h-[38px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <MessageCircle size={13} /> Konfirmasi Bayar WA
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleConfirmBranchAddonPayment}
+                    className="flex-1 min-h-[38px] px-3 py-2 rounded-xl bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 size={13} />
+                    {isSimulationMode
+                      ? 'Simulasi Bayar Rp 299.000'
+                      : 'Aktifkan Slot Cabang'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleCreateOutlet} className="flex gap-2">
               <label htmlFor="ent-branch-new-name" className="sr-only">

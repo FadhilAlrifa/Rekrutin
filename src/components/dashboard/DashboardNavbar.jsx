@@ -56,6 +56,9 @@ export default function DashboardNavbar({
   activeLocationType = 'warehouse',
   enterpriseLocations = [],
   activeLocationId = '',
+  activeOutlet = '',
+  onAdminSelectOutlet,
+  onOpenBranchModal,
   onSelectEnterpriseLocation,
   enterprisePendingCount = 0,
   isCollapsed = false,
@@ -538,7 +541,13 @@ export default function DashboardNavbar({
                 {section.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
-                  const isLocked = isStarter && item.proOnly;
+                  const isProLocked = isStarter && item.proOnly;
+                  const isWarehouseOutletLocked =
+                    isEnterprise &&
+                    userRole === 'superadmin' &&
+                    activeLocationType === 'warehouse' &&
+                    ['pos', 'tables', 'self-order'].includes(item.id);
+                  const isLocked = isProLocked || isWarehouseOutletLocked;
 
                   return (
                     <button
@@ -598,7 +607,7 @@ export default function DashboardNavbar({
                                   : 'bg-zinc-100 text-zinc-500 border-zinc-200'
                               }`}
                             >
-                              <Lock size={9} /> PRO
+                              <Lock size={9} /> {isWarehouseOutletLocked ? 'OUTLET' : 'PRO'}
                             </span>
                           ) : (
                             item.count > 0 && (
@@ -625,6 +634,75 @@ export default function DashboardNavbar({
         >
           {/* Mode Lebar & Mobile Drawer */}
           <div className={`space-y-2.5 ${isCollapsed ? 'lg:hidden' : ''}`}>
+            {isEnterprise &&
+              userRole === 'superadmin' &&
+              enterpriseLocations.length > 0 &&
+              onAdminSelectOutlet && (() => {
+                const whLocs = enterpriseLocations.filter((l) => l.type === 'warehouse');
+                const outLocs = enterpriseLocations.filter((l) => l.type === 'outlet');
+                const selectedName = enterpriseLocations.some((l) => l.name === activeOutlet)
+                  ? activeOutlet
+                  : outLocs[0]?.name || whLocs[0]?.name || '';
+                const isWh =
+                  enterpriseLocations.find((l) => l.name === selectedName)?.type === 'warehouse';
+                return (
+                  <div className="bg-[#141414] border border-zinc-800 rounded-2xl p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`font-mono text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-md border ${
+                          isWh
+                            ? 'bg-amber-500/15 text-[#F59E0B] border-amber-500/30'
+                            : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                        }`}
+                      >
+                        {isWh ? 'Gudang Pusat' : 'Cabang Outlet'}
+                      </span>
+                      {onOpenBranchModal && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenBranchModal();
+                            setIsOpen(false);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Store size={11} />
+                          <span>Kelola ({outLocs.length})</span>
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Pilih lokasi atau cabang aktif"
+                      value={selectedName}
+                      onChange={(e) => {
+                        onAdminSelectOutlet(e.target.value);
+                        setIsOpen(false);
+                      }}
+                      className="w-full bg-zinc-900 border border-zinc-700 text-white text-[11px] font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-[#F59E0B] cursor-pointer"
+                    >
+                      {whLocs.length > 0 && (
+                        <optgroup label="Gudang Pusat">
+                          {whLocs.map((loc) => (
+                            <option key={loc.id} value={loc.name}>
+                              {loc.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {outLocs.length > 0 && (
+                        <optgroup label="Cabang Outlet">
+                          {outLocs.map((loc) => (
+                            <option key={loc.id} value={loc.name}>
+                              {loc.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+                );
+              })()}
+
             <div className="flex items-center gap-2.5 px-1">
               <div
                 aria-hidden="true"

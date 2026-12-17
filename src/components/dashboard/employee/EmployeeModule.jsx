@@ -60,7 +60,13 @@ export default function EmployeeModule({
   onUpgradePlan,
   onRecordAudit,
   isSimulationMode = false,
+  activeOutlet = '',
   enterpriseLocations = [],
+  extraOutletSlots = 0,
+  onUnlockExtraOutletSlot,
+  initialShowUnassigned = false,
+  onClearInitialShowUnassigned,
+  onStaffProfilesChanged,
   onAddOutletLocation,
   onRenameOutletLocation,
   onDeleteOutletLocation
@@ -83,6 +89,13 @@ export default function EmployeeModule({
   const [searchName, setSearchName] = useState('');
   const [roleFilter, setRoleFilter] = useState('Semua');
   const [statusFilter, setStatusFilter] = useState('Semua');
+  const [showUnassignedOnly, setShowUnassignedOnly] = useState(Boolean(initialShowUnassigned));
+
+  useEffect(() => {
+    if (initialShowUnassigned) {
+      setShowUnassignedOnly(true);
+    }
+  }, [initialShowUnassigned]);
 
   const [newEmployee, setNewEmployee] = useState({
     fullName: '',
@@ -116,15 +129,48 @@ export default function EmployeeModule({
   const isStarter = subscriptionPlan === 'starter';
 
   const planScopedEmployees = useMemo(() => {
-    if (!isStarter) return employees;
-    const ownerAcc = employees.find(
-      (e) => (e.role || '').toLowerCase() === 'superadmin'
-    );
-    const kasirAcc =
-      employees.find((e) => e.role === 'kasir' && e.isActive !== false) ||
-      employees.find((e) => e.role === 'kasir');
-    return [ownerAcc, kasirAcc].filter(Boolean);
-  }, [employees, isStarter]);
+    if (isStarter) {
+      const ownerAcc = employees.find(
+        (e) => (e.role || '').toLowerCase() === 'superadmin'
+      );
+      const kasirAcc =
+        employees.find((e) => e.role === 'kasir' && e.isActive !== false) ||
+        employees.find((e) => e.role === 'kasir');
+      return [ownerAcc, kasirAcc].filter(Boolean);
+    }
+    if (
+      subscriptionPlan === 'enterprise' &&
+      showUnassignedOnly
+    ) {
+      const validLocIds = new Set(enterpriseLocations.map((l) => l.id));
+      const validLocNames = new Set(
+        enterpriseLocations.map((l) => String(l.name || '').trim().toLowerCase())
+      );
+      return employees.filter((emp) => {
+        if ((emp.role || '').toLowerCase() === 'superadmin') return false;
+        const hasValidId = emp.locationId && validLocIds.has(emp.locationId);
+        const hasValidName =
+          emp.outletName && validLocNames.has(String(emp.outletName).trim().toLowerCase());
+        return !hasValidId && !hasValidName;
+      });
+    }
+    if (
+      subscriptionPlan === 'enterprise' &&
+      activeOutlet &&
+      activeOutlet !== 'Semua Cabang (Terpusat)'
+    ) {
+      const targetLoc = enterpriseLocations.find(
+        (l) => String(l.name || '').trim().toLowerCase() === String(activeOutlet).trim().toLowerCase()
+      );
+      const targetName = String(activeOutlet).trim().toLowerCase();
+      return employees.filter((emp) => {
+        if ((emp.role || '').toLowerCase() === 'superadmin') return true;
+        if (targetLoc?.id && emp.locationId && emp.locationId === targetLoc.id) return true;
+        return String(emp.outletName || '').trim().toLowerCase() === targetName;
+      });
+    }
+    return employees;
+  }, [employees, isStarter, subscriptionPlan, activeOutlet, enterpriseLocations, showUnassignedOnly]);
 
   const activeKasirCount = planScopedEmployees.filter(
     (e) => e.role === 'kasir' && e.isActive !== false
@@ -195,8 +241,24 @@ export default function EmployeeModule({
   }, [planScopedEmployees, searchName, roleFilter, statusFilter]);
 
   const filteredSessions = useMemo(() => {
+    const isEnterpriseScoped =
+      subscriptionPlan === 'enterprise' &&
+      activeOutlet &&
+      activeOutlet !== 'Semua Cabang (Terpusat)';
+    const targetName = String(activeOutlet || '').trim().toLowerCase();
+    const targetLocId = isEnterpriseScoped
+      ? enterpriseLocations.find(
+          (l) => String(l.name || '').trim().toLowerCase() === targetName
+        )?.id || ''
+      : '';
     return sessions.filter((ses) => {
       if (isStarter && ses.role === 'stocker') return false;
+      if (isEnterpriseScoped && (ses.role || '').toLowerCase() !== 'superadmin') {
+        const matchLoc =
+          (targetLocId && ses.locationId && ses.locationId === targetLocId) ||
+          String(ses.outletName || '').trim().toLowerCase() === targetName;
+        if (!matchLoc) return false;
+      }
       const q = searchName.trim().toLowerCase();
       const matchName =
         !q ||
@@ -205,7 +267,7 @@ export default function EmployeeModule({
       const matchRole = roleFilter === 'Semua' || ses.role === roleFilter;
       return matchName && matchRole;
     });
-  }, [sessions, isStarter, searchName, roleFilter]);
+  }, [sessions, isStarter, searchName, roleFilter, subscriptionPlan, activeOutlet, enterpriseLocations]);
 
   const handleAddEmployee = async (e) => {
     e.preventDefault();
@@ -838,16 +900,17 @@ export default function EmployeeModule({
             <span className="hidden sm:inline">Muat Ulang</span>
           </button>
 
-          {subscriptionPlan === 'enterprise' && (
+          {subscriptionPlan === 'enterprise' && showUnassignedOnly && (
             <button
               type="button"
-              onClick={() => setIsBranchModalOpen(true)}
-              className="bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-sm inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              onClick={() => {
+                setShowUnassignedOnly(false);
+                onClearInitialShowUnassigned?.();
+              }}
+              className="bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-extrabold text-xs px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Store size={15} />
-              <span>
-                Kelola Cabang ({enterpriseLocations.filter((l) => l.type === 'outlet').length})
-              </span>
+              <span>Filter: Belum Ditempatkan</span>
+              <X size={13} />
             </button>
           )}
 
@@ -2105,6 +2168,9 @@ export default function EmployeeModule({
         onAddOutletLocation={onAddOutletLocation}
         onRenameOutletLocation={onRenameOutletLocation}
         onDeleteOutletLocation={onDeleteOutletLocation}
+        extraOutletSlots={extraOutletSlots}
+        onUnlockExtraOutletSlot={onUnlockExtraOutletSlot}
+        isSimulationMode={isSimulationMode}
       />
     </div>
   );

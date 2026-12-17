@@ -64,8 +64,35 @@ export default function AuditTrailModule({
   stockMovements = [],
   staffProfiles = [],
   onRefresh,
-  isRefreshing = false
+  isRefreshing = false,
+  subscriptionPlan = 'pro',
+  activeOutlet = '',
+  enterpriseLocations = []
 }) {
+  const isEnterpriseScoped =
+    subscriptionPlan === 'enterprise' &&
+    activeOutlet &&
+    activeOutlet !== 'Semua Cabang (Terpusat)';
+  const selectedLocId = useMemo(() => {
+    if (!isEnterpriseScoped) return '';
+    return (
+      enterpriseLocations.find(
+        (l) =>
+          String(l.name || '').trim().toLowerCase() ===
+          String(activeOutlet || '').trim().toLowerCase()
+      )?.id || ''
+    );
+  }, [isEnterpriseScoped, enterpriseLocations, activeOutlet]);
+  const matchesBranchScope = (row) => {
+    if (!isEnterpriseScoped) return true;
+    const rowLocId = String(row?.locationId || row?.location_id || '').trim();
+    const rowOutlet = String(row?.outletName || row?.outlet || row?.outlet_name || '')
+      .trim()
+      .toLowerCase();
+    if (!rowLocId && !rowOutlet) return true;
+    if (selectedLocId && rowLocId && rowLocId === selectedLocId) return true;
+    return rowOutlet === String(activeOutlet).trim().toLowerCase();
+  };
   const [activeSubTab, setActiveSubTab] = useState('audit'); // 'audit' | 'movements'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
@@ -117,9 +144,9 @@ export default function AuditTrailModule({
         matchDate = iso === selectedDate;
       }
 
-      return matchSearch && matchOperator && matchRole && matchAction && matchDate;
+      return matchSearch && matchOperator && matchRole && matchAction && matchDate && matchesBranchScope(log);
     });
-  }, [auditLogs, searchQuery, selectedOperator, selectedRole, selectedAction, selectedDate]);
+  }, [auditLogs, searchQuery, selectedOperator, selectedRole, selectedAction, selectedDate, isEnterpriseScoped, selectedLocId, activeOutlet]);
 
   const filteredMovements = useMemo(() => {
     return stockMovements.filter((mv) => {
@@ -148,9 +175,9 @@ export default function AuditTrailModule({
         matchDate = iso === selectedDate;
       }
 
-      return matchSearch && matchOperator && matchRole && matchDate;
+      return matchSearch && matchOperator && matchRole && matchDate && matchesBranchScope(mv);
     });
-  }, [stockMovements, searchQuery, selectedOperator, selectedRole, selectedDate]);
+  }, [stockMovements, searchQuery, selectedOperator, selectedRole, selectedDate, isEnterpriseScoped, selectedLocId, activeOutlet]);
 
   const stats = useMemo(() => {
     const manualAdjCount = auditLogs.filter((l) => l.actionType === 'Manual Adjustment').length;

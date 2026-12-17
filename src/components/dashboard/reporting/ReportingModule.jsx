@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText, Warehouse, Store, ClipboardList } from 'lucide-react';
+import { Loader2, Lock, CalendarDays, Layers, BarChart3, ReceiptText, Warehouse, Store, ClipboardList, Building2 } from 'lucide-react';
 import {
   fetchTransactions,
   fetchDailySalesHistory,
@@ -31,6 +31,7 @@ import ChangePaymentMethodModal from './ChangePaymentMethodModal';
 import DailySalesHistoryPanel from './DailySalesHistoryPanel';
 import CashflowComparisonPanel from './CashflowComparisonPanel';
 import ExpenseManagerPanel from './ExpenseManagerPanel';
+import BranchPerformancePanel from './BranchPerformancePanel';
 
 const toLocalIsoDate = (dateObj) =>
   new Date(dateObj.getTime() - dateObj.getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -86,7 +87,8 @@ export default function ReportingModule({
   externalExpenses = [],
   onExternalExpensesChange,
   onChangePaymentMethod,
-  currentOperator
+  currentOperator,
+  offlinePendingTxCount = 0
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [isLoading, setIsLoading] = useState(true);
@@ -264,6 +266,22 @@ export default function ReportingModule({
   );
   const isViewingWarehouseFinance =
     userRole === 'superadmin' && selectedEnterpriseLoc?.type === 'warehouse';
+  const primaryOutletLoc = useMemo(
+    () => (isEnterprise ? enterpriseLocations.find((l) => l.type === 'outlet') || null : null),
+    [isEnterprise, enterpriseLocations]
+  );
+  const isViewingPrimaryOutlet =
+    isEnterprise &&
+    Boolean(primaryOutletLoc) &&
+    selectedEnterpriseLoc?.id === primaryOutletLoc.id;
+  const canViewBranchComparison =
+    isEnterprise && userRole === 'superadmin' && isViewingPrimaryOutlet;
+
+  useEffect(() => {
+    if (activeSubTab === 'branches' && !canViewBranchComparison) {
+      setActiveSubTab('overview');
+    }
+  }, [activeSubTab, canViewBranchComparison]);
 
   const filteredTransactions = useMemo(
     () => transactions.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate)),
@@ -600,7 +618,17 @@ export default function ReportingModule({
               label: 'Pengeluaran',
               icon: ReceiptText,
               count: filteredExpenses.length
-            }
+            },
+            ...(canViewBranchComparison
+              ? [
+                  {
+                    id: 'branches',
+                    label: 'Performa & Ranking Cabang',
+                    icon: Building2,
+                    count: enterpriseLocations.filter((l) => l.type === 'outlet').length
+                  }
+                ]
+              : [])
           ].map((tab) => {
             const active = activeSubTab === tab.id;
             const Icon = tab.icon;
@@ -638,39 +666,6 @@ export default function ReportingModule({
           })}
         </div>
 
-        {isEnterprise &&
-          userRole === 'superadmin' &&
-          enterpriseLocations.length > 0 &&
-          onChangeActiveOutlet && (
-            <div className="flex items-center gap-2 bg-white border border-zinc-200 rounded-2xl px-3.5 py-2 shadow-sm">
-              <Store size={14} className="text-[#D97706] shrink-0" />
-              <label
-                htmlFor="reporting-branch-select"
-                className="text-[11px] font-bold text-[#52525B] whitespace-nowrap"
-              >
-                Lokasi:
-              </label>
-              <select
-                id="reporting-branch-select"
-                value={
-                  isAllBranchesScope(effectiveActiveOutlet)
-                    ? 'Semua Cabang (Terpusat)'
-                    : enterpriseLocations.some((l) => l.name === effectiveActiveOutlet)
-                    ? effectiveActiveOutlet
-                    : 'Semua Cabang (Terpusat)'
-                }
-                onChange={(e) => onChangeActiveOutlet(e.target.value)}
-                className="bg-[#FAFAFA] border border-zinc-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-[#141414] cursor-pointer"
-              >
-                <option value="Semua Cabang (Terpusat)">Semua Cabang (Terpusat)</option>
-                {enterpriseLocations.map((loc) => (
-                  <option key={loc.id} value={loc.name}>
-                    {loc.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
       </div>
 
       {/* Info Khusus Scope Warehouse */}
@@ -720,12 +715,28 @@ export default function ReportingModule({
               filterLabel={fLabel}
               showExpenseShortcut
               onGoToExpenses={() => setActiveSubTab('expenses')}
+              warehouseExpenseHintAmount={
+                isEnterprise && !isViewingWarehouseFinance
+                  ? branchComparisonRows.find((r) => r.type === 'warehouse')?.expense || 0
+                  : 0
+              }
+              onViewBranchComparison={
+                canViewBranchComparison && branchComparisonRows.length > 0
+                  ? () => {
+                      const el = document.getElementById('enterprise-branch-comparison');
+                      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  : undefined
+              }
             />
 
             <ReportingMetrics metrics={displayMetrics} businessType={businessType} />
 
-            {isEnterprise && branchComparisonRows.length > 0 && (
-              <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4">
+            {canViewBranchComparison && branchComparisonRows.length > 0 && (
+              <div
+                id="enterprise-branch-comparison"
+                className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4 scroll-mt-6"
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-3">
                   <div>
                     <h2 className="text-sm font-extrabold text-[#141414]">
@@ -849,10 +860,38 @@ export default function ReportingModule({
                 products={products}
                 ingredients={ingredients}
                 seasonalEvents={seasonalEvents}
-                persistedDailyRows={persistedDailyRows}
+                persistedDailyRows={
+                  isEnterprise && !isAllBranchesScope(activeOutlet)
+                    ? persistedDailyRows.filter((row) =>
+                        row?.outlet || row?.outlet_name || row?.location_id
+                          ? matchesEnterpriseLocation(row, activeOutlet, enterpriseLocations)
+                          : true
+                      )
+                    : persistedDailyRows
+                }
                 businessType={businessType}
               />
             )}
+          </motion.div>
+        ) : activeSubTab === 'branches' && canViewBranchComparison ? (
+          <motion.div
+            key="reporting-branches-tab"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <BranchPerformancePanel
+              enterpriseLocations={enterpriseLocations}
+              transactions={periodAllTransactions}
+              expenses={periodAllExpenses}
+              locationStocks={locationStocks}
+              products={products}
+              ingredients={ingredients}
+              businessType={businessType}
+              filterLabel={fLabel}
+              offlinePendingTxCount={offlinePendingTxCount}
+            />
           </motion.div>
         ) : (
           <motion.div
