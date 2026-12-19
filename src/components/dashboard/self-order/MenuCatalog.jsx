@@ -15,6 +15,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { evaluateMenuStockStatus } from '../../../utils/cogsCalculator';
+import { sortMenuCategories, groupProductsByCategory } from '../../../utils/menuCategoryOrder';
 import { getProductFallbackImage } from '../../../data/simulationCatalog';
 import { useNotify } from '../../common/NotificationContext';
 
@@ -40,7 +41,7 @@ export default function MenuCatalog({
   const [searchQuery, setSearchQuery] = useState('');
 
   const categories = useMemo(
-    () => ['Semua', ...Array.from(new Set(products.map((item) => item.category).filter(Boolean)))],
+    () => ['Semua', ...sortMenuCategories(products.map((item) => item.category).filter(Boolean))],
     [products]
   );
 
@@ -56,6 +57,13 @@ export default function MenuCatalog({
       return matchCat && matchSearch;
     });
   }, [products, activeCategory, searchQuery]);
+
+  const groupedProducts = useMemo(() => {
+    if (activeCategory !== 'Semua') {
+      return [{ category: activeCategory, items: filteredProducts }];
+    }
+    return groupProductsByCategory(filteredProducts, (cat) => cat || 'Lainnya');
+  }, [activeCategory, filteredProducts]);
 
   const handleCardSelect = (menu, stockStatus, remainingAddable) => {
     if (stockStatus.isOutOfStock) {
@@ -179,8 +187,28 @@ export default function MenuCatalog({
             </p>
           </div>
         ) : (
-          <div className="space-y-2.5">
-            {filteredProducts.map((menu) => {
+          <div className="space-y-5">
+            {groupedProducts.map((group) => {
+              const GroupIcon = CATEGORY_ICONS[group.category] || LayoutGrid;
+              return (
+                <section key={group.category} className="space-y-2.5">
+                  {activeCategory === 'Semua' && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className="w-6 h-6 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+                        <GroupIcon size={12} />
+                      </span>
+                      <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#141414]">
+                        {group.category}
+                      </h2>
+                      <span className="font-mono text-[10px] font-bold text-[#52525B] bg-white border border-[#E5E5E5] px-2 py-0.5 rounded-md tabular-nums">
+                        {group.items.length}
+                      </span>
+                      <div className="flex-1 h-px bg-[#E5E5E5]" />
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5">
+                    {group.items.map((menu) => {
               const stockStatus = evaluateMenuStockStatus(menu, ingredients);
               const isAvailable = !stockStatus.isOutOfStock;
               const cartLines = cart.filter((item) => String(item.id) === String(menu.id));
@@ -344,6 +372,10 @@ export default function MenuCatalog({
                     </div>
                   </div>
                 </div>
+              );
+            })}
+                  </div>
+                </section>
               );
             })}
           </div>

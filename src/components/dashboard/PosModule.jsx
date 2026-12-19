@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { evaluateMenuStockStatus, getSmartUpsellRecommendations } from '../../utils/cogsCalculator';
+import { sortMenuCategories, groupProductsByCategory } from '../../utils/menuCategoryOrder';
 import { ORDER_CHANNEL_LABELS } from '../../utils/orderStateMachine';
 import { TABLE_STATUS_META } from '../../utils/tableQueueEngine';
 import { getProductFallbackImage } from '../../data/simulationCatalog';
@@ -210,8 +211,8 @@ export default function PosModule({
 
   const categories =
     isStarter && !isRetailBusiness
-      ? ['Semua', 'Minuman', 'Makanan']
-      : ['Semua', ...new Set(products.map((p) => p.category).filter(Boolean))];
+      ? ['Semua', 'Makanan', 'Minuman']
+      : ['Semua', ...sortMenuCategories(products.map((p) => p.category).filter(Boolean))];
 
   const getSubDescription = (prod) => {
     if (isRetailBusiness || prod.productMode === 'retail') {
@@ -805,6 +806,11 @@ export default function PosModule({
     return matchesCategory && matchesSearch;
   });
 
+  const groupedFilteredProducts =
+    activePosCategory === 'Semua'
+      ? groupProductsByCategory(filteredProducts, (cat) => normalizePosCategory(cat) || 'Lainnya')
+      : [{ category: activePosCategory, items: filteredProducts }];
+
   const totalCartItems = cart.reduce((t, i) => t + i.qty, 0);
 
   const resolvedStoreDisplayName =
@@ -1298,16 +1304,32 @@ export default function PosModule({
                   <p>Coba gunakan kata kunci pencarian lain atau pilih kategori Semua.</p>
                 </div>
               ) : (
-                <motion.div
-                  layout
-                  className={
-                    catalogViewMode === 'tiles'
-                      ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5'
-                      : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3'
-                  }
-                >
-                  <AnimatePresence mode="popLayout">
-                    {filteredProducts.map((prod) => {
+                <div className="space-y-5">
+                  {groupedFilteredProducts.map((group) => (
+                    <section key={group.category} className="space-y-2.5">
+                      {activePosCategory === 'Semua' && (
+                        <div className="flex items-center gap-2.5 pt-0.5">
+                          <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
+                          <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#141414]">
+                            {group.category}
+                          </h2>
+                          <span className="font-mono text-[10px] font-bold text-[#52525B] bg-white border border-[#E5E5E5] px-2 py-0.5 rounded-md tabular-nums">
+                            {group.items.length}
+                          </span>
+                          <div className="flex-1 h-px bg-[#E5E5E5]" />
+                        </div>
+                      )}
+
+                      <motion.div
+                        layout
+                        className={
+                          catalogViewMode === 'tiles'
+                            ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5'
+                            : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3'
+                        }
+                      >
+                        <AnimatePresence mode="popLayout">
+                          {group.items.map((prod) => {
                       const stockEval = evaluateMenuStockStatus(
                         prod,
                         ingredients,
@@ -1680,8 +1702,11 @@ export default function PosModule({
                         </motion.div>
                       );
                     })}
-                  </AnimatePresence>
-                </motion.div>
+                        </AnimatePresence>
+                      </motion.div>
+                    </section>
+                  ))}
+                </div>
               )}
             </div>
           </div>
