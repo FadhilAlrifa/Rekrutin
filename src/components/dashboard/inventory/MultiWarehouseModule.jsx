@@ -18,7 +18,8 @@ import {
   Edit3,
   ChevronDown,
   ChevronUp,
-  Layers
+  Layers,
+  ScanText
 } from 'lucide-react';
 import {
   TRANSFER_STATUS_META,
@@ -27,6 +28,7 @@ import {
   isBatchNearExpiry
 } from '../../../utils/warehouseTransferEngine';
 import EnterpriseBranchModal from './EnterpriseBranchModal';
+import AiStockInModal from './AiStockInModal';
 
 const UNIT_OPTIONS_FNB = ['kg', 'gram', 'liter', 'ml', 'pcs', 'pack', 'botol', 'kaleng'];
 const UNIT_OPTIONS_RETAIL = ['pcs', 'botol', 'bungkus', 'pack', 'kaleng', 'dus', 'liter', 'kg'];
@@ -47,6 +49,7 @@ export default function MultiWarehouseModule({
   isSyncing = false,
   onRefreshSync,
   onInboundOrAddStock,
+  onBatchInboundLocationStocks,
   onEditLocationStock,
   onDeleteLocationStock,
   onDisposeExpiredBatch,
@@ -61,7 +64,8 @@ export default function MultiWarehouseModule({
   onRenameOutletLocation,
   onDeleteOutletLocation,
   onSelectLocation,
-  onOpenBranchModal
+  onOpenBranchModal,
+  isSimulationMode = false
 }) {
   const isAdmin = userRole === 'superadmin';
   const isRetail = businessType === 'retail';
@@ -114,6 +118,7 @@ export default function MultiWarehouseModule({
 
   // Modal Tambah / Barang Masuk (Warehouse maupun Lokal Cabang)
   const [stockModalOpen, setStockModalOpen] = useState(false);
+  const [aiStockModalOpen, setAiStockModalOpen] = useState(false);
   const [stockForm, setStockForm] = useState({
     mode: 'existing', // 'existing' | 'new'
     existingItemId: '',
@@ -423,6 +428,55 @@ export default function MultiWarehouseModule({
     }
   };
 
+  const handleAiWarehouseBatchStockIn = async (selectedRows = [], meta = {}) => {
+    if (!effectiveLocation || !Array.isArray(selectedRows) || selectedRows.length === 0) {
+      return { ok: false, error: 'Lokasi gudang atau daftar barang belum valid.' };
+    }
+    if (onBatchInboundLocationStocks) {
+      return onBatchInboundLocationStocks({
+        location: effectiveLocation,
+        items: selectedRows,
+        itemType: expectedItemType,
+        sourceLabel: meta?.supplierNote || 'AI Smart Stock-In'
+      });
+    }
+    let savedCount = 0;
+    let failedCount = 0;
+    for (const row of selectedRows) {
+      const cleanName = String(row.name || '').trim();
+      const qtyNum = Number(row.qty);
+      if (!cleanName || !Number.isFinite(qtyNum) || qtyNum <= 0) continue;
+
+      const existingRow = scopedStocks.find(
+        (s) =>
+          (row.matchedItemId && String(s.itemId) === String(row.matchedItemId)) ||
+          String(s.itemName || '').trim().toLowerCase() === cleanName.toLowerCase()
+      );
+
+      const res = await onInboundOrAddStock?.({
+        location: effectiveLocation,
+        mode: existingRow ? 'existing' : 'new',
+        existingItemId: existingRow ? String(existingRow.itemId) : '',
+        newItemName: existingRow ? existingRow.itemName : cleanName,
+        unit: existingRow ? existingRow.unit : row.unit || (isRetail ? 'pcs' : 'kg'),
+        itemType: expectedItemType,
+        qty: qtyNum,
+        unitCost: row.unitPrice !== '' && row.unitPrice !== undefined ? Number(row.unitPrice) : 0,
+        minLimit: row.minLimit !== '' && row.minLimit !== undefined ? Number(row.minLimit) : 5,
+        expiryDate: row.expiryDate || ''
+      });
+      if (res && res.ok === false) {
+        failedCount += 1;
+      } else {
+        savedCount += 1;
+      }
+    }
+    if (savedCount === 0 && failedCount > 0) {
+      return { ok: false, error: 'Gagal menyimpan stok ke lokasi aktif.' };
+    }
+    return { ok: true, savedCount, failedCount };
+  };
+
   const handleSubmitSendToOutlet = async (e) => {
     e.preventDefault();
     setModalError('');
@@ -621,6 +675,15 @@ export default function MultiWarehouseModule({
               <span>{isSyncing ? 'Sinkron...' : 'Refresh'}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setAiStockModalOpen(true)}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-sm"
+          >
+            <ScanText size={15} className="text-[#D97706]" aria-hidden="true" />
+            <span>Input Stok AI</span>
+          </button>
 
           {isViewingWarehouse ? (
             <>
@@ -2056,6 +2119,19 @@ export default function MultiWarehouseModule({
             </motion.div>
           </div>
         )}
+      </AnimatePresence>
+      {/* MODAL INPUT STOK AI (ENTERPRISE GUDANG PUSAT / CABANG) */}
+      <AnimatePresence>
+        <AiStockInModal
+          isOpen={aiStockModalOpen}
+          onClose={() => setAiStockModalOpen(false)}
+          onConfirmBatchSave={handleAiWarehouseBatchStockIn}
+          existingInventory={scopedStocks}
+          businessType={businessType}
+          mode="warehouse"
+          locationLabel={effectiveLocation?.name || 'Gudang Pusat'}
+          isSimulationMode={isSimulationMode}
+        />
       </AnimatePresence>
     </div>
   );

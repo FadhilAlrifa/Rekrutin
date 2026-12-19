@@ -17,7 +17,8 @@ import {
   TrendingUp,
   TrendingDown,
   Tag,
-  Plus
+  Plus,
+  ScanText
 } from 'lucide-react';
 import { supabase } from '../../../services/supabaseClient';
 import { cleanIngredientName } from '../../../utils/cogsCalculator';
@@ -43,6 +44,7 @@ import StockInModal from './StockInModal';
 import StockOutModal from './StockOutModal';
 import EditItemModal from './EditItemModal';
 import PriceUpdateModal from './PriceUpdateModal';
+import AiStockInModal from './AiStockInModal';
 
 const isVirtualIngredientId = (id) =>
   String(id || '').startsWith('SIM-') || String(id || '').startsWith('LOCITEM-');
@@ -79,6 +81,7 @@ export default function InventoryModule({
   const isEnterprise = subscriptionPlan === 'enterprise';
 
   const [isStockInModalOpen, setIsStockInModalOpen] = useState(false);
+  const [isAiStockInOpen, setIsAiStockInOpen] = useState(false);
   const [isQuickRestockTarget, setIsQuickRestockTarget] = useState(false);
   const [stockInData, setStockInData] = useState({
     name: '',
@@ -490,6 +493,349 @@ export default function InventoryModule({
       entryDate: todayDate,
       disposeExpiredOnRestock: false
     });
+  };
+
+  const handleAiBatchStockIn = async (selectedRows = [], meta = {}) => {
+    if (!Array.isArray(selectedRows) || selectedRows.length === 0) {
+      return { ok: false, error: 'Tidak ada item yang dipilih.' };
+    }
+
+    const stockerName = currentOperator?.name || 'Petugas Gudang';
+    const outletLabel =
+      activeOutlet === 'Semua Cabang (Terpusat)' ? 'Cabang Utama - Makassar' : activeOutlet;
+    const sourceLabel = meta?.supplierNote || 'AI Smart Stock-In';
+    let workingIngredients = [...ingredients];
+    const updatedById = new Map();
+    const insertedItems = [];
+    let savedCount = 0;
+    let failedCount = 0;
+
+    for (let i = 0; i < selectedRows.length; i += 1) {
+      const row = selectedRows[i];
+      const cleanName = String(row.name || '').trim();
+      const qtyToAdd = parseFloat(row.qty);
+      if (!cleanName || !Number.isFinite(qtyToAdd) || qtyToAdd <= 0) continue;
+
+      const category = row.category || 'Bahan Minuman';
+      const unit = row.unit || 'pcs';
+      const minLimit = parseFloat(row.minLimit) || 5;
+      const expiryDate = row.expiryDate || '';
+      const incomingPrice =
+        row.unitPrice !== '' && row.unitPrice !== undefined && Number(row.unitPrice) > 0
+          ? Math.max(0, Number(row.unitPrice))
+          : null;
+
+      const finalName = `${cleanName} | ${category}`;
+      const typedLower = cleanName.toLowerCase();
+      const existingIdx = workingIngredients.findIndex(
+        (ing) =>
+          (row.matchedItemId && String(ing.id) === String(row.matchedItemId)) ||
+          ing.name.toLowerCase().trim() === finalName.toLowerCase() ||
+          cleanIngredientName(ing.name).toLowerCase().trim() === typedLower
+      );
+
+      if (existingIdx >= 0) {
+        const targetItem = workingIngredients[existingIdx];
+        let baseForRestock = targetItem;
+        let smartDisposedSummary = null;
+
+        if (row.disposeExpiredOnRestock) {
+          const bulkWaste = disposeAllExpiredBatchesAsWaste(targetItem);
+          if (bulkWaste.totalDisposedQty > 0) {
+            baseForRestock = bulkWaste.updatedIngredient;
+            smartDisposedSummary = bulkWaste;
+          }
+        }
+
+        const batchResult = addStockInBatch(baseForRestock, {
+          addedQty: qtyToAdd,
+          entryDate: todayDate,
+          expiryDate,
+          purchasePrice: incomingPrice,
+          stockerName,
+          notes: `AI Smart Stock-In (${sourceLabel})`
+        });
+        const updatedFromBatch = batchResult.updatedIngredient;
+        const newTotalStock = updatedFromBatch.stock;
+        const targetExpiry = updatedFromBatch.expiryDate || null;
+
+        const currentStoredMarket = Number(
+          targetItem.currentMarketPrice ?? targetItem.unitPrice ?? 0
+        );
+        const resolvedMarketPrice = incomingPrice !== null ? incomingPrice : currentStoredMarket;
+        const preservedInitial =
+          Number(targetItem.initialPurchasePrice ?? 0) > 0
+            ? Number(targetItem.initialPurchasePrice)
+            : currentStoredMarket > 0
+            ? currentStoredMarket
+            : resolvedMarketPrice || 0;
+
+        if (!isSimulationMode && !isVirtualIngredientId(targetItem.id)) {
+          const { error } = await supabase
+            .from('ingredients')
+            .update({
+              stock: newTotalStock,
+              expiry_date: targetExpiry,
+              entry_date: todayDate
+            })
+            .eq('id', targetItem.id);
+
+          if (error) {
+            failedCount += 1;
+            continue;
+          }
+          await syncIngredientBatchesToDb(targetItem.id, updatedFromBatch.batches || []);
+        }
+
+        const mergedUpdated = {
+          ...updatedFromBatch,
+          initialPurchasePrice: preservedInitial,
+          currentMarketPrice: resolvedMarketPrice,
+          unitPrice: resolvedMarketPrice
+        };
+        workingIngredients[existingIdx] = mergedUpdated;
+        updatedById.set(String(mergedUpdated.id), mergedUpdated);
+
+        if (
+          incomingPrice !== null &&
+          incomingPrice !== currentStoredMarket &&
+          onUpdateIngredientPrice
+        ) {
+          await onUpdateIngredientPrice({
+            ingredient: { ...updatedFromBatch, initialPurchasePrice: preservedInitial },
+            newPrice: incomingPrice,
+            initialPrice: preservedInitial,
+            notes: `AI Smart Stock-In (${sourceLabel})`
+          });
+        }
+
+        if (isEnterprise && onSyncEnterpriseStockFromInventory) {
+          await onSyncEnterpriseStockFromInventory({
+            item: updatedFromBatch,
+            addedQty: qtyToAdd,
+            expiryDate,
+            unitCost: resolvedMarketPrice
+          });
+        }
+
+        if (smartDisposedSummary && smartDisposedSummary.totalDisposedQty > 0) {
+          const disposedCodes = smartDisposedSummary.disposedBatches
+            .map((b) => b.batchCode)
+            .join(', ');
+          onAddStockLog?.({
+            id: `WST-AI-${Date.now()}-${i}`,
+            ingredientId: targetItem.id,
+            timestamp: new Date().toISOString(),
+            itemName: cleanIngredientName(targetItem.name),
+            type: 'WASTE (AI Smart Restock - Expired)',
+            qty: `-${smartDisposedSummary.totalDisposedQty} ${targetItem.unit}`,
+            outlet: outletLabel,
+            note: `Tarik ${smartDisposedSummary.disposedBatches.length} batch expired (${disposedCodes}) saat AI Stock-In`
+          });
+          onRecordAudit?.({
+            actionType: 'Waste Loss',
+            entityType: 'ingredient',
+            entityId: targetItem.id,
+            entityName: cleanIngredientName(targetItem.name),
+            beforeValue: `${targetItem.stock} ${targetItem.unit}`,
+            afterValue: `${smartDisposedSummary.updatedIngredient.stock} ${targetItem.unit}`,
+            deltaLabel: `-${smartDisposedSummary.totalDisposedQty} ${targetItem.unit}`,
+            reason: `AI Smart Stock-In: tarik batch expired (${disposedCodes})`,
+            movementType: 'WASTE_LOSS',
+            qtyChange: -smartDisposedSummary.totalDisposedQty,
+            beforeStock: targetItem.stock,
+            afterStock: smartDisposedSummary.updatedIngredient.stock,
+            unit: targetItem.unit,
+            costImpact: smartDisposedSummary.totalWasteCost,
+            stockerName
+          });
+        }
+
+        const batchNote = `${batchResult.newBatch.batchCode} (Exp: ${
+          batchResult.newBatch.expiryDate || 'Tanpa Exp'
+        })`;
+
+        onAddStockLog?.({
+          id: `LOG-AI-${Date.now()}-${i}`,
+          ingredientId: targetItem.id,
+          timestamp: new Date().toISOString(),
+          itemName: cleanIngredientName(targetItem.name),
+          type: 'MASUK (AI Smart Stock-In)',
+          qty: `+${qtyToAdd} ${targetItem.unit}`,
+          outlet: outletLabel,
+          note: `${sourceLabel} • Batch ${batchNote} • Oleh ${stockerName}`
+        });
+
+        onRecordAudit?.({
+          actionType: 'Stock In',
+          entityType: 'ingredient',
+          entityId: targetItem.id,
+          entityName: cleanIngredientName(targetItem.name),
+          beforeValue: `${baseForRestock.stock} ${targetItem.unit}`,
+          afterValue: `${newTotalStock} ${targetItem.unit}`,
+          deltaLabel: `+${qtyToAdd} ${targetItem.unit}`,
+          reason: `AI Smart Stock-In (${sourceLabel}) • ${batchNote}`,
+          movementType: 'STOCK_IN',
+          qtyChange: qtyToAdd,
+          beforeStock: baseForRestock.stock,
+          afterStock: newTotalStock,
+          unit: targetItem.unit,
+          stockerName
+        });
+
+        savedCount += 1;
+      } else {
+        const resolvedPrice = incomingPrice !== null ? incomingPrice : 0;
+        const baseRecord = {
+          name: finalName,
+          stock: qtyToAdd,
+          unit,
+          min_limit: minLimit,
+          expiry_date: expiryDate || null,
+          entry_date: todayDate
+        };
+        const extendedRecord = {
+          ...baseRecord,
+          unit_price: resolvedPrice,
+          initial_purchase_price: resolvedPrice,
+          current_market_price: resolvedPrice
+        };
+
+        let insertedRows;
+        if (isSimulationMode) {
+          insertedRows = [
+            {
+              id: `SIM-ING-AI-${Date.now()}-${i}`,
+              ...baseRecord
+            }
+          ];
+        } else {
+          let insertRes = await supabase.from('ingredients').insert([extendedRecord]).select();
+          if (insertRes.error) {
+            insertRes = await supabase.from('ingredients').insert([baseRecord]).select();
+          }
+          if (insertRes.error || !insertRes.data?.length) {
+            failedCount += 1;
+            continue;
+          }
+          insertedRows = insertRes.data;
+        }
+
+        const created = insertedRows[0];
+        if (!isSimulationMode && !String(created.id).startsWith('SIM-')) {
+          await registerCompanyIngredientId(created.id);
+        }
+
+        const baseInserted = {
+          id: created.id,
+          name: created.name,
+          stock: 0,
+          unit: created.unit,
+          minLimit: created.min_stock_threshold ?? created.min_limit ?? minLimit,
+          unitPrice: resolvedPrice,
+          currentMarketPrice: resolvedPrice,
+          initialPurchasePrice: resolvedPrice,
+          expiryDate: created.expiry_date || '',
+          entryDate: created.entry_date || todayDate,
+          batches: []
+        };
+        const { updatedIngredient: insertedItem, newBatch } = addStockInBatch(baseInserted, {
+          addedQty: qtyToAdd,
+          entryDate: todayDate,
+          expiryDate,
+          purchasePrice: resolvedPrice,
+          stockerName,
+          notes: `AI Smart Stock-In (${sourceLabel})`
+        });
+
+        if (!isSimulationMode && !isVirtualIngredientId(insertedItem.id)) {
+          await syncIngredientBatchesToDb(insertedItem.id, insertedItem.batches || []);
+        }
+
+        workingIngredients = [insertedItem, ...workingIngredients];
+        insertedItems.push(insertedItem);
+
+        if (resolvedPrice > 0 && onUpdateIngredientPrice) {
+          await onUpdateIngredientPrice({
+            ingredient: insertedItem,
+            newPrice: resolvedPrice,
+            initialPrice: resolvedPrice,
+            notes: `Harga awal via AI Smart Stock-In (${sourceLabel})`
+          });
+        } else if (resolvedPrice > 0) {
+          await saveIngredientInitialPrice(insertedItem.id, resolvedPrice, resolvedPrice);
+        }
+
+        onAddStockLog?.({
+          id: `LOG-AI-NEW-${Date.now()}-${i}`,
+          ingredientId: insertedItem.id,
+          timestamp: new Date().toISOString(),
+          itemName: cleanName,
+          type: 'MASUK (AI Bahan Baru)',
+          qty: `+${qtyToAdd} ${unit}`,
+          outlet: outletLabel,
+          note: `${sourceLabel} • Batch ${newBatch.batchCode} • Oleh ${stockerName}`
+        });
+
+        onRecordAudit?.({
+          actionType: 'Stock In',
+          entityType: 'ingredient',
+          entityId: insertedItem.id,
+          entityName: cleanName,
+          beforeValue: `0 ${unit}`,
+          afterValue: `${qtyToAdd} ${unit}`,
+          deltaLabel: `+${qtyToAdd} ${unit}`,
+          reason: `AI Smart Stock-In (${sourceLabel}) • Registrasi bahan baru (${newBatch.batchCode})`,
+          movementType: 'STOCK_IN',
+          qtyChange: qtyToAdd,
+          beforeStock: 0,
+          afterStock: qtyToAdd,
+          unit,
+          stockerName
+        });
+
+        if (isEnterprise && onSyncEnterpriseStockFromInventory) {
+          await onSyncEnterpriseStockFromInventory({
+            item: insertedItem,
+            addedQty: qtyToAdd,
+            expiryDate,
+            unitCost: resolvedPrice
+          });
+        }
+
+        savedCount += 1;
+      }
+    }
+
+    if (updatedById.size > 0 || insertedItems.length > 0) {
+      setIngredients((prev) => {
+        const nextPrev = (prev || []).map((ing) =>
+          updatedById.has(String(ing.id)) ? updatedById.get(String(ing.id)) : ing
+        );
+        const existingIds = new Set(nextPrev.map((ing) => String(ing.id)));
+        const freshInserted = insertedItems
+          .filter((item) => !existingIds.has(String(item.id)))
+          .reverse();
+        return [...freshInserted, ...nextPrev];
+      });
+    }
+
+    if (savedCount === 0 && failedCount > 0) {
+      return {
+        ok: false,
+        error: 'Gagal menyimpan barang ke database Supabase. Periksa koneksi internet Anda.'
+      };
+    }
+
+    showToast({
+      title: 'AI Smart Stock-In Berhasil!',
+      message:
+        failedCount > 0
+          ? `${savedCount} barang masuk gudang (${failedCount} gagal disimpan).`
+          : `${savedCount} barang berhasil masuk gudang beserta Batch FEFO & Audit Trail.`,
+      variant: failedCount > 0 ? 'warning' : 'success'
+    });
+    return { ok: true, savedCount, failedCount };
   };
 
   const handleCentralKitchenSubmit = async (e) => {
@@ -985,6 +1331,7 @@ export default function InventoryModule({
 
   const anyModalOpen =
     isStockInModalOpen ||
+    isAiStockInOpen ||
     isEditModalOpen ||
     Boolean(priceModalItem) ||
     Boolean(stockOutItem) ||
@@ -1034,6 +1381,13 @@ export default function InventoryModule({
               <span className="tabular-nums">Isi Estimasi Harga ({missingPriceCount})</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setIsAiStockInOpen(true)}
+            className="min-h-[40px] bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] font-extrabold text-xs px-4 py-2 rounded-xl shadow-sm cursor-pointer inline-flex items-center gap-2 shrink-0 whitespace-nowrap active:scale-[0.98] transition-all"
+          >
+            <ScanText size={15} /> Input Stok AI
+          </button>
           <button
             type="button"
             onClick={handleOpenNewStockIn}
@@ -1515,6 +1869,22 @@ export default function InventoryModule({
           <span>Catat Barang Masuk</span>
         </button>
       )}
+
+      {/* Modal Input Stok AI (Hybrid Gemini + Smart Parser) */}
+      <AnimatePresence>
+        <AiStockInModal
+          isOpen={isAiStockInOpen}
+          onClose={() => setIsAiStockInOpen(false)}
+          onConfirmBatchSave={handleAiBatchStockIn}
+          existingInventory={ingredients}
+          businessType="fnb"
+          mode="inventory"
+          locationLabel={
+            activeOutlet === 'Semua Cabang (Terpusat)' ? 'Gudang Utama' : activeOutlet
+          }
+          isSimulationMode={isSimulationMode}
+        />
+      </AnimatePresence>
 
       {/* Modal Catat Barang Masuk */}
       <AnimatePresence>

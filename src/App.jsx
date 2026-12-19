@@ -223,7 +223,7 @@ function AppContent() {
   const { showToast } = useNotify();
   const [currentView, setCurrentView] = useState('landing');
   const [activeTab, setActiveTab] = useState('pos');
-  const [sidebarPreference, setSidebarPreference] = useState('auto');
+  const [sidebarPreference, setSidebarPreference] = useState('collapsed');
 
   const [products, setProducts] = useState([]);
   const [ingredients, setIngredients] = useState([]);
@@ -415,6 +415,10 @@ function AppContent() {
 
   const [enterpriseLocations, setEnterpriseLocations] = useState([]);
   const [locationStocks, setLocationStocks] = useState([]);
+  const locationStocksRef = useRef([]);
+  useEffect(() => {
+    locationStocksRef.current = locationStocks;
+  }, [locationStocks]);
   const [stockTransfers, setStockTransfers] = useState([]);
   const [isWarehouseSyncing, setIsWarehouseSyncing] = useState(false);
 
@@ -449,9 +453,6 @@ function AppContent() {
         variant: 'warning'
       });
       return;
-    }
-    if (tabId !== activeTab) {
-      setSidebarPreference('auto');
     }
     setActiveTab(tabId);
     if (tabId === 'audit-trail') {
@@ -1400,10 +1401,11 @@ function AppContent() {
 
     const nextMarketPrice = Math.max(0, Number(res?.currentMarketPrice ?? newPrice) || 0);
     const cleanIngName = String(ingredient?.name || '').split(' | ')[0].trim().toLowerCase();
-    if (subscriptionPlan === 'enterprise' && locationStocks.length > 0 && ingredient) {
+    const currentLocStocks = locationStocksRef.current || locationStocks;
+    if (subscriptionPlan === 'enterprise' && currentLocStocks.length > 0 && ingredient) {
       const targetLocId = ingredient?.locationId || activeLocationId || '';
       const touchedLocIds = new Set();
-      const nextLocStocks = locationStocks.map((s) => {
+      const nextLocStocks = currentLocStocks.map((s) => {
         const matchesItemId = String(s.itemId) === String(ingredient.id);
         const matchesLocName =
           targetLocId &&
@@ -1422,6 +1424,7 @@ function AppContent() {
         };
       });
       if (touchedLocIds.size > 0) {
+        locationStocksRef.current = nextLocStocks;
         setLocationStocks(nextLocStocks);
         if (!isSimulationMode) {
           for (const lid of touchedLocIds) {
@@ -3131,12 +3134,12 @@ function AppContent() {
 
   const syncWarehouseRowToMainIngredients = async (row) => {
     if (!row || (row.itemType && row.itemType !== 'ingredient')) return;
-    const normName = String(row.itemName || '').trim().toLowerCase();
+    const normName = String(row.itemName || '').split(' | ')[0].trim().toLowerCase();
     const normUnit = String(row.unit || 'pcs').trim().toLowerCase();
     const existing = ingredients.find(
       (ing) =>
         String(ing.id) === String(row.itemId) ||
-        (String(ing.name || '').trim().toLowerCase() === normName &&
+        (String(ing.name || '').split(' | ')[0].trim().toLowerCase() === normName &&
           String(ing.unit || 'pcs').trim().toLowerCase() === normUnit)
     );
 
@@ -3166,10 +3169,24 @@ function AppContent() {
         expiry_date: row.expiryDate || null,
         entry_date: new Date().toISOString().slice(0, 10)
       };
+      const resolvedCost = Number(row.unitCost) || 0;
       let insertRes = await supabase
         .from('ingredients')
-        .insert([{ ...baseRecord, unit_price: Number(row.unitCost) || 0 }])
+        .insert([
+          {
+            ...baseRecord,
+            unit_price: resolvedCost,
+            initial_purchase_price: resolvedCost,
+            current_market_price: resolvedCost
+          }
+        ])
         .select();
+      if (insertRes.error) {
+        insertRes = await supabase
+          .from('ingredients')
+          .insert([{ ...baseRecord, unit_price: resolvedCost }])
+          .select();
+      }
       if (insertRes.error) {
         insertRes = await supabase.from('ingredients').insert([baseRecord]).select();
       }
@@ -3271,7 +3288,7 @@ function AppContent() {
 
     const isWarehouseLoc = targetLoc.type === 'warehouse';
     const res = addOrRestockLocationItem({
-      locationStocks,
+      locationStocks: locationStocksRef.current,
       companyId: targetLoc.companyId || getActiveCompanyId() || 'SIM-ENT',
       locationId: targetLoc.id,
       mode,
@@ -3299,6 +3316,7 @@ function AppContent() {
       }
     }
 
+    locationStocksRef.current = res.nextStocks;
     setLocationStocks(res.nextStocks);
     const affected = res.affectedRow;
     await recordAutoStockPurchaseExpense({
@@ -3330,6 +3348,126 @@ function AppContent() {
       variant: 'success'
     });
     return { ok: true };
+  };
+
+  const handleBatchInboundLocationStocks = async ({
+    location,
+    items = [],
+    itemType = 'ingredient',
+    sourceLabel = 'AI Smart Stock-In'
+  }) => {
+    const targetLoc =
+      location ||
+      enterpriseLocations.find((l) => l.id === activeLocationId) ||
+      enterpriseLocations.find((l) => l.type === activeLocationType) ||
+      null;
+    if (!targetLoc) {
+      return { ok: false, error: 'Lokasi tidak ditemukan.' };
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return { ok: false, error: 'Tidak ada item yang dipilih.' };
+    }
+
+    const isWarehouseLoc = targetLoc.type === 'warehouse';
+    const companyId = targetLoc.companyId || getActiveCompanyId() || 'SIM-ENT';
+    let workingStocks = [...(locationStocksRef.current || locationStocks)];
+    const appliedEntries = [];
+
+    for (const row of items) {
+      const cleanName = String(row.name || '').trim();
+      const qtyNum = Number(row.qty);
+      if (!cleanName || !Number.isFinite(qtyNum) || qtyNum <= 0) continue;
+
+      const existingRow = workingStocks.find(
+        (s) =>
+          s.locationId === targetLoc.id &&
+          (!s.itemType || s.itemType === itemType) &&
+          ((row.matchedItemId && String(s.itemId) === String(row.matchedItemId)) ||
+            String(s.itemName || '').trim().toLowerCase() === cleanName.toLowerCase())
+      );
+
+      const res = addOrRestockLocationItem({
+        locationStocks: workingStocks,
+        companyId,
+        locationId: targetLoc.id,
+        mode: existingRow ? 'existing' : 'new',
+        existingItemId: existingRow ? String(existingRow.itemId) : '',
+        newItemName: existingRow ? existingRow.itemName : cleanName,
+        unit: existingRow ? existingRow.unit : row.unit || (itemType === 'product' ? 'pcs' : 'kg'),
+        itemType,
+        qty: qtyNum,
+        unitCost: row.unitPrice !== '' && row.unitPrice !== undefined ? Number(row.unitPrice) : 0,
+        minLimit: row.minLimit !== '' && row.minLimit !== undefined ? Number(row.minLimit) : 5,
+        expiryDate: row.expiryDate || '',
+        sourceLabel: isWarehouseLoc ? `AI Stock-In (${sourceLabel})` : `AI Input Cabang (${sourceLabel})`
+      });
+
+      if (res.ok) {
+        workingStocks = res.nextStocks;
+        appliedEntries.push({
+          affected: res.affectedRow,
+          qty: qtyNum,
+          unitCost: row.unitPrice !== '' && row.unitPrice !== undefined ? Number(row.unitPrice) : res.affectedRow.unitCost
+        });
+      }
+    }
+
+    if (appliedEntries.length === 0) {
+      return { ok: false, error: 'Tidak ada baris stok valid yang dapat disimpan.' };
+    }
+
+    if (!isSimulationMode) {
+      const syncRes = await syncLocationStocksToDb(workingStocks, targetLoc.id);
+      if (!syncRes.ok) {
+        return {
+          ok: false,
+          error:
+            syncRes.error?.message ||
+            'Gagal menyimpan batch stok ke Supabase. Periksa koneksi jaringan atau hak akses lokasi.'
+        };
+      }
+    }
+
+    locationStocksRef.current = workingStocks;
+    setLocationStocks(workingStocks);
+
+    const latestWarehouseRowByItemId = new Map();
+    for (const entry of appliedEntries) {
+      const { affected, qty, unitCost } = entry;
+      await recordAutoStockPurchaseExpense({
+        itemName: affected.itemName,
+        qty,
+        unit: affected.unit,
+        unitCost,
+        outletName: targetLoc.name
+      });
+      if (isWarehouseLoc) {
+        latestWarehouseRowByItemId.set(String(affected.itemId), affected);
+      }
+      const beforeQty = Math.max(0, Number((affected.stockQty - Number(qty || 0)).toFixed(3)));
+      await handleRecordAudit({
+        actionType: 'Stock In',
+        entityType: affected.itemType,
+        entityId: affected.itemId,
+        entityName: `${affected.itemName} (${targetLoc.name})`,
+        beforeValue: `${beforeQty} ${affected.unit}`,
+        afterValue: `${affected.stockQty} ${affected.unit}`,
+        deltaLabel: `+${qty} ${affected.unit}`,
+        reason: `AI Smart Stock-In (${sourceLabel}) — ${targetLoc.name}`
+      });
+    }
+    if (isWarehouseLoc) {
+      for (const latestAffected of latestWarehouseRowByItemId.values()) {
+        await syncWarehouseRowToMainIngredients(latestAffected);
+      }
+    }
+
+    showToast({
+      title: 'AI Smart Stock-In Tersimpan!',
+      message: `${appliedEntries.length} barang berhasil masuk ke ${targetLoc.name} beserta pengeluaran & Audit Trail.`,
+      variant: 'success'
+    });
+    return { ok: true, savedCount: appliedEntries.length };
   };
 
   const handleEditLocationStock = async ({
@@ -3902,7 +4040,6 @@ function AppContent() {
           enterpriseLocations.find((l) => l.type === 'outlet');
 
     setUserRole(nextRole);
-    setSidebarPreference('auto');
     setCurrentOperator((prev) => ({
       ...prev,
       id: `OP-SIM-${nextRole.toUpperCase()}`,
@@ -5232,12 +5369,7 @@ function AppContent() {
           ? activeTab
           : getDefaultTabForRole(userRole, { businessType, subscriptionPlan });
 
-        const isSidebarCollapsed =
-          sidebarPreference === 'collapsed'
-            ? true
-            : sidebarPreference === 'expanded'
-            ? false
-            : effectiveActiveTab === 'pos';
+        const isSidebarCollapsed = sidebarPreference !== 'expanded';
         const isPosFullWorkspace = effectiveActiveTab === 'pos';
 
         const handleExitAppSession = async () => {
@@ -6046,6 +6178,7 @@ function AppContent() {
                               !isSimulationMode ? handleRefreshEnterpriseWarehouse : undefined
                             }
                             onInboundOrAddStock={handleInboundOrAddLocationStock}
+                            onBatchInboundLocationStocks={handleBatchInboundLocationStocks}
                             onEditLocationStock={handleEditLocationStock}
                             onDeleteLocationStock={handleDeleteLocationStock}
                             onDisposeExpiredBatch={handleDisposeLocationExpiredBatch}
@@ -6063,6 +6196,7 @@ function AppContent() {
                               if (loc?.name) handleAdminSelectOutlet(loc.name);
                             }}
                             onOpenBranchModal={() => setIsTopBranchModalOpen(true)}
+                            isSimulationMode={isSimulationMode}
                           />
                         )}
 
@@ -6137,21 +6271,23 @@ function AppContent() {
                                 enterpriseLocations.find((l) => l.type === 'warehouse') ||
                                 null;
                               if (!targetLoc) return;
-                              const existingRow = locationStocks.find(
+                              const currentStocks = locationStocksRef.current || locationStocks;
+                              const cleanBaseName = String(item.name || '').split(' | ')[0].trim();
+                              const existingRow = currentStocks.find(
                                 (s) =>
                                   s.locationId === targetLoc.id &&
                                   (!s.itemType || s.itemType === 'ingredient') &&
                                   (String(s.itemId) === String(item.id) ||
                                     String(s.itemName || '').trim().toLowerCase() ===
-                                      String(item.name || '').trim().toLowerCase())
+                                      cleanBaseName.toLowerCase())
                               );
                               const res = addOrRestockLocationItem({
-                                locationStocks,
+                                locationStocks: currentStocks,
                                 companyId: targetLoc.companyId || getActiveCompanyId() || 'SIM-ENT',
                                 locationId: targetLoc.id,
                                 mode: existingRow ? 'existing' : 'new',
                                 existingItemId: existingRow ? existingRow.itemId : '',
-                                newItemName: item.name,
+                                newItemName: cleanBaseName || item.name,
                                 unit: item.unit || 'pcs',
                                 itemType: 'ingredient',
                                 qty: addedQty,
@@ -6162,9 +6298,10 @@ function AppContent() {
                                   targetLoc.type === 'warehouse' ? 'Supplier' : 'Input Cabang'
                               });
                               if (res.ok) {
+                                locationStocksRef.current = res.nextStocks;
                                 setLocationStocks(res.nextStocks);
                                 await recordAutoStockPurchaseExpense({
-                                  itemName: item.name,
+                                  itemName: cleanBaseName || item.name,
                                   qty: addedQty,
                                   unit: item.unit || 'pcs',
                                   unitCost: unitCost ?? item.unitPrice ?? 0,
