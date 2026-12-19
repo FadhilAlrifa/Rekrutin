@@ -261,7 +261,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
   }
 
   return (
-    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden bg-[#FAFAFA] text-[#141414] flex flex-col selection:bg-[#F59E0B]/30">
+    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden overscroll-none bg-[#FAFAFA] text-[#141414] flex flex-col selection:bg-[#F59E0B]/30">
       {/* TOP BAR EDITORIAL */}
       <header className="shrink-0 bg-white border-b border-[#E5E5E5] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -442,7 +442,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-2.5">
+                <div className="flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-5 space-y-2.5">
                   <AnimatePresence initial={false}>
                     {items.map((item, idx) => {
                       const lineTotal = (Number(item.price) || 0) * (Number(item.qty) || 0);

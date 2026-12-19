@@ -121,37 +121,48 @@ export default function PosModule({
   const [isPosFullscreen, setIsPosFullscreen] = useState(false);
   const cfdPublisherRef = useRef(null);
 
+  // Kunci overscroll browser saat mode Maximize aktif agar scroll ke atas di tablet/iPad tidak keluar dari mode maximize
   useEffect(() => {
-    const syncFsState = () => {
-      setIsPosFullscreen(
-        Boolean(document.fullscreenElement || document.webkitFullscreenElement)
-      );
-    };
-    document.addEventListener('fullscreenchange', syncFsState);
-    document.addEventListener('webkitfullscreenchange', syncFsState);
+    if (!isPosFullscreen) return undefined;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const prevHtmlOverscroll = htmlEl.style.overscrollBehavior;
+    const prevBodyOverscroll = bodyEl.style.overscrollBehavior;
+    const prevBodyOverflow = bodyEl.style.overflow;
+    htmlEl.style.overscrollBehavior = 'none';
+    bodyEl.style.overscrollBehavior = 'none';
+    bodyEl.style.overflow = 'hidden';
+
     return () => {
-      document.removeEventListener('fullscreenchange', syncFsState);
-      document.removeEventListener('webkitfullscreenchange', syncFsState);
+      htmlEl.style.overscrollBehavior = prevHtmlOverscroll;
+      bodyEl.style.overscrollBehavior = prevBodyOverscroll;
+      bodyEl.style.overflow = prevBodyOverflow;
     };
-  }, []);
+  }, [isPosFullscreen]);
 
   const handleTogglePosFullscreen = async () => {
+    const nextMaximized = !isPosFullscreen;
+    setIsPosFullscreen(nextMaximized);
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-      if (!fsEl) {
-        const rootEl = document.documentElement;
-        if (rootEl.requestFullscreen) {
-          await rootEl.requestFullscreen();
-        } else if (rootEl.webkitRequestFullscreen) {
-          rootEl.webkitRequestFullscreen();
+      if (nextMaximized) {
+        if (!fsEl) {
+          const rootEl = document.documentElement;
+          if (rootEl.requestFullscreen) {
+            await rootEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+          } else if (rootEl.webkitRequestFullscreen) {
+            rootEl.webkitRequestFullscreen();
+          }
         }
-      } else if (document.exitFullscreen) {
-        await document.exitFullscreen();
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
+      } else if (fsEl) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen().catch(() => {});
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
       }
     } catch {
-      // Abaikan bila browser membatasi mode layar penuh
+      // Tetap gunakan mode Fokus Layar Penuh (fixed inset-0) meskipun browser tablet membatasi Fullscreen API
     }
   };
 
@@ -921,7 +932,13 @@ export default function PosModule({
   };
 
   return (
-    <div className="flex flex-col md:h-full md:overflow-hidden bg-[#FAFAFA]">
+    <div
+      className={
+        isPosFullscreen
+          ? 'fixed inset-0 z-[55] h-[100dvh] w-screen flex flex-col overflow-hidden overscroll-none bg-[#FAFAFA]'
+          : 'flex flex-col md:h-full md:max-h-full md:overflow-hidden overscroll-none bg-[#FAFAFA]'
+      }
+    >
       {/* 1. Compact Editorial Header POS (responsif HP, Tablet Portrait/Landscape, hingga Desktop) */}
       <div className="bg-white border-b border-[#E5E5E5] px-4 sm:px-5 py-2.5 sm:py-3 shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
         <div className="min-w-0 flex items-center justify-between gap-2">
@@ -1108,7 +1125,7 @@ export default function PosModule({
       </div>
 
       {posView === 'kitchen' && !isStarter ? (
-        <div className="flex-1 md:overflow-y-auto p-3.5 sm:p-5 lg:p-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3.5 sm:p-5 lg:p-6">
           <div className="max-w-[1440px] mx-auto w-full">
             <KitchenOrdersDrawer
               orders={orders}
@@ -1272,7 +1289,7 @@ export default function PosModule({
             </div>
 
             {/* Area Scroll Katalog Menu */}
-            <div className="flex-1 md:overflow-y-auto px-3.5 sm:px-5 py-3.5 sm:py-4 pb-24 md:pb-6">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 sm:px-5 py-3.5 sm:py-4 pb-24 md:pb-6">
               {filteredProducts.length === 0 ? (
                 <div className="bg-white border border-[#E5E5E5] rounded-2xl p-10 text-center text-[#52525B] text-xs font-medium space-y-1.5">
                   <p className="font-bold text-[#141414] text-sm">
@@ -1693,7 +1710,7 @@ export default function PosModule({
             </div>
 
             {/* Header Keranjang (Fixed Top) */}
-            <div className="shrink-0 px-4 py-3 border-b border-[#E5E5E5] flex items-center justify-between gap-2 bg-white">
+            <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-b border-[#E5E5E5] flex items-center justify-between gap-2 bg-white">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-[#FEF3C7] text-[#B45309] flex items-center justify-center font-bold border border-[#FDE68A] shrink-0">
                   <ShoppingCart size={15} />
@@ -1742,7 +1759,7 @@ export default function PosModule({
                   <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
-                    className="h-full min-h-[180px] flex flex-col items-center justify-center text-[#52525B] space-y-2 text-center px-4"
+                    className="h-full min-h-[110px] flex flex-col items-center justify-center text-[#52525B] space-y-1.5 text-center px-3 py-4"
                   >
                     <div className="w-12 h-12 rounded-2xl bg-[#FAFAFA] border border-[#E5E5E5] flex items-center justify-center text-zinc-300">
                       <ShoppingCart size={22} />
@@ -1909,8 +1926,8 @@ export default function PosModule({
               </div>
             )}
 
-            {/* Footer Checkout Fixed Bottom (Selalu Siap Klik Tanpa Scroll Halaman & Aman dari Home Bar iPhone) */}
-            <div className="shrink-0 border-t border-[#E5E5E5] bg-[#FAFAFA] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] space-y-2.5">
+            {/* Footer Checkout Fixed Bottom (Selalu Terlihat Penuh di iPad/Tablet Tanpa Terpotong) */}
+            <div className="shrink-0 border-t border-[#E5E5E5] bg-[#FAFAFA] px-3.5 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
               {/* Kanal Order & Nomor Meja Ringkas */}
               {!isStarter && (
                 <div className="space-y-1.5">
@@ -1928,7 +1945,7 @@ export default function PosModule({
                         key={ch.id}
                         type="button"
                         onClick={() => setOrderChannel(ch.id)}
-                        className={`min-h-[36px] py-1.5 px-2 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                        className={`min-h-[34px] py-1 px-2 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                           effectiveOrderChannel === ch.id
                             ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
                             : 'bg-white text-[#52525B] border-[#E5E5E5] hover:text-[#141414]'
@@ -2009,7 +2026,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('qris')}
-                    className={`min-h-[38px] py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[34px] py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       paymentMethod === 'qris'
                         ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
                         : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -2020,7 +2037,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
-                    className={`min-h-[38px] py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[34px] py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       paymentMethod === 'cash'
                         ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
                         : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -2031,7 +2048,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('card')}
-                    className={`min-h-[38px] py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[34px] py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       paymentMethod === 'card'
                         ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
                         : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -2043,10 +2060,10 @@ export default function PosModule({
               )}
 
               {/* Ringkasan Total & Tombol Bayar Utama */}
-              <div className="pt-2 border-t border-[#E5E5E5] space-y-2.5">
+              <div className="pt-2 border-t border-[#E5E5E5] space-y-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-bold text-[#52525B]">Total Pembayaran</span>
-                  <span className="font-mono text-xl text-[#141414] font-extrabold tabular-nums">
+                  <span className="font-mono text-lg sm:text-xl text-[#141414] font-extrabold tabular-nums">
                     Rp {totalPrice.toLocaleString('id-ID')}
                   </span>
                 </div>

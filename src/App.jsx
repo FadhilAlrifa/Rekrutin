@@ -5461,7 +5461,11 @@ function AppContent() {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="w-full"
           >
-            <div className="min-h-screen w-full overflow-x-clip bg-[#FAFAFA] text-[#141414] font-sans flex flex-col lg:flex-row relative selection:bg-[#F59E0B] selection:text-[#141414]">
+            <div
+              className={`min-h-[100dvh] w-full overflow-x-clip bg-[#FAFAFA] text-[#141414] font-sans flex flex-col lg:flex-row relative selection:bg-[#F59E0B] selection:text-[#141414] ${
+                isPosFullWorkspace ? 'md:h-[100dvh] md:max-h-[100dvh] md:overflow-hidden' : ''
+              }`}
+            >
               {/* Navbar Samping */}
               <DashboardNavbar
                 activeTab={effectiveActiveTab}
@@ -5527,7 +5531,7 @@ function AppContent() {
                   activeTab === 'self-order' && subscriptionPlan !== 'starter'
                     ? 'min-h-screen p-0 ml-0'
                     : isPosFullWorkspace
-                    ? `min-h-screen md:h-[100dvh] md:overflow-hidden pt-16 lg:pt-0 ${
+                    ? `min-h-[100dvh] md:min-h-0 md:h-[100dvh] md:max-h-[100dvh] md:overflow-hidden pt-16 lg:pt-0 ${
                         isSidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-64'
                       }`
                     : `min-h-screen p-3.5 sm:p-5 md:p-6 lg:p-7 xl:p-8 pt-20 lg:pt-7 ${
