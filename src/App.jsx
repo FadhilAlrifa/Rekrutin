@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Lock,
@@ -12,31 +12,43 @@ import {
   X,
   Store
 } from 'lucide-react';
-import LandingPage from './components/landing/LandingPage';
-import Register from './Page/auth/Register';
-import Login from './Page/auth/Login';
 import DashboardNavbar from './components/dashboard/DashboardNavbar';
-import PosModule from './components/dashboard/PosModule';
-import MenuManagementModule from './components/dashboard/menu/MenuManagementModal';
-import InventoryModule from './components/dashboard/inventory/InventoryModule';
-import MultiWarehouseModule from './components/dashboard/inventory/MultiWarehouseModule';
-import EnterpriseBranchModal from './components/dashboard/inventory/EnterpriseBranchModal';
-import AlertsModule from './components/dashboard/AlertsModule';
-import ReportingModule from './components/dashboard/reporting/ReportingModule';
-import ProfitabilityAiModule from './components/dashboard/reporting/ProfitabilityAiModule';
-import SeasonalAnalyticsModule from './components/dashboard/reporting/SeasonalAnalyticsModule';
-import AuditTrailModule from './components/dashboard/audit/AuditTrailModule';
-import SelfOrderModule from './components/dashboard/self-order/SelfOrderModule';
-import TableQueueModule from './components/dashboard/tables/TableQueueModule';
-import EmployeeModule from './components/dashboard/employee/EmployeeModule';
 import NotificationProvider from './components/common/NotificationProvider';
 import { useNotify } from './components/common/NotificationContext';
-import HolidayReminderModal from './components/dashboard/inventory/HolidayReminderModal';
-import SimulationSetupModal from './components/dashboard/pos/SimulationSetupModal';
 import SubscriptionBanner from './components/dashboard/subscription/SubscriptionBanner';
-import SubscriptionBillingModal from './components/dashboard/subscription/SubscriptionBillingModal';
 import SubscriptionExpiredGate from './components/dashboard/subscription/SubscriptionExpiredGate';
 import OfflineStatusBanner from './components/dashboard/OfflineStatusBanner';
+
+const LandingPage = lazy(() => import('./components/landing/LandingPage'));
+const Register = lazy(() => import('./Page/auth/Register'));
+const Login = lazy(() => import('./Page/auth/Login'));
+const PosModule = lazy(() => import('./components/dashboard/PosModule'));
+const MenuManagementModule = lazy(() => import('./components/dashboard/menu/MenuManagementModal'));
+const InventoryModule = lazy(() => import('./components/dashboard/inventory/InventoryModule'));
+const MultiWarehouseModule = lazy(() => import('./components/dashboard/inventory/MultiWarehouseModule'));
+const EnterpriseBranchModal = lazy(() => import('./components/dashboard/inventory/EnterpriseBranchModal'));
+const AlertsModule = lazy(() => import('./components/dashboard/AlertsModule'));
+const ReportingModule = lazy(() => import('./components/dashboard/reporting/ReportingModule'));
+const ProfitabilityAiModule = lazy(() => import('./components/dashboard/reporting/ProfitabilityAiModule'));
+const SeasonalAnalyticsModule = lazy(() => import('./components/dashboard/reporting/SeasonalAnalyticsModule'));
+const AuditTrailModule = lazy(() => import('./components/dashboard/audit/AuditTrailModule'));
+const SelfOrderModule = lazy(() => import('./components/dashboard/self-order/SelfOrderModule'));
+const TableQueueModule = lazy(() => import('./components/dashboard/tables/TableQueueModule'));
+const EmployeeModule = lazy(() => import('./components/dashboard/employee/EmployeeModule'));
+const HolidayReminderModal = lazy(() => import('./components/dashboard/inventory/HolidayReminderModal'));
+const SimulationSetupModal = lazy(() => import('./components/dashboard/pos/SimulationSetupModal'));
+const SubscriptionBillingModal = lazy(() => import('./components/dashboard/subscription/SubscriptionBillingModal'));
+
+function ModuleLoadingFallback({ label = 'Memuat modul...' }) {
+  return (
+    <div className="w-full min-h-[260px] flex items-center justify-center p-6">
+      <div className="bg-white border border-[#E5E5E5] rounded-2xl px-5 py-3.5 flex items-center gap-3 shadow-sm">
+        <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] animate-pulse" />
+        <span className="text-xs font-bold text-[#52525B]">{label}</span>
+      </div>
+    </div>
+  );
+}
 import {
   clearOfflineQueue,
   enqueueOfflineOperation,
@@ -5910,15 +5922,16 @@ function AppContent() {
                       </div>
                     )}
 
-                  <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
-                    <motion.div
-                      key={`${effectiveActiveTab}-${subscriptionPlan}`}
-                      initial={{ opacity: 0, y: isPosFullWorkspace ? 0 : 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: isPosFullWorkspace ? 0 : -12 }}
-                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                      className={isPosFullWorkspace ? 'flex-1 min-h-0 lg:flex lg:flex-col' : undefined}
-                    >
+                  <Suspense fallback={<ModuleLoadingFallback label="Membuka modul..." />}>
+                    <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
+                      <motion.div
+                        key={`${effectiveActiveTab}-${subscriptionPlan}`}
+                        initial={{ opacity: 0, y: isPosFullWorkspace ? 0 : 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: isPosFullWorkspace ? 0 : -12 }}
+                        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                        className={isPosFullWorkspace ? 'flex-1 min-h-0 lg:flex lg:flex-col' : undefined}
+                      >
                       {effectiveActiveTab === 'pos' &&
                         canRoleAccessTab(userRole, 'pos', {
                           businessType,
@@ -5978,6 +5991,11 @@ function AppContent() {
                           }
                           onCheckout={handleCheckout}
                           subscriptionPlan={subscriptionPlan}
+                          storeName={
+                            isSimulationMode
+                              ? 'Stocko Demo Store'
+                              : workspaceBusinessName || merchantSettings?.businessName || activeOutlet
+                          }
                           activeOutlet={activeOutlet}
                           orders={scopedOrders}
                           merchantSettings={merchantSettings}
@@ -6513,8 +6531,9 @@ function AppContent() {
                             enterpriseLocations={enterpriseLocations}
                           />
                         ))}
-                    </motion.div>
-                  </AnimatePresence>
+                      </motion.div>
+                    </AnimatePresence>
+                  </Suspense>
                 </div>
               </main>
             </div>
@@ -6525,29 +6544,31 @@ function AppContent() {
   };
 
   return (
-    <>
+    <Suspense fallback={<ModuleLoadingFallback label="Menyiapkan halaman Stocko..." />}>
       <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
         {renderCurrentView()}
       </AnimatePresence>
 
-      <EnterpriseBranchModal
-        isOpen={isTopBranchModalOpen && currentView === 'app' && subscriptionPlan === 'enterprise'}
-        onClose={() => setIsTopBranchModalOpen(false)}
-        locations={enterpriseLocations}
-        onAddOutletLocation={handleAddOutletLocation}
-        onRenameOutletLocation={handleRenameOutletLocation}
-        onDeleteOutletLocation={handleDeleteOutletLocation}
-        onAfterDeleteOutlet={(loc) => {
-          if (activeOutlet === loc.name) {
-            const warehouseLoc = enterpriseLocations.find((l) => l.type === 'warehouse');
-            if (warehouseLoc) handleAdminSelectOutlet(warehouseLoc.name);
-          }
-        }}
-        extraOutletSlots={extraOutletSlots}
-        onUnlockExtraOutletSlot={handleUnlockExtraOutletSlot}
-        isSimulationMode={isSimulationMode}
-        businessName={workspaceBusinessName || currentOperator?.outlet || 'Usaha Enterprise'}
-      />
+      {isTopBranchModalOpen && currentView === 'app' && subscriptionPlan === 'enterprise' && (
+        <EnterpriseBranchModal
+          isOpen={true}
+          onClose={() => setIsTopBranchModalOpen(false)}
+          locations={enterpriseLocations}
+          onAddOutletLocation={handleAddOutletLocation}
+          onRenameOutletLocation={handleRenameOutletLocation}
+          onDeleteOutletLocation={handleDeleteOutletLocation}
+          onAfterDeleteOutlet={(loc) => {
+            if (activeOutlet === loc.name) {
+              const warehouseLoc = enterpriseLocations.find((l) => l.type === 'warehouse');
+              if (warehouseLoc) handleAdminSelectOutlet(warehouseLoc.name);
+            }
+          }}
+          extraOutletSlots={extraOutletSlots}
+          onUnlockExtraOutletSlot={handleUnlockExtraOutletSlot}
+          isSimulationMode={isSimulationMode}
+          businessName={workspaceBusinessName || currentOperator?.outlet || 'Usaha Enterprise'}
+        />
+      )}
 
       {isBillingModalOpen && currentView === 'app' && !subscriptionState.isLocked && (
         <SubscriptionBillingModal
@@ -6570,18 +6591,20 @@ function AppContent() {
         />
       )}
 
-      <SimulationSetupModal
-        isOpen={simulationSetupOpen}
-        onClose={() => {
-          setSimulationSetupOpen(false);
-          setPendingSimulationPlan(null);
-        }}
-        initialBusinessType={merchantSettings?.businessType || 'fnb'}
-        initialFnbServiceMode={merchantSettings?.fnbServiceMode || 'dine_in_take_away'}
-        initialPaymentFlow={merchantSettings?.paymentFlow || 'pay_first'}
-        pendingPlan={pendingSimulationPlan}
-        onConfirm={handleConfirmSimulation}
-      />
+      {simulationSetupOpen && (
+        <SimulationSetupModal
+          isOpen={true}
+          onClose={() => {
+            setSimulationSetupOpen(false);
+            setPendingSimulationPlan(null);
+          }}
+          initialBusinessType={merchantSettings?.businessType || 'fnb'}
+          initialFnbServiceMode={merchantSettings?.fnbServiceMode || 'dine_in_take_away'}
+          initialPaymentFlow={merchantSettings?.paymentFlow || 'pay_first'}
+          pendingPlan={pendingSimulationPlan}
+          onConfirm={handleConfirmSimulation}
+        />
+      )}
 
       <AnimatePresence>
         {selectedReminderMeta && (
@@ -6596,7 +6619,7 @@ function AppContent() {
           />
         )}
       </AnimatePresence>
-    </>
+    </Suspense>
   );
 }
 

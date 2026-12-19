@@ -68,6 +68,23 @@ export default defineConfig(({ mode }) => {
       react(),
       babel({ presets: [reactCompilerPreset()] }),
       stockoAiDevApiPlugin(env.GEMINI_API_KEY || '')
-    ]
+    ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 40 },
+              { name: 'vendor-supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 35 },
+              { name: 'vendor-motion', test: /node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/, priority: 30 },
+              { name: 'vendor-gsap', test: /node_modules[\\/](gsap|@gsap|lenis)[\\/]/, priority: 25 },
+              { name: 'vendor-xlsx', test: /node_modules[\\/]xlsx[\\/]/, priority: 25 },
+              { name: 'vendor-icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 20 },
+              { name: 'vendor-qrcode', test: /node_modules[\\/]qrcode[\\/]/, priority: 20 }
+            ]
+          }
+        }
+      }
+    }
   };
 });

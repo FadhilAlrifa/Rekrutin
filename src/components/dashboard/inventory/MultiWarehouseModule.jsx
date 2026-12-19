@@ -53,9 +53,6 @@ export default function MultiWarehouseModule({
   onEditLocationStock,
   onDeleteLocationStock,
   onDisposeExpiredBatch,
-  globalIngredients = [],
-  globalProducts = [],
-  onImportGlobalItemsToLocation,
   onCreateTransfer,
   onReceiveTransfer,
   onFollowUpDiscrepancy,
@@ -80,18 +77,15 @@ export default function MultiWarehouseModule({
     [locations]
   );
 
-  const [adminViewLocId, setAdminViewLocId] = useState(
-    () => activeLocationId || warehouseLocation?.id || outletLocations[0]?.id || ''
-  );
+  const [adminViewLocId, setAdminViewLocId] = useState('');
 
-  useEffect(() => {
-    if (isAdmin && activeLocationId && locations.some((l) => l.id === activeLocationId)) {
-      setAdminViewLocId(activeLocationId);
-    }
-  }, [isAdmin, activeLocationId, locations]);
+  const syncedAdminLocId =
+    isAdmin && activeLocationId && locations.some((l) => l.id === activeLocationId)
+      ? activeLocationId
+      : adminViewLocId;
 
   const effectiveLocationId = isAdmin
-    ? adminViewLocId || warehouseLocation?.id || ''
+    ? syncedAdminLocId || warehouseLocation?.id || outletLocations[0]?.id || ''
     : activeLocationId ||
       (activeLocationType === 'warehouse' ? warehouseLocation?.id : outletLocations[0]?.id) ||
       '';
@@ -161,7 +155,6 @@ export default function MultiWarehouseModule({
   const [modalError, setModalError] = useState('');
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
   const [busyActionId, setBusyActionId] = useState('');
-  const [isImportingGlobal, setIsImportingGlobal] = useState(false);
 
   // Tutup modal dengan tombol Escape
   useEffect(() => {
@@ -198,25 +191,6 @@ export default function MultiWarehouseModule({
       ),
     [locationStocks, effectiveLocation?.id, expectedItemType]
   );
-
-  const missingGlobalItemsForOutlet = useMemo(() => {
-    if (!isAdmin || isViewingWarehouse || !effectiveLocation) return [];
-    const sourceList = isRetail ? globalProducts : globalIngredients;
-    const existingKeys = new Set(
-      scopedStocks.map(
-        (s) =>
-          `${String(s.itemName || '').trim().toLowerCase()}::${String(s.unit || 'pcs')
-            .trim()
-            .toLowerCase()}`
-      )
-    );
-    return (sourceList || []).filter((item) => {
-      const k = `${String(item.name || '').trim().toLowerCase()}::${String(item.unit || 'pcs')
-        .trim()
-        .toLowerCase()}`;
-      return item.name && !existingKeys.has(k);
-    });
-  }, [isAdmin, isViewingWarehouse, effectiveLocation, isRetail, globalProducts, globalIngredients, scopedStocks]);
 
   const warehouseStocks = useMemo(
     () =>
@@ -283,19 +257,17 @@ export default function MultiWarehouseModule({
   ).length;
   const expiredRowCount = scopedStocks.filter((s) => hasExpiredInRow(s)).length;
 
-  const filteredStocks = useMemo(() => {
+  const filteredStocks = scopedStocks.filter((row) => {
     const q = searchQuery.trim().toLowerCase();
-    return scopedStocks.filter((row) => {
-      if (q && !String(row.itemName || '').toLowerCase().includes(q)) return false;
-      if (stockFilter === 'low') {
-        return Number(row.stockQty) <= Number(row.minLimit || 5);
-      }
-      if (stockFilter === 'expired') {
-        return hasExpiredInRow(row);
-      }
-      return true;
-    });
-  }, [scopedStocks, searchQuery, stockFilter, todayIso]);
+    if (q && !String(row.itemName || '').toLowerCase().includes(q)) return false;
+    if (stockFilter === 'low') {
+      return Number(row.stockQty) <= Number(row.minLimit || 5);
+    }
+    if (stockFilter === 'expired') {
+      return hasExpiredInRow(row);
+    }
+    return true;
+  });
 
   const filteredTransfers = useMemo(() => {
     return scopedTransfers.filter((t) => {

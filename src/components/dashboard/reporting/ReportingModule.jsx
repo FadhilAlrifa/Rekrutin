@@ -73,7 +73,6 @@ export default function ReportingModule({
   subscriptionPlan = 'pro',
   userRole = 'superadmin',
   activeOutlet = 'Semua Cabang (Terpusat)',
-  onChangeActiveOutlet,
   enterpriseLocations = [],
   locationStocks = [],
   onUpgradePlan,
@@ -277,11 +276,8 @@ export default function ReportingModule({
   const canViewBranchComparison =
     isEnterprise && userRole === 'superadmin' && isViewingPrimaryOutlet;
 
-  useEffect(() => {
-    if (activeSubTab === 'branches' && !canViewBranchComparison) {
-      setActiveSubTab('overview');
-    }
-  }, [activeSubTab, canViewBranchComparison]);
+  const effectiveSubTab =
+    activeSubTab === 'branches' && !canViewBranchComparison ? 'overview' : activeSubTab;
 
   const filteredTransactions = useMemo(
     () => transactions.filter((tx) => matchesReportingPeriod(tx.created_at, activeFilter, customDate)),
@@ -630,7 +626,7 @@ export default function ReportingModule({
                 ]
               : [])
           ].map((tab) => {
-            const active = activeSubTab === tab.id;
+            const active = effectiveSubTab === tab.id;
             const Icon = tab.icon;
             return (
               <button
@@ -697,7 +693,7 @@ export default function ReportingModule({
       )}
 
       <AnimatePresence mode="wait">
-        {activeSubTab === 'overview' ? (
+        {effectiveSubTab === 'overview' ? (
           <motion.div
             key="reporting-overview-tab"
             initial={{ opacity: 0, y: 12 }}
@@ -873,7 +869,7 @@ export default function ReportingModule({
               />
             )}
           </motion.div>
-        ) : activeSubTab === 'branches' && canViewBranchComparison ? (
+        ) : effectiveSubTab === 'branches' && canViewBranchComparison ? (
           <motion.div
             key="reporting-branches-tab"
             initial={{ opacity: 0, y: 12 }}

@@ -98,4 +98,120 @@
     transform: translateZ(0);
     backface-visibility: hidden;
   }
+
+  /* Customer Display (CFD) Static Ambient Editorial Animations (GPU-only, No Gradients) */
+  .cfd-dot-grid {
+    background-image: radial-gradient(rgba(20, 20, 20, 0.08) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  .cfd-orbit-slow {
+    animation: cfdOrbitSlow 42s linear infinite;
+  }
+
+  .cfd-orbit-reverse {
+    animation: cfdOrbitReverse 58s linear infinite;
+  }
+
+  .cfd-float-gentle {
+    animation: cfdFloatGentle 5.5s ease-in-out infinite;
+  }
+
+  .cfd-scan-line {
+    animation: cfdScanLine 2.6s ease-in-out infinite;
+  }
+
+  .cfd-pulse-ring {
+    animation: cfdPulseRing 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .cfd-bar-1 {
+    animation: cfdEqualizer 1.6s ease-in-out infinite;
+  }
+  .cfd-bar-2 {
+    animation: cfdEqualizer 1.6s ease-in-out 0.25s infinite;
+  }
+  .cfd-bar-3 {
+    animation: cfdEqualizer 1.6s ease-in-out 0.5s infinite;
+  }
+}
+
+@keyframes cfdOrbitSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cfdOrbitReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes cfdFloatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes cfdScanLine {
+  0%,
+  100% {
+    transform: translateY(0%);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(156px);
+    opacity: 0.95;
+  }
+}
+
+@keyframes cfdPulseRing {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes cfdEqualizer {
+  0%,
+  100% {
+    transform: scaleY(0.42);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cfd-orbit-slow,
+  .cfd-orbit-reverse,
+  .cfd-float-gentle,
+  .cfd-scan-line,
+  .cfd-pulse-ring,
+  .cfd-bar-1,
+  .cfd-bar-2,
+  .cfd-bar-3 {
+    animation: none !important;
+  }
 }

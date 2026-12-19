@@ -4,7 +4,6 @@ import {
   Trophy,
   Building2,
   Store,
-  TrendingUp,
   Flame,
   Award,
   Warehouse,

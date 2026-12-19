@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Store, Edit3, Trash2, X, CreditCard, MessageCircle, CheckCircle2 } from 'lucide-react';
-import { buildWhatsAppPaymentConfirmationUrl } from '../../../data/subscriptionPlans';
+import {
+  buildWhatsAppPaymentConfirmationUrl,
+  getSubscriptionPlanById
+} from '../../../data/subscriptionPlans';
 
-const EXTRA_BRANCH_MONTHLY_FEE = 299000;
+const EXTRA_BRANCH_MONTHLY_FEE = getSubscriptionPlanById('enterprise').monthlyPrice;
 
 export default function EnterpriseBranchModal({
   isOpen,
@@ -191,11 +194,12 @@ export default function EnterpriseBranchModal({
                   {!isSimulationMode && (
                     <a
                       href={buildWhatsAppPaymentConfirmationUrl({
-                        invoiceCode: branchInvoiceCode || 'BR-ADDON',
+                        invoiceId: branchInvoiceCode || 'BR-ADDON',
+                        planId: 'enterprise',
+                        billingCycle: 'monthly',
                         businessName: `${businessName} (Tambah Cabang: ${pendingPaidBranchName})`,
-                        planName: 'Add-on Cabang Baru Enterprise',
                         amount: EXTRA_BRANCH_MONTHLY_FEE,
-                        paymentMethod
+                        paymentMethod: paymentMethod === 'bank_transfer' ? 'va_bank' : paymentMethod
                       })}
                       target="_blank"
                       rel="noreferrer"
@@ -212,7 +216,7 @@ export default function EnterpriseBranchModal({
                   >
                     <CheckCircle2 size={13} />
                     {isSimulationMode
-                      ? 'Simulasi Bayar Rp 299.000'
+                      ? `Simulasi Bayar Rp ${EXTRA_BRANCH_MONTHLY_FEE.toLocaleString('id-ID')}`
                       : 'Aktifkan Slot Cabang'}
                   </button>
                 </div>

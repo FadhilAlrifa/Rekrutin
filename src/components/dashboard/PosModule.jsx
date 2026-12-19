@@ -1,18 +1,25 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { evaluateMenuStockStatus, getSmartUpsellRecommendations } from '../../utils/cogsCalculator';
 import { ORDER_CHANNEL_LABELS } from '../../utils/orderStateMachine';
 import { TABLE_STATUS_META } from '../../utils/tableQueueEngine';
 import { getProductFallbackImage } from '../../data/simulationCatalog';
+import {
+  createCustomerDisplayPublisher,
+  getCustomerDisplayUrl,
+  getOrCreateCfdPairCode,
+  rotateCfdPairCode
+} from '../../utils/customerDisplaySync';
 import MerchantWorkflowModal from './pos/MerchantWorkflowModal';
 import KitchenOrdersDrawer from './pos/KitchenOrdersDrawer';
 import { OrderModificationModal, OrderCancelModal, CashierShiftModal } from './pos/OrderActionModals';
 import SettleBillModal from './pos/SettleBillModal';
 import MenuCustomizationModal from './pos/MenuCustomizationModal';
+import CustomerDisplayConnectModal from './pos/CustomerDisplayConnectModal';
 import ChangePaymentMethodModal from './reporting/ChangePaymentMethodModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShoppingCart, CheckCircle2, MessageSquare, 
-  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight
+  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight, Monitor
 } from 'lucide-react';
 
 export default function PosModule({
@@ -40,7 +47,8 @@ export default function PosModule({
   addonConfig = null,
   unreadSelfOrders = [],
   onDismissSelfOrderAlert,
-  onClearUnreadSelfOrders
+  onClearUnreadSelfOrders,
+  storeName = ''
 }) {
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('Semua');
@@ -105,6 +113,11 @@ export default function PosModule({
   const [settlingBillOrder, setSettlingBillOrder] = useState(null);
   const [changingPaymentOrder, setChangingPaymentOrder] = useState(null);
   const [customizingTarget, setCustomizingTarget] = useState(null);
+  const cfdScopeKey = `${activeOutlet || 'default'}::${isSimulationMode ? 'sim' : 'live'}`;
+  const [cfdPairCode, setCfdPairCode] = useState(() => getOrCreateCfdPairCode(cfdScopeKey));
+  const [isCfdConnected, setIsCfdConnected] = useState(false);
+  const [cfdModalOpen, setCfdModalOpen] = useState(false);
+  const cfdPublisherRef = useRef(null);
 
   const isStarter = subscriptionPlan === 'starter';
   const businessType = merchantSettings?.businessType || 'fnb';
@@ -743,6 +756,127 @@ export default function PosModule({
 
   const totalCartItems = cart.reduce((t, i) => t + i.qty, 0);
 
+  const resolvedStoreDisplayName =
+    String(storeName || merchantSettings?.businessName || '').trim() || 'Stocko Counter';
+
+  const cfdDisplayUrl = useMemo(
+    () =>
+      getCustomerDisplayUrl(cfdPairCode, {
+        storeName: resolvedStoreDisplayName,
+        outletName: activeOutlet
+      }),
+    [cfdPairCode, resolvedStoreDisplayName, activeOutlet]
+  );
+
+  const cfdFeaturedMenus = useMemo(
+    () =>
+      (products || [])
+        .filter((p) => p && p.name && Number(p.price) > 0)
+        .slice(0, 4)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category || '',
+          price: Number(p.price) || 0,
+          image: p.image || getProductFallbackImage(p.name, p.category, businessType)
+        })),
+    [products, businessType]
+  );
+
+  // Inisialisasi channel sinkronisasi Dual-Screen (Layar Pelanggan)
+  useEffect(() => {
+    const pub = createCustomerDisplayPublisher(cfdPairCode, {
+      onDisplayPresenceChange: (connected) => setIsCfdConnected(Boolean(connected))
+    });
+    cfdPublisherRef.current = pub;
+    return () => {
+      pub.destroy();
+      if (cfdPublisherRef.current === pub) {
+        cfdPublisherRef.current = null;
+      }
+    };
+  }, [cfdPairCode]);
+
+  // Publikasikan state keranjang, metode bayar, modal tunai, & struk secara live ke Layar Pelanggan
+  useEffect(() => {
+    const pub = cfdPublisherRef.current;
+    if (!pub) return;
+    const channelLabel =
+      effectiveOrderChannel === 'online_closed_kitchen'
+        ? 'Online Order'
+        : isRetailBusiness && effectiveOrderChannel === 'take_away'
+        ? 'Belanja di Toko'
+        : ORDER_CHANNEL_LABELS[effectiveOrderChannel] || 'Dine-In';
+
+    const displayStatus = receiptData
+      ? 'success'
+      : cashModalOpen && cart.length > 0
+      ? 'cash_payment'
+      : cart.length > 0
+      ? 'ordering'
+      : 'idle';
+
+    pub.publish({
+      status: displayStatus,
+      storeName: resolvedStoreDisplayName,
+      outletName: activeOutlet || 'Kasir Utama',
+      businessType,
+      paymentFlow: isPayLaterMode ? 'pay_later' : 'pay_first',
+      paymentMethod: isPayLaterMode ? 'open_bill' : paymentMethod,
+      orderChannelLabel: channelLabel,
+      tableLabel: tableLabel.trim(),
+      totalAmount: totalPrice,
+      totalItems: totalCartItems,
+      cashReceived: Number(cashReceived) || 0,
+      items: cart.map((item) => ({
+        id: item.id,
+        cartKey: getItemCartKey(item),
+        name: item.name,
+        qty: Number(item.qty) || 1,
+        price: Number(item.price) || 0,
+        note: item.note || '',
+        image: item.image || getProductFallbackImage(item.name, item.category, businessType)
+      })),
+      receipt: receiptData
+        ? {
+            orderNumber: receiptData.orderNumber || '',
+            total: Number(receiptData.total) || 0,
+            paymentMethod: receiptData.paymentMethod || paymentMethod,
+            received: Number(receiptData.received) || 0,
+            change: Number(receiptData.change) || 0,
+            date: receiptData.date || ''
+          }
+        : null,
+      featuredMenus: cfdFeaturedMenus
+    });
+  }, [
+    cart,
+    totalPrice,
+    totalCartItems,
+    paymentMethod,
+    effectiveOrderChannel,
+    tableLabel,
+    cashModalOpen,
+    cashReceived,
+    receiptData,
+    isPayLaterMode,
+    isRetailBusiness,
+    businessType,
+    resolvedStoreDisplayName,
+    activeOutlet,
+    cfdFeaturedMenus,
+    cfdPairCode
+  ]);
+
+  const handleOpenCustomerDisplayWindow = () => {
+    if (typeof window === 'undefined') return;
+    window.open(
+      cfdDisplayUrl,
+      'stocko_customer_display',
+      'noopener,width=1280,height=800'
+    );
+  };
+
   return (
     <div className="flex flex-col lg:h-full lg:overflow-hidden bg-[#FAFAFA]">
       {/* 1. Compact Editorial Header POS (tetap di atas, responsif mobile hingga desktop) */}
@@ -765,11 +899,43 @@ export default function PosModule({
                 : 'Pilih menu pesanan. Stok bahan otomatis berkurang saat transaksi selesai.'}
             </p>
           </div>
+
+          {isStarter && (
+            <button
+              type="button"
+              onClick={() => setCfdModalOpen(true)}
+              className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                isCfdConnected
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-[#FAFAFA] hover:bg-white text-[#141414] border-[#E5E5E5]'
+              }`}
+              title="Hubungkan Monitor / Tablet Layar Pelanggan"
+            >
+              <Monitor size={13} className={isCfdConnected ? 'text-emerald-600' : 'text-[#D97706]'} />
+              <span>Layar Pelanggan</span>
+              {isCfdConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
+            </button>
+          )}
         </div>
 
         {!isStarter && (
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCfdModalOpen(true)}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                  isCfdConnected
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5]'
+                }`}
+                title="Hubungkan Monitor / Tablet Layar Pelanggan"
+              >
+                <Monitor size={13} className={isCfdConnected ? 'text-emerald-600' : 'text-[#D97706]'} />
+                <span className="hidden sm:inline">Layar Pelanggan</span>
+                <span className="sm:hidden">Layar</span>
+                {isCfdConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
+              </button>
               {isSimulationMode ? (
                 <>
                   <button
@@ -2377,6 +2543,21 @@ export default function PosModule({
           );
         })()}
       </AnimatePresence>
+
+      {/* MODAL HUBUNGKAN LAYAR PELANGGAN (DUAL-SCREEN POS) */}
+      <CustomerDisplayConnectModal
+        isOpen={cfdModalOpen}
+        onClose={() => setCfdModalOpen(false)}
+        pairCode={cfdPairCode}
+        displayUrl={cfdDisplayUrl}
+        isDisplayConnected={isCfdConnected}
+        onOpenWindow={handleOpenCustomerDisplayWindow}
+        onRotateCode={() => {
+          const next = rotateCfdPairCode(cfdScopeKey);
+          setCfdPairCode(next);
+          setIsCfdConnected(false);
+        }}
+      />
 
       {/* MODAL GANTI METODE PEMBAYARAN & REKONSILIASI */}
       <ChangePaymentMethodModal

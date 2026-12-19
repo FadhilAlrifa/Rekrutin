@@ -3,8 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users,
   Plus,
-  ShieldCheck,
-  Mail,
   Lock,
   X,
   Trash2,
@@ -13,7 +11,6 @@ import {
   Briefcase,
   Store,
   Package,
-  UserPlus,
   AlertTriangle,
   RefreshCw,
   Loader2,
@@ -48,13 +45,6 @@ import {
   usernameToInternalAuthEmail
 } from '../../../services/employeeAuditService';
 
-const OUTLET_OPTIONS = [
-  'Cabang Utama - Makassar',
-  'Cabang 2 - Bandung',
-  'Cabang 3 - Jakarta',
-  'Central Kitchen (Gudang Pusat)'
-];
-
 export default function EmployeeModule({
   subscriptionPlan = 'pro',
   onUpgradePlan,
@@ -66,7 +56,6 @@ export default function EmployeeModule({
   onUnlockExtraOutletSlot,
   initialShowUnassigned = false,
   onClearInitialShowUnassigned,
-  onStaffProfilesChanged,
   onAddOutletLocation,
   onRenameOutletLocation,
   onDeleteOutletLocation
@@ -74,7 +63,7 @@ export default function EmployeeModule({
   const [employees, setEmployees] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [activeSubTab, setActiveSubTab] = useState('accounts'); // 'accounts' | 'sessions'
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!isSimulationMode);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
@@ -89,13 +78,16 @@ export default function EmployeeModule({
   const [searchName, setSearchName] = useState('');
   const [roleFilter, setRoleFilter] = useState('Semua');
   const [statusFilter, setStatusFilter] = useState('Semua');
-  const [showUnassignedOnly, setShowUnassignedOnly] = useState(Boolean(initialShowUnassigned));
-
-  useEffect(() => {
-    if (initialShowUnassigned) {
-      setShowUnassignedOnly(true);
-    }
-  }, [initialShowUnassigned]);
+  const [unassignedToggleOverride, setUnassignedToggleOverride] = useState(null);
+  const showUnassignedOnly =
+    unassignedToggleOverride !== null ? unassignedToggleOverride : Boolean(initialShowUnassigned);
+  const setShowUnassignedOnly = (nextVal) => {
+    setUnassignedToggleOverride((prev) =>
+      typeof nextVal === 'function'
+        ? Boolean(nextVal(prev !== null ? prev : Boolean(initialShowUnassigned)))
+        : Boolean(nextVal)
+    );
+  };
 
   const [newEmployee, setNewEmployee] = useState({
     fullName: '',
@@ -203,13 +195,18 @@ export default function EmployeeModule({
   };
 
   useEffect(() => {
-    if (isSimulationMode) {
-      setEmployees([]);
-      setSessions([]);
-      setIsLoading(false);
-      return;
-    }
     let active = true;
+    if (isSimulationMode) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setEmployees([]);
+        setSessions([]);
+        setIsLoading(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
     Promise.all([fetchStaffProfiles(), fetchEmployeeLoginSessions()]).then(
       ([empRes, sessionList]) => {
         if (!active) return;
@@ -1235,7 +1232,7 @@ export default function EmployeeModule({
                               disabled={isRowDeleting}
                               onClick={() => {
                                 setDeleteError(null);
-                                handleDeleteEmployee(emp);
+                                setConfirmDeleteEmp(emp);
                               }}
                               className="p-1.5 rounded-xl bg-red-50 border border-red-200 text-red-600 cursor-pointer disabled:opacity-50"
                               aria-label="Hapus karyawan"
