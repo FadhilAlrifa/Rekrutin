@@ -816,13 +816,18 @@ export default function PosModule({
   const resolvedStoreDisplayName =
     String(storeName || merchantSettings?.businessName || '').trim() || 'Stocko Counter';
 
+  const resolvedCfdOutletName =
+    activeOutlet && !String(activeOutlet).toLowerCase().includes('semua cabang')
+      ? activeOutlet
+      : '';
+
   const cfdDisplayUrl = useMemo(
     () =>
       getCustomerDisplayUrl(cfdPairCode, {
         storeName: resolvedStoreDisplayName,
-        outletName: activeOutlet
+        outletName: resolvedCfdOutletName
       }),
-    [cfdPairCode, resolvedStoreDisplayName, activeOutlet]
+    [cfdPairCode, resolvedStoreDisplayName, resolvedCfdOutletName]
   );
 
   const cfdFeaturedMenus = useMemo(
@@ -877,7 +882,7 @@ export default function PosModule({
     pub.publish({
       status: displayStatus,
       storeName: resolvedStoreDisplayName,
-      outletName: activeOutlet || 'Kasir Utama',
+      outletName: resolvedCfdOutletName,
       businessType,
       paymentFlow: isPayLaterMode ? 'pay_later' : 'pay_first',
       paymentMethod: isPayLaterMode ? 'open_bill' : paymentMethod,
@@ -900,6 +905,12 @@ export default function PosModule({
       receipt: receiptData
         ? {
             orderNumber: receiptData.orderNumber || '',
+            tableLabel:
+              receiptData.outlet &&
+              !String(receiptData.outlet).toLowerCase().includes('kasir') &&
+              !String(receiptData.outlet).toLowerCase().includes('semua cabang')
+                ? receiptData.outlet
+                : '',
             total: Number(receiptData.total) || 0,
             paymentMethod: receiptData.paymentMethod || paymentMethod,
             received: Number(receiptData.received) || 0,
@@ -923,7 +934,7 @@ export default function PosModule({
     isRetailBusiness,
     businessType,
     resolvedStoreDisplayName,
-    activeOutlet,
+    resolvedCfdOutletName,
     cfdFeaturedMenus,
     cfdPairCode
   ]);

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  MapPin,
   Maximize2,
   Minimize2,
   Monitor,
@@ -125,8 +126,16 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
 
   const storeName =
     displayState?.storeName || initialStoreName || 'Stocko Counter';
-  const outletName =
-    displayState?.outletName || initialOutletName || 'Kasir Utama';
+  const rawOutletName = String(displayState?.outletName || initialOutletName || '').trim();
+  const isGenericAllBranches =
+    !rawOutletName ||
+    rawOutletName.toLowerCase().includes('semua cabang') ||
+    rawOutletName.toLowerCase() === 'kasir utama' ||
+    rawOutletName.toLowerCase() === storeName.trim().toLowerCase();
+  const outletName = isGenericAllBranches ? '' : rawOutletName;
+  const activeTableLabel = String(displayState?.tableLabel || '').trim();
+  const activeChannelLabel =
+    displayState?.orderChannelLabel || (displayState?.businessType === 'retail' ? 'Belanja di Toko' : 'Dine-In');
   const businessType = displayState?.businessType || 'fnb';
   const isRetail = businessType === 'retail';
   const totalAmount = Number(displayState?.totalAmount || 0);
@@ -273,10 +282,12 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
               <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[#141414] truncate">
                 {storeName}
               </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] px-2 py-0.5 rounded-md truncate max-w-[180px]">
-                <Store size={10} className="text-[#D97706] shrink-0" />
-                {outletName}
-              </span>
+              {outletName && (
+                <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] px-2 py-0.5 rounded-md truncate max-w-[180px]">
+                  <Store size={10} className="text-[#D97706] shrink-0" />
+                  {outletName}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-[#52525B] font-medium truncate">
               Layar Informasi Pesanan Pelanggan
@@ -351,9 +362,17 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
                 </div>
               </div>
 
-              <span className="font-mono text-xs font-extrabold uppercase tracking-widest bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A] px-3 py-1 rounded-full">
-                Pembayaran Berhasil
-              </span>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <span className="font-mono text-xs font-extrabold uppercase tracking-widest bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A] px-3 py-1 rounded-full">
+                  Pembayaran Berhasil
+                </span>
+                {receipt.tableLabel && (
+                  <span className="inline-flex items-center gap-1.5 bg-[#F59E0B] text-[#141414] text-xs font-extrabold px-3.5 py-1 rounded-full">
+                    <MapPin size={13} />
+                    <span>{receipt.tableLabel}</span>
+                  </span>
+                )}
+              </div>
 
               <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#141414] mt-4">
                 Terima Kasih atas Pesanan Anda
@@ -421,25 +440,44 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
             >
               {/* KIRI (7 KOLOM): DAFTAR ITEM PESANAN LIVE */}
               <div className="lg:col-span-7 bg-white border border-[#E5E5E5] rounded-3xl flex flex-col min-h-0 overflow-hidden shadow-sm">
-                <div className="px-5 sm:px-6 py-4 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center">
-                      <Receipt size={18} />
+                <div className="px-5 sm:px-6 py-4 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+                      <Receipt size={19} />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="text-base sm:text-lg font-extrabold text-[#141414] leading-tight">
                         Pesanan Anda
                       </h2>
-                      <p className="text-xs text-[#52525B] font-medium">
-                        {displayState?.orderChannelLabel || (isRetail ? 'Belanja di Toko' : 'Dine-In')}
-                        {displayState?.tableLabel ? ` • ${displayState.tableLabel}` : ''}
-                      </p>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="text-xs font-bold text-[#52525B]">
+                          {activeChannelLabel}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  <span className="font-mono text-xs font-extrabold bg-[#141414] text-[#F59E0B] px-3 py-1.5 rounded-xl tabular-nums">
-                    {totalItems} Item
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    {activeTableLabel && (
+                      <div className="inline-flex items-center gap-2 bg-[#FEF3C7] border-2 border-[#F59E0B] text-[#141414] px-3.5 py-1.5 rounded-xl shadow-sm">
+                        <span className="w-6 h-6 rounded-lg bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
+                          <MapPin size={14} strokeWidth={2.5} />
+                        </span>
+                        <div className="leading-none">
+                          <span className="block font-mono text-[9px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                            Nomor Meja
+                          </span>
+                          <span className="block text-sm font-extrabold text-[#141414] tracking-tight mt-0.5">
+                            {activeTableLabel}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <span className="font-mono text-xs font-extrabold bg-[#141414] text-[#F59E0B] px-3.5 py-2.5 rounded-xl tabular-nums">
+                      {totalItems} Item
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-5 space-y-2.5">
@@ -805,7 +843,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
                 </div>
 
                 <div className="pt-3 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500 relative z-10">
-                  <span className="font-bold text-zinc-300">{outletName}</span>
+                  <span className="font-bold text-zinc-300">{outletName || storeName}</span>
                   <span className="font-mono">Stocko Dual-Screen</span>
                 </div>
               </div>
