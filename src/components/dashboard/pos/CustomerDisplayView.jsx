@@ -109,7 +109,10 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
   const receipt = displayState?.receipt || null;
   const receiptKey = receipt ? `${receipt.orderNumber || ''}-${receipt.total || 0}-${receipt.date || ''}` : '';
   const isShowingSuccess =
-    displayState?.status === 'success' && Boolean(receipt) && dismissedReceiptId !== receiptKey;
+    items.length === 0 &&
+    displayState?.status === 'success' &&
+    Boolean(receipt) &&
+    dismissedReceiptId !== receiptKey;
 
   // Auto-kembali ke layar sambutan setelah 7 detik selesai transaksi
   useEffect(() => {

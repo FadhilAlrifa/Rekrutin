@@ -7,7 +7,8 @@ import {
   createCustomerDisplayPublisher,
   getCustomerDisplayUrl,
   getOrCreateCfdPairCode,
-  rotateCfdPairCode
+  rotateCfdPairCode,
+  sanitizeCfdImageUrl
 } from '../../utils/customerDisplaySync';
 import MerchantWorkflowModal from './pos/MerchantWorkflowModal';
 import KitchenOrdersDrawer from './pos/KitchenOrdersDrawer';
@@ -19,7 +20,7 @@ import ChangePaymentMethodModal from './reporting/ChangePaymentMethodModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShoppingCart, CheckCircle2, MessageSquare, 
-  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight, Monitor
+  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight, Monitor, Maximize2, Minimize2
 } from 'lucide-react';
 
 export default function PosModule({
@@ -90,7 +91,7 @@ export default function PosModule({
 
   useEffect(() => {
     if (!isMobileCartOpen) return;
-    const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 1024;
+    const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
     const prevOverflow = document.body.style.overflow;
     if (isMobileScreen) {
       document.body.style.overflow = 'hidden';
@@ -117,7 +118,42 @@ export default function PosModule({
   const [cfdPairCode, setCfdPairCode] = useState(() => getOrCreateCfdPairCode(cfdScopeKey));
   const [isCfdConnected, setIsCfdConnected] = useState(false);
   const [cfdModalOpen, setCfdModalOpen] = useState(false);
+  const [isPosFullscreen, setIsPosFullscreen] = useState(false);
   const cfdPublisherRef = useRef(null);
+
+  useEffect(() => {
+    const syncFsState = () => {
+      setIsPosFullscreen(
+        Boolean(document.fullscreenElement || document.webkitFullscreenElement)
+      );
+    };
+    document.addEventListener('fullscreenchange', syncFsState);
+    document.addEventListener('webkitfullscreenchange', syncFsState);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFsState);
+      document.removeEventListener('webkitfullscreenchange', syncFsState);
+    };
+  }, []);
+
+  const handleTogglePosFullscreen = async () => {
+    try {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl) {
+        const rootEl = document.documentElement;
+        if (rootEl.requestFullscreen) {
+          await rootEl.requestFullscreen();
+        } else if (rootEl.webkitRequestFullscreen) {
+          rootEl.webkitRequestFullscreen();
+        }
+      } else if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    } catch {
+      // Abaikan bila browser membatasi mode layar penuh
+    }
+  };
 
   const isStarter = subscriptionPlan === 'starter';
   const businessType = merchantSettings?.businessType || 'fnb';
@@ -422,6 +458,10 @@ export default function PosModule({
     const finalPrice = Number(customPayload?.finalUnitPrice ?? basePrice + addonTotal);
     const finalNote = customPayload ? customPayload.note || '' : '';
     const selectedOptions = customPayload?.selectedOptions || null;
+
+    if (receiptData) {
+      setReceiptData(null);
+    }
 
     setCart((prevCart) => {
       let working = prevCart;
@@ -778,7 +818,7 @@ export default function PosModule({
           name: p.name,
           category: p.category || '',
           price: Number(p.price) || 0,
-          image: p.image || getProductFallbackImage(p.name, p.category, businessType)
+          image: sanitizeCfdImageUrl(p.image) || sanitizeCfdImageUrl(getProductFallbackImage(p.name, p.category, businessType))
         })),
     [products, businessType]
   );
@@ -808,13 +848,14 @@ export default function PosModule({
         ? 'Belanja di Toko'
         : ORDER_CHANNEL_LABELS[effectiveOrderChannel] || 'Dine-In';
 
-    const displayStatus = receiptData
-      ? 'success'
-      : cashModalOpen && cart.length > 0
-      ? 'cash_payment'
-      : cart.length > 0
-      ? 'ordering'
-      : 'idle';
+    const displayStatus =
+      cart.length > 0
+        ? cashModalOpen
+          ? 'cash_payment'
+          : 'ordering'
+        : receiptData
+        ? 'success'
+        : 'idle';
 
     pub.publish({
       status: displayStatus,
@@ -835,7 +876,9 @@ export default function PosModule({
         qty: Number(item.qty) || 1,
         price: Number(item.price) || 0,
         note: item.note || '',
-        image: item.image || getProductFallbackImage(item.name, item.category, businessType)
+        image:
+          sanitizeCfdImageUrl(item.image) ||
+          sanitizeCfdImageUrl(getProductFallbackImage(item.name, item.category, businessType))
       })),
       receipt: receiptData
         ? {
@@ -847,7 +890,7 @@ export default function PosModule({
             date: receiptData.date || ''
           }
         : null,
-      featuredMenus: cfdFeaturedMenus
+      featuredMenus: cart.length > 0 ? [] : cfdFeaturedMenus
     });
   }, [
     cart,
@@ -878,9 +921,9 @@ export default function PosModule({
   };
 
   return (
-    <div className="flex flex-col lg:h-full lg:overflow-hidden bg-[#FAFAFA]">
-      {/* 1. Compact Editorial Header POS (tetap di atas, responsif mobile hingga desktop) */}
-      <div className="bg-white border-b border-[#E5E5E5] px-4 sm:px-5 py-3 shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+    <div className="flex flex-col md:h-full md:overflow-hidden bg-[#FAFAFA]">
+      {/* 1. Compact Editorial Header POS (responsif HP, Tablet Portrait/Landscape, hingga Desktop) */}
+      <div className="bg-white border-b border-[#E5E5E5] px-4 sm:px-5 py-2.5 sm:py-3 shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
         <div className="min-w-0 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -888,12 +931,12 @@ export default function PosModule({
                 Kasir (POS)
               </h1>
               {subscriptionPlan === 'enterprise' && (
-                <span className="text-[10px] font-bold text-[#52525B] bg-[#FAFAFA] border border-[#E5E5E5] px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold text-[#52525B] bg-[#FAFAFA] border border-[#E5E5E5] px-2 py-0.5 rounded-full truncate max-w-[160px]">
                   {activeOutlet}
                 </span>
               )}
             </div>
-            <p className="hidden sm:block text-[#52525B] text-[11px] font-medium mt-0.5 truncate">
+            <p className="hidden xl:block text-[#52525B] text-[11px] font-medium mt-0.5 truncate">
               {isStarter
                 ? 'Catat pesanan pelanggan. Kuota porsi menu otomatis berkurang saat transaksi selesai.'
                 : 'Pilih menu pesanan. Stok bahan otomatis berkurang saat transaksi selesai.'}
@@ -901,86 +944,114 @@ export default function PosModule({
           </div>
 
           {isStarter && (
-            <button
-              type="button"
-              onClick={() => setCfdModalOpen(true)}
-              className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                isCfdConnected
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-[#FAFAFA] hover:bg-white text-[#141414] border-[#E5E5E5]'
-              }`}
-              title="Hubungkan Monitor / Tablet Layar Pelanggan"
-            >
-              <Monitor size={13} className={isCfdConnected ? 'text-emerald-600' : 'text-[#D97706]'} />
-              <span>Layar Pelanggan</span>
-              {isCfdConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCfdModalOpen(true)}
+                className={`h-9 px-3 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  isCfdConnected
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-[#FAFAFA] hover:bg-white text-[#141414] border-[#E5E5E5]'
+                }`}
+                title="Hubungkan Monitor / Tablet Layar Pelanggan"
+              >
+                <Monitor size={14} className={isCfdConnected ? 'text-emerald-600' : 'text-[#D97706]'} />
+                <span>Layar Pelanggan</span>
+                {isCfdConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleTogglePosFullscreen}
+                aria-label={isPosFullscreen ? 'Keluar layar penuh' : 'Perbesar layar penuh'}
+                title={isPosFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh (Maximize)'}
+                className={`h-9 w-9 rounded-xl border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  isPosFullscreen
+                    ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                    : 'bg-[#FAFAFA] hover:bg-white text-[#141414] border-[#E5E5E5]'
+                }`}
+              >
+                {isPosFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+            </div>
           )}
         </div>
 
         {!isStarter && (
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 shrink-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setCfdModalOpen(true)}
-                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                className={`h-9 px-3 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                   isCfdConnected
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5]'
                 }`}
                 title="Hubungkan Monitor / Tablet Layar Pelanggan"
               >
-                <Monitor size={13} className={isCfdConnected ? 'text-emerald-600' : 'text-[#D97706]'} />
+                <Monitor size={14} className={isCfdConnected ? 'text-emerald-600' : 'text-[#D97706]'} />
                 <span className="hidden sm:inline">Layar Pelanggan</span>
                 <span className="sm:hidden">Layar</span>
                 {isCfdConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleTogglePosFullscreen}
+                aria-label={isPosFullscreen ? 'Keluar layar penuh' : 'Perbesar layar penuh'}
+                title={isPosFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh (Maximize)'}
+                className={`h-9 w-9 rounded-xl border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  isPosFullscreen
+                    ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
+                    : 'bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5]'
+                }`}
+              >
+                {isPosFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
               </button>
               {isSimulationMode ? (
                 <>
                   <button
                     type="button"
                     onClick={() => setShiftModalOpen(true)}
-                    className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`h-9 px-2.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       currentOperator?.shiftActive
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
                     }`}
                   >
                     <UserCheck size={13} className="shrink-0" />
-                    <span>{currentOperator?.name || 'Verifikasi Shift'}</span>
+                    <span className="max-w-[96px] truncate">{currentOperator?.name || 'Verifikasi Shift'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setWorkflowModalOpen(true)}
-                    className="h-8 px-2.5 rounded-lg bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                    className="h-9 px-2.5 rounded-xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                   >
                     <SlidersHorizontal size={12} className="text-[#D97706] shrink-0" />
-                    <span className="hidden sm:inline">
+                    <span className="hidden xl:inline">
                       {isRetailBusiness
                         ? `${modeLabel} • Bayar Langsung`
                         : `${modeLabel} • ${isPayLaterMode ? 'Bayar Nanti' : 'Bayar di Awal'}`}
                     </span>
-                    <span className="sm:hidden">
+                    <span className="xl:hidden">
                       {isRetailBusiness
                         ? 'Bayar Langsung'
                         : isPayLaterMode
                         ? 'Bayar Nanti'
-                        : 'Bayar di Awal'}
+                        : 'Bayar Awal'}
                     </span>
                   </button>
                 </>
               ) : (
                 <>
-                  <span className="h-8 px-2.5 rounded-lg text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="hidden sm:inline-flex h-9 px-2.5 rounded-xl text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 items-center gap-1.5 whitespace-nowrap">
                     <UserCheck size={12} className="shrink-0" />
                     <span className="max-w-[100px] truncate">
                       {currentOperator?.name || 'Petugas Aktif'}
                     </span>
                   </span>
 
-                  <span className="hidden sm:inline-flex h-8 px-2.5 rounded-lg bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] text-[11px] font-bold items-center gap-1.5 whitespace-nowrap">
+                  <span className="hidden xl:inline-flex h-9 px-2.5 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] text-[11px] font-bold items-center gap-1.5 whitespace-nowrap">
                     {isRetailBusiness
                       ? `${modeLabel} • Bayar Langsung`
                       : `${modeLabel} • ${isPayLaterMode ? 'Bayar Nanti' : 'Bayar di Awal'}`}
@@ -989,11 +1060,11 @@ export default function PosModule({
               )}
             </div>
 
-            <div className="h-8 flex items-center bg-zinc-100 border border-[#E5E5E5] p-0.5 rounded-lg shrink-0">
+            <div className="h-9 flex items-center bg-zinc-100 border border-[#E5E5E5] p-0.5 rounded-xl shrink-0">
               <button
                 type="button"
                 onClick={() => setPosView('catalog')}
-                className={`h-7 px-3 rounded-md text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                className={`h-8 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
                   posView === 'catalog'
                     ? 'bg-[#141414] text-[#F59E0B]'
                     : 'text-[#52525B] hover:text-[#141414]'
@@ -1007,7 +1078,7 @@ export default function PosModule({
                   setPosView('kitchen');
                   onClearUnreadSelfOrders?.();
                 }}
-                className={`h-7 px-3 rounded-md text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
+                className={`h-8 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
                   posView === 'kitchen'
                     ? 'bg-[#141414] text-[#F59E0B]'
                     : unreadSelfOrders.length > 0
@@ -1037,7 +1108,7 @@ export default function PosModule({
       </div>
 
       {posView === 'kitchen' && !isStarter ? (
-        <div className="flex-1 lg:overflow-y-auto p-3.5 sm:p-5 lg:p-6">
+        <div className="flex-1 md:overflow-y-auto p-3.5 sm:p-5 lg:p-6">
           <div className="max-w-[1440px] mx-auto w-full">
             <KitchenOrdersDrawer
               orders={orders}
@@ -1071,9 +1142,9 @@ export default function PosModule({
           </div>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden">
-          {/* PANEL KIRI: Filter + Katalog Produk Ringkas (Scrollable Mandiri) */}
-          <div className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row md:overflow-hidden">
+          {/* PANEL KIRI: Filter + Katalog Produk Ringkas (Scrollable Mandiri di Tablet & Desktop) */}
+          <div className="flex-1 min-w-0 flex flex-col md:h-full md:overflow-hidden">
             {/* Banner Persisten Pesanan Baru dari QR Meja */}
             {!isStarter && unreadSelfOrders.length > 0 && (
               <div className="shrink-0 bg-[#FFFBEB] border-b border-[#FDE68A] px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -1108,8 +1179,8 @@ export default function PosModule({
             )}
 
             {/* Toolbar Filter Kategori, Pencarian & Mode Padat */}
-            <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-[#FAFAFA] border-b border-[#E5E5E5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center p-1 bg-white border border-[#E5E5E5] rounded-xl overflow-x-auto hide-scrollbar w-fit max-w-full">
+            <div className="shrink-0 px-3.5 sm:px-5 py-2.5 bg-[#FAFAFA] border-b border-[#E5E5E5] flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+              <div className="flex items-center p-1 bg-white border border-[#E5E5E5] rounded-xl overflow-x-auto hide-scrollbar w-full xl:w-fit max-w-full">
                 {categories.map((cat, idx) => {
                   const isActive = activePosCategory === cat;
                   const catCount =
@@ -1140,8 +1211,8 @@ export default function PosModule({
                 })}
               </div>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                <div className="relative flex-1 sm:w-52">
+              <div className="flex items-center gap-2 w-full xl:w-auto shrink-0">
+                <div className="relative flex-1 xl:w-52">
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
                   <input
                     type="text"
@@ -1201,7 +1272,7 @@ export default function PosModule({
             </div>
 
             {/* Area Scroll Katalog Menu */}
-            <div className="flex-1 lg:overflow-y-auto px-4 sm:px-5 py-4 pb-24 lg:pb-6">
+            <div className="flex-1 md:overflow-y-auto px-3.5 sm:px-5 py-3.5 sm:py-4 pb-24 md:pb-6">
               {filteredProducts.length === 0 ? (
                 <div className="bg-white border border-[#E5E5E5] rounded-2xl p-10 text-center text-[#52525B] text-xs font-medium space-y-1.5">
                   <p className="font-bold text-[#141414] text-sm">
@@ -1214,8 +1285,8 @@ export default function PosModule({
                   layout
                   className={
                     catalogViewMode === 'tiles'
-                      ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5'
-                      : 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3'
+                      ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5'
+                      : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3'
                   }
                 >
                   <AnimatePresence mode="popLayout">
@@ -1536,11 +1607,11 @@ export default function PosModule({
                                     type="button"
                                     aria-label={`Kurangi ${prod.name}`}
                                     onClick={() => latestCartLineKey && updateQty(latestCartLineKey, -1)}
-                                    className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-zinc-700 cursor-pointer"
+                                    className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-md hover:bg-zinc-700 cursor-pointer"
                                   >
-                                    <Minus size={11} />
+                                    <Minus size={12} />
                                   </button>
-                                  <span className="font-mono text-[11px] font-extrabold text-[#F59E0B] min-w-[16px] text-center tabular-nums">
+                                  <span className="font-mono text-xs font-extrabold text-[#F59E0B] min-w-[18px] text-center tabular-nums">
                                     {inCartQty}
                                   </span>
                                   <button
@@ -1552,9 +1623,9 @@ export default function PosModule({
                                         ? addToCart(prod)
                                         : handleOpenCustomization(prod, stockEval, unitSuffix)
                                     }
-                                    className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-zinc-700 cursor-pointer"
+                                    className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-md hover:bg-zinc-700 cursor-pointer"
                                   >
-                                    <Plus size={11} />
+                                    <Plus size={12} />
                                   </button>
                                 </div>
                               ) : (
@@ -1578,13 +1649,13 @@ export default function PosModule({
                                       handleOpenCustomization(prod, stockEval, unitSuffix);
                                     }
                                   }}
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all shrink-0 cursor-pointer ${
+                                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-all shrink-0 cursor-pointer ${
                                     !isAvailable
                                       ? 'bg-red-100 text-red-600 hover:bg-red-200'
                                       : 'bg-[#141414] hover:bg-[#F59E0B] text-white hover:text-[#141414] active:scale-95'
                                   }`}
                                 >
-                                  {!isAvailable ? <AlertTriangle size={13} /> : <Plus size={14} />}
+                                  {!isAvailable ? <AlertTriangle size={14} /> : <Plus size={15} />}
                                 </button>
                               )}
                             </div>
@@ -1598,26 +1669,26 @@ export default function PosModule({
             </div>
           </div>
 
-          {/* Backdrop Mobile untuk Bottom Sheet Keranjang */}
+          {/* Backdrop Mobile untuk Bottom Sheet Keranjang (< md / HP) */}
           {isMobileCartOpen && (
             <div
               onClick={() => setIsMobileCartOpen(false)}
-              className="lg:hidden fixed inset-0 bg-[#141414]/45 backdrop-blur-[2px] z-40"
+              className="md:hidden fixed inset-0 bg-[#141414]/45 backdrop-blur-[2px] z-40"
               aria-hidden="true"
             />
           )}
 
-          {/* PANEL KANAN: Bottom Sheet di Mobile (< lg) • Fixed Docked Panel di Desktop (>= lg) */}
+          {/* PANEL KANAN: Bottom Sheet di HP (< md) • Fixed Docked Split-Screen di Tablet & Desktop (>= md) */}
           <aside
             id="pos-cart-panel"
             className={`${
               isMobileCartOpen
                 ? 'fixed inset-x-0 bottom-0 z-40 max-h-[88dvh] rounded-t-3xl shadow-2xl border-t flex'
-                : 'hidden lg:flex'
-            } lg:static lg:z-auto lg:max-h-none lg:rounded-none lg:shadow-none w-full lg:w-[376px] xl:w-[404px] shrink-0 bg-white lg:border-t-0 lg:border-l border-[#E5E5E5] flex-col lg:h-full overflow-hidden`}
+                : 'hidden md:flex'
+            } md:static md:z-auto md:max-h-none md:rounded-none md:shadow-none w-full md:w-[318px] lg:w-[364px] xl:w-[404px] shrink-0 bg-white md:border-t-0 md:border-l border-[#E5E5E5] flex-col md:h-full overflow-hidden`}
           >
             {/* Mobile Drag Handle */}
-            <div className="lg:hidden shrink-0 pt-2.5 pb-1 bg-white flex justify-center">
+            <div className="md:hidden shrink-0 pt-2.5 pb-1 bg-white flex justify-center">
               <span className="w-10 h-1 rounded-full bg-zinc-300" />
             </div>
 
@@ -1657,7 +1728,7 @@ export default function PosModule({
                   type="button"
                   onClick={() => setIsMobileCartOpen(false)}
                   aria-label="Tutup keranjang"
-                  className="lg:hidden w-8 h-8 rounded-full bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center cursor-pointer transition-colors"
+                  className="md:hidden w-8 h-8 rounded-full bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#52525B] hover:text-[#141414] flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <X size={15} />
                 </button>
@@ -1785,9 +1856,9 @@ export default function PosModule({
                             type="button"
                             aria-label={`Kurangi ${item.name}`}
                             onClick={() => updateQty(itemKey, -1)}
-                            className="w-6 h-6 flex items-center justify-center bg-[#FAFAFA] hover:bg-zinc-200/70 rounded-md text-[#141414] cursor-pointer active:scale-95 transition-all"
+                            className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-[#FAFAFA] hover:bg-zinc-200/70 rounded-md text-[#141414] cursor-pointer active:scale-95 transition-all"
                           >
-                            <Minus size={11} />
+                            <Minus size={12} />
                           </button>
                           <span className="font-mono text-xs font-extrabold w-6 text-center text-[#141414] tabular-nums">
                             {item.qty}
@@ -1796,9 +1867,9 @@ export default function PosModule({
                             type="button"
                             aria-label={`Tambah ${item.name}`}
                             onClick={() => updateQty(itemKey, 1)}
-                            className="w-6 h-6 flex items-center justify-center bg-[#FAFAFA] hover:bg-zinc-200/70 rounded-md text-[#141414] cursor-pointer active:scale-95 transition-all"
+                            className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-[#FAFAFA] hover:bg-zinc-200/70 rounded-md text-[#141414] cursor-pointer active:scale-95 transition-all"
                           >
-                            <Plus size={11} />
+                            <Plus size={12} />
                           </button>
                         </div>
                       </div>
@@ -1857,7 +1928,7 @@ export default function PosModule({
                         key={ch.id}
                         type="button"
                         onClick={() => setOrderChannel(ch.id)}
-                        className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                        className={`min-h-[36px] py-1.5 px-2 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                           effectiveOrderChannel === ch.id
                             ? 'bg-[#141414] text-[#F59E0B] border-[#141414]'
                             : 'bg-white text-[#52525B] border-[#E5E5E5] hover:text-[#141414]'
@@ -1938,7 +2009,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('qris')}
-                    className={`py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[38px] py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       paymentMethod === 'qris'
                         ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
                         : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -1949,7 +2020,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
-                    className={`py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[38px] py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       paymentMethod === 'cash'
                         ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
                         : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -1960,7 +2031,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('card')}
-                    className={`py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[38px] py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       paymentMethod === 'card'
                         ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
                         : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -2019,9 +2090,9 @@ export default function PosModule({
         </div>
       )}
 
-      {/* Mobile Floating Cart Trigger (otomatis sembunyi saat bottom-sheet keranjang terbuka) */}
+      {/* Mobile Floating Cart Trigger (hanya HP < md; di Tablet & Desktop keranjang sudah fix di kanan) */}
       {posView === 'catalog' && cart.length > 0 && !isMobileCartOpen && (
-        <div className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-4 z-30">
+        <div className="md:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-4 z-30">
           <button
             type="button"
             onClick={() => setIsMobileCartOpen(true)}

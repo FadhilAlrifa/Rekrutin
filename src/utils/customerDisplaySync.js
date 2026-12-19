@@ -12,6 +12,51 @@ function sanitizePairCode(raw = '') {
     .slice(0, 8);
 }
 
+/**
+ * Hanya izinkan URL gambar ringan (http/https atau path lokal pendek) untuk siaran Dual-Screen.
+ * Mencegah payload base64 data:image/* membesar hingga ratusan KB dan ditolak WebSocket Realtime.
+ */
+export function sanitizeCfdImageUrl(rawUrl = '') {
+  const str = String(rawUrl || '').trim();
+  if (!str || str.length > 512) return '';
+  if (/^data:/i.test(str) || /^blob:/i.test(str)) return '';
+  if (/^https?:\/\//i.test(str) || str.startsWith('/')) return str;
+  return '';
+}
+
+function sanitizeCfdPayload(payload) {
+  if (!payload || typeof payload !== 'object') return payload;
+  const safeItems = Array.isArray(payload.items)
+    ? payload.items.map((item) => ({
+        id: item?.id ?? '',
+        cartKey: String(item?.cartKey || ''),
+        name: String(item?.name || 'Item').slice(0, 80),
+        qty: Math.max(0, Number(item?.qty) || 0),
+        price: Math.max(0, Number(item?.price) || 0),
+        note: String(item?.note || '').slice(0, 140),
+        image: sanitizeCfdImageUrl(item?.image)
+      }))
+    : [];
+
+  // Saat ada item aktif di keranjang, tidak perlu kirim daftar featuredMenus agar paket < 2 KB & super cepat
+  const safeFeatured =
+    safeItems.length > 0 || !Array.isArray(payload.featuredMenus)
+      ? []
+      : payload.featuredMenus.slice(0, 4).map((m) => ({
+          id: m?.id ?? '',
+          name: String(m?.name || '').slice(0, 64),
+          category: String(m?.category || '').slice(0, 32),
+          price: Math.max(0, Number(m?.price) || 0),
+          image: sanitizeCfdImageUrl(m?.image)
+        }));
+
+  return {
+    ...payload,
+    items: safeItems,
+    featuredMenus: safeFeatured
+  };
+}
+
 export function generateCfdPairCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -93,6 +138,7 @@ export function createCustomerDisplayPublisher(pairCode, { onDisplayPresenceChan
   }
 
   let latestPayload = readCfdCachedState(code);
+  let publishSeq = Number(latestPayload?.seq || 0);
   let lastDisplaySeenAt = 0;
   let isConnected = false;
   let bc = null;
@@ -137,8 +183,11 @@ export function createCustomerDisplayPublisher(pairCode, { onDisplayPresenceChan
 
   const publish = (payload) => {
     if (!payload) return;
+    publishSeq += 1;
+    const cleaned = sanitizeCfdPayload(payload);
     const stamped = {
-      ...payload,
+      ...cleaned,
+      seq: publishSeq,
       pairCode: code,
       updatedAt: new Date().toISOString()
     };
@@ -147,19 +196,31 @@ export function createCustomerDisplayPublisher(pairCode, { onDisplayPresenceChan
     sendRaw('cfd_state', stamped);
   };
 
+  const handleDisplayPing = (pingPayload) => {
+    markDisplayAlive();
+    const remoteSeq = Number(pingPayload?.lastSeq || 0);
+    if (latestPayload && remoteSeq !== Number(latestPayload.seq || 0)) {
+      sendRaw('cfd_state', latestPayload);
+    } else {
+      sendRaw('cfd_cashier_pong', { pairCode: code, seq: publishSeq, ts: new Date().getTime() });
+    }
+  };
+
   if ('BroadcastChannel' in window) {
     try {
       bc = new window.BroadcastChannel(`${CFD_BC_PREFIX}${code}`);
       bc.onmessage = (evt) => {
         const msg = evt?.data;
         if (!msg) return;
-        if (msg.type === 'cfd_request_sync' || msg.type === 'cfd_display_ping') {
+        if (msg.type === 'cfd_request_sync') {
           markDisplayAlive();
           if (latestPayload) {
             sendRaw('cfd_state', latestPayload);
           } else {
-            sendRaw('cfd_cashier_pong', { pairCode: code, ts: new Date().getTime() });
+            sendRaw('cfd_cashier_pong', { pairCode: code, seq: publishSeq, ts: new Date().getTime() });
           }
+        } else if (msg.type === 'cfd_display_ping') {
+          handleDisplayPing(msg.payload);
         }
       };
     } catch {
@@ -177,12 +238,11 @@ export function createCustomerDisplayPublisher(pairCode, { onDisplayPresenceChan
         if (latestPayload) {
           sendRaw('cfd_state', latestPayload);
         } else {
-          sendRaw('cfd_cashier_pong', { pairCode: code, ts: new Date().getTime() });
+          sendRaw('cfd_cashier_pong', { pairCode: code, seq: publishSeq, ts: new Date().getTime() });
         }
       })
-      .on('broadcast', { event: 'cfd_display_ping' }, () => {
-        markDisplayAlive();
-        sendRaw('cfd_cashier_pong', { pairCode: code, ts: new Date().getTime() });
+      .on('broadcast', { event: 'cfd_display_ping' }, (msg) => {
+        handleDisplayPing(msg?.payload);
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -234,6 +294,7 @@ export function subscribeCustomerDisplay(
   let rtChannel = null;
   let rtReady = false;
   let lastCashierSeenAt = 0;
+  let lastReceivedSeq = 0;
 
   const notifyCashierAlive = () => {
     lastCashierSeenAt = new Date().getTime();
@@ -243,6 +304,10 @@ export function subscribeCustomerDisplay(
   const applyIncomingState = (payload) => {
     if (!payload || typeof payload !== 'object') return;
     notifyCashierAlive();
+    const incomingSeq = Number(payload.seq || 0);
+    if (incomingSeq > 0) {
+      lastReceivedSeq = incomingSeq;
+    }
     writeCfdCachedState(code, payload);
     onState?.(payload);
   };
@@ -250,13 +315,14 @@ export function subscribeCustomerDisplay(
   // Muat snapshot lokal jika dibuka di perangkat yang sama
   const cached = readCfdCachedState(code);
   if (cached) {
+    lastReceivedSeq = Number(cached.seq || 0);
     onState?.(cached);
   }
 
   const requestSync = () => {
     if (bc) {
       try {
-        bc.postMessage({ type: 'cfd_request_sync', payload: { pairCode: code } });
+        bc.postMessage({ type: 'cfd_request_sync', payload: { pairCode: code, lastSeq: lastReceivedSeq } });
       } catch {
         // Abaikan
       }
@@ -266,7 +332,7 @@ export function subscribeCustomerDisplay(
         rtChannel.send({
           type: 'broadcast',
           event: 'cfd_request_sync',
-          payload: { pairCode: code }
+          payload: { pairCode: code, lastSeq: lastReceivedSeq }
         });
       } catch {
         // Abaikan
@@ -277,7 +343,7 @@ export function subscribeCustomerDisplay(
   const sendPing = () => {
     if (bc) {
       try {
-        bc.postMessage({ type: 'cfd_display_ping', payload: { pairCode: code } });
+        bc.postMessage({ type: 'cfd_display_ping', payload: { pairCode: code, lastSeq: lastReceivedSeq } });
       } catch {
         // Abaikan
       }
@@ -287,7 +353,7 @@ export function subscribeCustomerDisplay(
         rtChannel.send({
           type: 'broadcast',
           event: 'cfd_display_ping',
-          payload: { pairCode: code }
+          payload: { pairCode: code, lastSeq: lastReceivedSeq }
         });
       } catch {
         // Abaikan
@@ -350,7 +416,7 @@ export function subscribeCustomerDisplay(
     if (lastCashierSeenAt > 0 && new Date().getTime() - lastCashierSeenAt > 20000) {
       onConnectionChange?.('waiting');
     }
-  }, 6000);
+  }, 4000);
 
   return () => {
     window.clearInterval(heartbeatTimer);

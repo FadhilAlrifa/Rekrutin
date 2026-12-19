@@ -5527,7 +5527,7 @@ function AppContent() {
                   activeTab === 'self-order' && subscriptionPlan !== 'starter'
                     ? 'min-h-screen p-0 ml-0'
                     : isPosFullWorkspace
-                    ? `min-h-screen lg:h-screen lg:overflow-hidden pt-16 lg:pt-0 ${
+                    ? `min-h-screen md:h-[100dvh] md:overflow-hidden pt-16 lg:pt-0 ${
                         isSidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-64'
                       }`
                     : `min-h-screen p-3.5 sm:p-5 md:p-6 lg:p-7 xl:p-8 pt-20 lg:pt-7 ${
@@ -5538,7 +5538,7 @@ function AppContent() {
                 <div
                   className={
                     isPosFullWorkspace
-                      ? 'w-full min-w-0 lg:h-full lg:flex lg:flex-col'
+                      ? 'w-full min-w-0 md:h-full md:flex md:flex-col'
                       : 'max-w-7xl mx-auto w-full min-w-0 space-y-6'
                   }
                 >
@@ -5930,7 +5930,7 @@ function AppContent() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: isPosFullWorkspace ? 0 : -12 }}
                         transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        className={isPosFullWorkspace ? 'flex-1 min-h-0 lg:flex lg:flex-col' : undefined}
+                        className={isPosFullWorkspace ? 'flex-1 min-h-0 md:flex md:flex-col' : undefined}
                       >
                       {effectiveActiveTab === 'pos' &&
                         canRoleAccessTab(userRole, 'pos', {
