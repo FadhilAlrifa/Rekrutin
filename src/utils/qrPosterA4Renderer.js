@@ -588,7 +588,7 @@ export async function renderTableQrPosterA4({
   drawRoundedRect(ctx, stampX + stampW / 2 - 160, anchorRowY + stampH - 52, 320, 16, 8);
   ctx.fill();
 
-  // 6. FOOTER TENANG DI PALING BAWAH
+  // 6. FOOTER TENANG DI PALING BAWAH (Tanpa URL website)
   const footerY = CARD_Y + CARD_H - 96;
   ctx.fillStyle = '#E5E2DC';
   ctx.fillRect(LEFT, footerY - 46, CONTENT_W, 2);
@@ -597,16 +597,12 @@ export async function renderTableQrPosterA4({
   ctx.textAlign = 'left';
   ctx.fillStyle = '#71717A';
   ctx.font = '600 28px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText(
-    `Tanpa instal aplikasi • ${tableFullUpper} • Powered by Stocko.`,
-    LEFT,
-    footerY + 10
-  );
+  ctx.fillText(`Tanpa instal aplikasi • ${tableFullUpper}`, LEFT, footerY + 10);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#52525B';
-  ctx.font = '700 28px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText('stocko-duluinnovation.vercel.app', RIGHT, footerY + 10);
+  ctx.font = '700 28px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('Powered by Stocko.', RIGHT, footerY + 10);
 
   return canvas.toDataURL('image/png');
 }

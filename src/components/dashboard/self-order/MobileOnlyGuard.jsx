@@ -53,7 +53,7 @@ export default function MobileOnlyGuard({ onBackToDashboard, onOpenTableQrPrint,
                 onClick={() => onOpenTableQrPrint('')}
                 className="w-full h-11 px-5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
               >
-                <QrCode size={15} /> Cetak Poster QR Meja (A4)
+                <QrCode size={15} /> Cetak Poster QR Meja
               </button>
             )}
             {onBackToDashboard && (

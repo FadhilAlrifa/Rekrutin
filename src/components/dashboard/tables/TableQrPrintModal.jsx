@@ -188,7 +188,7 @@ export default function TableQrPrintModal({
                 </div>
                 <div className="min-w-0">
                   <h2 id="table-qr-print-title" className="text-sm sm:text-base font-extrabold text-[#141414] leading-tight truncate">
-                    Cetak QR Meja (Format A4)
+                    Cetak QR Meja
                   </h2>
                   <p className="text-[11px] sm:text-xs text-[#52525B] mt-0.5 truncate">
                     Siapkan poster QR siap cetak untuk ditempatkan di meja pelanggan.
@@ -275,12 +275,12 @@ export default function TableQrPrintModal({
                     </p>
                     <div className="grid grid-cols-2 gap-2 text-[11px] text-[#52525B]">
                       <div>
-                        <span className="block text-[10px] font-mono uppercase text-zinc-400">Ukuran Kertas</span>
-                        <strong className="text-[#141414] tabular-nums">ISO A4 (210 × 297 mm)</strong>
+                        <span className="block text-[10px] font-mono uppercase text-zinc-400">Format Cetak</span>
+                        <strong className="text-[#141414] tabular-nums">Siap Cetak (210 × 297 mm)</strong>
                       </div>
                       <div>
                         <span className="block text-[10px] font-mono uppercase text-zinc-400">Resolusi</span>
-                        <strong className="text-[#141414] tabular-nums">300 DPI (2480 × 3508 px)</strong>
+                        <strong className="text-[#141414] tabular-nums">300 DPI (Tajam &amp; Jernih)</strong>
                       </div>
                     </div>
                     <p className="text-[11px] text-[#52525B] leading-relaxed pt-1 border-t border-[#E5E5E5]">
@@ -329,7 +329,7 @@ export default function TableQrPrintModal({
                     className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
                   >
                     <Download size={15} />
-                    <span>Unduh PNG A4</span>
+                    <span>Unduh PNG</span>
                   </button>
 
                   <button
@@ -339,7 +339,7 @@ export default function TableQrPrintModal({
                     className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#141414] hover:bg-zinc-800 disabled:opacity-40 text-[#F59E0B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
                   >
                     <Printer size={15} />
-                    <span>Cetak / PDF A4</span>
+                    <span>Cetak / PDF</span>
                   </button>
                 </div>
               </div>
@@ -347,19 +347,19 @@ export default function TableQrPrintModal({
               {/* Pratinjau Nyata Kertas A4 (tampil di atas pada HP/Tablet) */}
               <div className="order-1 lg:order-2 lg:col-span-6 bg-[#FAFAFA] p-4 sm:p-6 flex flex-col items-center justify-center gap-2.5 sm:gap-3">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#52525B]">
-                  Pratinjau Kertas A4
+                  Pratinjau Poster QR
                 </span>
                 <div className="w-full max-w-[200px] sm:max-w-[260px] lg:max-w-[330px] aspect-[210/297] bg-white border border-[#E5E5E5] rounded-xl shadow-lg overflow-hidden flex items-center justify-center relative">
                   {posterPreviewUrl ? (
                     <img
                       src={posterPreviewUrl}
-                      alt={`Pratinjau Poster QR A4 ${effectiveTable || effectiveStoreName}`}
+                      alt={`Pratinjau Poster QR ${effectiveTable || effectiveStoreName}`}
                       className="w-full h-full object-contain block"
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-2 text-[#52525B] px-4 text-center">
                       <Loader2 size={22} className="animate-spin text-[#D97706]" />
-                      <span className="text-xs font-semibold">Menyiapkan desain A4...</span>
+                      <span className="text-xs font-semibold">Menyiapkan desain poster...</span>
                     </div>
                   )}
                   {isRendering && posterPreviewUrl && (
@@ -380,7 +380,7 @@ export default function TableQrPrintModal({
                 className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-40 text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
               >
                 <Download size={15} />
-                <span>Unduh PNG A4</span>
+                <span>Unduh PNG</span>
               </button>
 
               <button
@@ -390,7 +390,7 @@ export default function TableQrPrintModal({
                 className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#141414] hover:bg-zinc-800 disabled:opacity-40 text-[#F59E0B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
               >
                 <Printer size={15} />
-                <span>Cetak / PDF A4</span>
+                <span>Cetak / PDF</span>
               </button>
             </div>
           </motion.div>

@@ -985,7 +985,7 @@ export default function PosModule({
                   type="button"
                   onClick={() => onOpenTableQrPrint('')}
                   className="h-9 px-3 rounded-xl text-[11px] font-bold border bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                  title="Cetak Poster QR Meja (A4)"
+                  title="Cetak Poster QR Meja"
                 >
                   <QrCode size={14} className="text-[#D97706] shrink-0" />
                   <span className="hidden sm:inline">QR Meja</span>
@@ -1030,7 +1030,7 @@ export default function PosModule({
                   type="button"
                   onClick={() => onOpenTableQrPrint('')}
                   className="h-9 px-2.5 sm:px-3 rounded-xl text-[11px] font-bold border bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                  title="Cetak Poster QR Meja (A4)"
+                  title="Cetak Poster QR Meja"
                 >
                   <QrCode size={14} className="text-[#D97706] shrink-0" />
                   <span>QR Meja</span>

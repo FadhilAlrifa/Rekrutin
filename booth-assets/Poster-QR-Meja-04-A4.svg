@@ -165,6 +165,6 @@
 
   <!-- 6. FOOTER TENANG DI PALING BAWAH -->
   <rect x="208" y="3270" width="2064" height="2" fill="#E5E2DC"/>
-  <text x="208" y="3336" font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" font-size="28" font-weight="600" fill="#71717A">Tanpa instal aplikasi • MEJA 04 • Powered by Stocko.</text>
-  <text x="2272" y="3336" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="28" font-weight="700" fill="#52525B">stocko-duluinnovation.vercel.app</text>
+  <text x="208" y="3336" font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" font-size="28" font-weight="600" fill="#71717A">Tanpa instal aplikasi • MEJA 04</text>
+  <text x="2272" y="3336" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" fill="#52525B">Powered by Stocko.</text>
 </svg>
