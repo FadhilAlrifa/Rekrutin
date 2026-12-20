@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Loader2, Lightbulb, Grid2x2, Store } from 'lucide-react';
+import { Loader2, Lightbulb, Grid2x2 } from 'lucide-react';
 import { fetchTransactions } from '../../../services/stockoService';
 import { isAllBranchesScope, matchesEnterpriseLocation } from '../../../utils/enterpriseFinance';
 import MenuEngineeringMatrix from './MenuEngineeringMatrix';
@@ -9,7 +9,6 @@ export default function ProfitabilityAiModule({
   subscriptionPlan = 'pro',
   userRole = 'superadmin',
   activeOutlet = 'Semua Cabang (Terpusat)',
-  onChangeActiveOutlet,
   enterpriseLocations = [],
   products = [],
   ingredients = [],
@@ -114,9 +113,9 @@ export default function ProfitabilityAiModule({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0 w-full xl:w-auto">
           {/* Period Filter */}
-          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
+          <div className="grid grid-cols-3 sm:flex items-center bg-zinc-200/70 p-1 rounded-xl w-full sm:w-auto">
             {[
               { id: 'all', label: 'Semua' },
               { id: 'month', label: 'Bulan Ini' },
@@ -126,7 +125,7 @@ export default function ProfitabilityAiModule({
                 key={p.id}
                 type="button"
                 onClick={() => setPeriod(p.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all text-center whitespace-nowrap ${
                   period === p.id ? 'bg-[#141414] text-white shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
                 }`}
               >
@@ -136,24 +135,24 @@ export default function ProfitabilityAiModule({
           </div>
 
           {/* Sub-View Switcher */}
-          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
+          <div className="grid grid-cols-2 sm:flex items-center bg-zinc-200/70 p-1 rounded-xl w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setActiveView('ai')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                 activeView === 'ai' ? 'bg-[#F59E0B] text-[#141414] shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              <Lightbulb size={13} /> Saran Asisten AI
+              <Lightbulb size={13} className="shrink-0" /> Saran Asisten AI
             </button>
             <button
               type="button"
               onClick={() => setActiveView('matrix')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                 activeView === 'matrix' ? 'bg-[#F59E0B] text-[#141414] shadow-sm' : 'text-[#52525B] hover:text-[#141414]'
               }`}
             >
-              <Grid2x2 size={13} /> {businessType === 'retail' ? 'Peta Performa Produk' : 'Peta Performa Menu'}
+              <Grid2x2 size={13} className="shrink-0" /> {businessType === 'retail' ? 'Peta Produk' : 'Peta Menu'}
             </button>
           </div>
         </div>

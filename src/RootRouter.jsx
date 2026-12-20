@@ -4,6 +4,9 @@ const App = lazy(() => import('./App.jsx'));
 const CustomerDisplayView = lazy(() =>
   import('./components/dashboard/pos/CustomerDisplayView.jsx')
 );
+const PublicSelfOrderPage = lazy(() =>
+  import('./components/dashboard/self-order/PublicSelfOrderPage.jsx')
+);
 
 function RootBootstrapFallback() {
   return (
@@ -25,6 +28,7 @@ export default function RootRouter() {
   const urlParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const isCustomerDisplayRoute = urlParams?.get('display') === 'customer';
+  const isPublicSelfOrderRoute = urlParams?.get('selforder') === '1';
 
   return (
     <Suspense fallback={<RootBootstrapFallback />}>
@@ -33,6 +37,12 @@ export default function RootRouter() {
           initialCode={urlParams?.get('code') || ''}
           initialStoreName={urlParams?.get('store') || ''}
           initialOutletName={urlParams?.get('outlet') || ''}
+        />
+      ) : isPublicSelfOrderRoute ? (
+        <PublicSelfOrderPage
+          initialCode={urlParams?.get('code') || ''}
+          initialTable={urlParams?.get('table') || ''}
+          initialStoreName={urlParams?.get('store') || ''}
         />
       ) : (
         <App />

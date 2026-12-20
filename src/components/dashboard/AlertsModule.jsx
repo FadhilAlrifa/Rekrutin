@@ -233,28 +233,28 @@ export default function AlertsModule({
       {/* 3. Controls Bar: Search, Sort & View Switch */}
       {enrichedAlerts.length > 0 && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 w-full lg:max-w-md">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               type="text"
               placeholder="Cari bahan baku atau kategori..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-zinc-200 text-[#141414] text-xs rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-medium shadow-sm"
+              className="w-full h-11 lg:h-10 bg-white border border-zinc-200 text-[#141414] text-xs rounded-xl pl-10 pr-4 focus:outline-none focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all font-medium shadow-sm"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5">
             <button
               type="button"
               onClick={() => setSortBy((prev) => (prev === 'severity' ? 'name' : 'severity'))}
-              className="bg-white border border-zinc-200 hover:border-zinc-300 text-[#141414] text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-2 cursor-pointer transition-colors"
+              className="flex-1 sm:flex-none bg-white border border-zinc-200 hover:border-zinc-300 text-[#141414] text-xs font-bold px-3.5 py-2 min-h-[40px] rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
             >
-              <ArrowUpDown size={13} className="text-[#D97706]" />
+              <ArrowUpDown size={13} className="text-[#D97706] shrink-0" />
               <span>Urutan: {sortBy === 'severity' ? 'Prioritas Mendesak' : 'Nama A-Z'}</span>
             </button>
 
-            <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl">
+            <div className="hidden sm:flex items-center bg-zinc-200/70 p-1 rounded-xl shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}

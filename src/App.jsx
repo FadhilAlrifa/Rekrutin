@@ -38,6 +38,7 @@ const EmployeeModule = lazy(() => import('./components/dashboard/employee/Employ
 const HolidayReminderModal = lazy(() => import('./components/dashboard/inventory/HolidayReminderModal'));
 const SimulationSetupModal = lazy(() => import('./components/dashboard/pos/SimulationSetupModal'));
 const SubscriptionBillingModal = lazy(() => import('./components/dashboard/subscription/SubscriptionBillingModal'));
+const TableQrPrintModal = lazy(() => import('./components/dashboard/tables/TableQrPrintModal'));
 
 function ModuleLoadingFallback({ label = 'Memuat modul...' }) {
   return (
@@ -148,6 +149,10 @@ import {
   loadWorkspaceAddonConfig,
   saveWorkspaceAddonConfig
 } from './utils/menuAddonConfig';
+import {
+  buildLightQrCatalogSnapshot,
+  createQrOrderHost
+} from './utils/publicQrSelfOrderSync';
 import {
   canRoleAccessTab,
   getDefaultTabForRole,
@@ -317,6 +322,9 @@ function AppContent() {
   }, [seedKnownOrders]);
 
   const [posTableDraft, setPosTableDraft] = useState('');
+  const [tableQrPrintState, setTableQrPrintState] = useState({ open: false, initialTable: '' });
+  const qrOrderHostRef = useRef(null);
+  const qrOrderHandlerRef = useRef(null);
   const [isRefreshingAudit, setIsRefreshingAudit] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const [selectedReminderEvent, setSelectedReminderEvent] = useState(null);
@@ -5191,6 +5199,109 @@ function AppContent() {
     </motion.div>
   );
 
+  // Kode tetap untuk QR Self-Order Meja 04 agar poster cetak langsung terhubung di laptop mana saja
+  const qrBoothRoomCode = 'STOCKO04';
+  const qrBoothStoreName = isSimulationMode
+    ? 'Stocko Demo Store'
+    : workspaceBusinessName || merchantSettings?.businessName || activeOutlet || 'Stocko';
+  const qrBoothIngredients = selectedTopEnterpriseLoc
+    ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
+    : ingredients;
+
+  // Simpan handler terbaru di ref agar channel Realtime QR Booth tidak putus-sambung saat state berubah
+  useEffect(() => {
+    qrOrderHandlerRef.current = async (guestPayload) => {
+      const incomingItems = Array.isArray(guestPayload?.items) ? guestPayload.items : [];
+      if (incomingItems.length === 0) return null;
+
+      // Re-hidrasi resep & productMode asli dari katalog toko di sisi Host agar potong stok BOM & FEFO tetap presisi
+      const hydratedItems = incomingItems.map((gItem) => {
+        const matched = (scopedProducts || []).find(
+          (p) => String(p.id) === String(gItem.id)
+        );
+        return {
+          ...(matched || {}),
+          ...gItem,
+          id: matched?.id ?? gItem.id,
+          name: matched?.name || gItem.name,
+          category: matched?.category || gItem.category || 'Menu',
+          recipe: Array.isArray(matched?.recipe) ? matched.recipe : [],
+          productMode: matched?.productMode || (businessType === 'retail' ? 'retail' : 'fnb'),
+          price: Number(gItem.price) || Number(matched?.price) || 0,
+          qty: Math.max(1, Number(gItem.qty) || 1)
+        };
+      });
+
+      const flow = merchantSettings?.paymentFlow || 'pay_first';
+      const tableLabel = String(guestPayload?.tableLabel || 'Meja Booth').trim() || 'Meja Booth';
+      const customerName = String(guestPayload?.customerName || '').trim();
+
+      const placedOrder = await handlePlaceWorkflowOrder({
+        items: hydratedItems,
+        orderChannel: 'dine_in',
+        paymentFlow: flow,
+        paymentMethod: flow === 'pay_later' ? 'open_bill' : 'qris',
+        tableNumber: tableLabel,
+        customerName,
+        isSelfOrder: true
+      });
+
+      showToast({
+        title: `Pesanan QR Baru • ${tableLabel}`,
+        message: `${customerName ? `${customerName} memesan ` : ''}${hydratedItems.reduce(
+          (s, it) => s + Number(it.qty || 1),
+          0
+        )} item via QR Meja. Stok bahan otomatis terpotong!`,
+        variant: 'success'
+      });
+
+      return placedOrder;
+    };
+  });
+
+  // Aktifkan Host Realtime QR Self-Order Publik selama aplikasi dashboard berjalan (di semua tab)
+  useEffect(() => {
+    if (currentView !== 'app' || !qrBoothRoomCode) return undefined;
+    const host = createQrOrderHost(qrBoothRoomCode, {
+      onIncomingOrder: (payload) => qrOrderHandlerRef.current?.(payload)
+    });
+    qrOrderHostRef.current = host;
+    return () => {
+      host.destroy();
+      if (qrOrderHostRef.current === host) {
+        qrOrderHostRef.current = null;
+      }
+    };
+  }, [currentView, qrBoothRoomCode]);
+
+  // Publikasikan katalog menu & ketersediaan stok terbaru secara otomatis ke HP pengunjung QR
+  useEffect(() => {
+    if (currentView !== 'app' || !qrOrderHostRef.current) return;
+    const snapshot = buildLightQrCatalogSnapshot({
+      storeName: qrBoothStoreName,
+      paymentFlow: merchantSettings?.paymentFlow || 'pay_first',
+      businessType,
+      isStarter: subscriptionPlan === 'starter',
+      products: scopedProducts,
+      ingredients: qrBoothIngredients,
+      tables,
+      addonConfig
+    });
+    qrOrderHostRef.current.publishCatalog(snapshot);
+    qrOrderHostRef.current.syncProductImages?.(scopedProducts);
+  }, [
+    currentView,
+    qrBoothRoomCode,
+    qrBoothStoreName,
+    merchantSettings?.paymentFlow,
+    businessType,
+    subscriptionPlan,
+    scopedProducts,
+    qrBoothIngredients,
+    tables,
+    addonConfig
+  ]);
+
   const renderCurrentView = () => {
     switch (currentView) {
       case 'landing':
@@ -6033,6 +6144,9 @@ function AppContent() {
                             )
                           }
                           onClearUnreadSelfOrders={() => setUnreadSelfOrders([])}
+                          onOpenTableQrPrint={(tblName = '') =>
+                            setTableQrPrintState({ open: true, initialTable: tblName })
+                          }
                         />
                         ))}
 
@@ -6063,6 +6177,9 @@ function AppContent() {
                             lastSyncedAt={tableSyncMeta.lastSyncedAt}
                             isSyncingTables={tableSyncMeta.syncing}
                             onSyncTables={() => syncTablesAndOrders({ silent: false, force: true })}
+                            onOpenTableQrPrint={(tblName = '') =>
+                              setTableQrPrintState({ open: true, initialTable: tblName })
+                            }
                           />
                         )}
 
@@ -6134,6 +6251,9 @@ function AppContent() {
                                 variant: 'success'
                               });
                             }}
+                            onOpenTableQrPrint={(tblName = '') =>
+                              setTableQrPrintState({ open: true, initialTable: tblName })
+                            }
                             setActiveTab={setActiveTab}
                           />
                         ))}
@@ -6607,6 +6727,18 @@ function AppContent() {
           initialPaymentFlow={merchantSettings?.paymentFlow || 'pay_first'}
           pendingPlan={pendingSimulationPlan}
           onConfirm={handleConfirmSimulation}
+        />
+      )}
+
+      {tableQrPrintState.open && currentView === 'app' && (
+        <TableQrPrintModal
+          key={tableQrPrintState.initialTable || 'default-qr-print'}
+          isOpen={true}
+          onClose={() => setTableQrPrintState({ open: false, initialTable: '' })}
+          roomCode={qrBoothRoomCode}
+          storeName={qrBoothStoreName}
+          tables={tables}
+          initialTable={tableQrPrintState.initialTable}
         />
       )}
 

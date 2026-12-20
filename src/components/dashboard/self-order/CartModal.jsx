@@ -253,7 +253,7 @@ export default function CartModal({
                     value={orderNote}
                     onChange={(e) => setOrderNote(e.target.value)}
                     placeholder="Contoh: kirim minuman dulu, minta piring tambahan..."
-                    className="w-full h-10 bg-[#FAFAFA] focus:bg-white border border-[#E5E5E5] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 rounded-xl px-3 text-xs font-medium text-[#141414] focus:outline-none transition-all"
+                    className="w-full h-11 bg-[#FAFAFA] focus:bg-white border border-[#E5E5E5] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 rounded-xl px-3 text-xs font-medium text-[#141414] focus:outline-none transition-all"
                   />
                 </div>
               )}
@@ -261,8 +261,8 @@ export default function CartModal({
           )}
         </div>
 
-        {/* Fixed Footer */}
-        <div className="shrink-0 px-4 py-3.5 bg-white border-t border-[#E5E5E5] space-y-3">
+        {/* Fixed Footer (+ Safe Area iOS/Android) */}
+        <div className="shrink-0 px-4 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-white border-t border-[#E5E5E5] space-y-3">
           <div className="flex items-end justify-between gap-2 px-1">
             <div>
               <span className="text-xs font-semibold text-[#52525B] block">Total Tagihan</span>

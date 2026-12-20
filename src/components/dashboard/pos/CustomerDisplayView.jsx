@@ -270,9 +270,9 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
   }
 
   return (
-    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden overscroll-none bg-[#FAFAFA] text-[#141414] flex flex-col selection:bg-[#F59E0B]/30">
+    <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden overscroll-none bg-[#FAFAFA] text-[#141414] flex flex-col selection:bg-[#F59E0B]/30">
       {/* TOP BAR EDITORIAL */}
-      <header className="shrink-0 bg-white border-b border-[#E5E5E5] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <header className="shrink-0 bg-white border-b border-[#E5E5E5] px-3.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0 font-extrabold text-sm tracking-tight">
             S.
@@ -325,7 +325,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
             <strong className="text-[#141414] tracking-wider">{pairCode}</strong>
           </span>
 
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] font-mono text-xs font-extrabold text-[#141414] tabular-nums">
+          <span className="hidden min-[420px]:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] font-mono text-xs font-extrabold text-[#141414] tabular-nums">
             <Clock size={12} className="text-[#D97706]" />
             {clockLabel}
           </span>
@@ -343,7 +343,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
       </header>
 
       {/* BODY UTAMA: 3 STATE (SUCCESS | ACTIVE ORDER | IDLE WELCOME) */}
-      <main className="flex-1 min-h-0 p-4 sm:p-6 lg:p-8 flex flex-col">
+      <main className="flex-1 min-h-0 p-3.5 sm:p-5 lg:p-7 flex flex-col">
         <AnimatePresence mode="wait">
           {isShowingSuccess && receipt ? (
             /* ================= STATE 3: TRANSAKSI BERHASIL ================= */
@@ -436,10 +436,10 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6"
+              className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6"
             >
               {/* KIRI (7 KOLOM): DAFTAR ITEM PESANAN LIVE */}
-              <div className="lg:col-span-7 bg-white border border-[#E5E5E5] rounded-3xl flex flex-col min-h-0 overflow-hidden shadow-sm">
+              <div className="md:col-span-7 bg-white border border-[#E5E5E5] rounded-3xl flex flex-col min-h-0 overflow-hidden shadow-sm">
                 <div className="px-5 sm:px-6 py-4 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
@@ -552,7 +552,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
               </div>
 
               {/* KANAN (5 KOLOM): PANEL TOTAL & METODE PEMBAYARAN KONTRAS TINGGI */}
-              <div className="lg:col-span-5 bg-[#141414] text-white rounded-3xl p-6 sm:p-7 flex flex-col justify-between gap-5 shadow-xl relative overflow-hidden">
+              <div className="md:col-span-5 bg-[#141414] text-white rounded-3xl p-5 lg:p-6 xl:p-7 flex flex-col justify-between gap-4 lg:gap-5 shadow-xl relative min-h-0 overflow-y-auto overscroll-y-contain">
                 {/* Dekorasi cincin sudut statis berputar pelan */}
                 <div
                   className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full border border-zinc-800 cfd-orbit-slow flex items-start justify-center"
@@ -562,7 +562,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
                 </div>
 
                 {/* Header Total */}
-                <div className="relative z-10 space-y-2 border-b border-zinc-800 pb-5">
+                <div className="relative z-10 space-y-1.5 border-b border-zinc-800 pb-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-zinc-400">
                       Total Tagihan
@@ -571,7 +571,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
                       {isPayLater ? 'Bayar Nanti' : formatPaymentLabel(paymentMethod)}
                     </span>
                   </div>
-                  <p className="font-mono text-4xl sm:text-5xl font-extrabold text-[#F59E0B] tracking-tight tabular-nums">
+                  <p className="font-mono text-3xl sm:text-4xl xl:text-5xl font-extrabold text-[#F59E0B] tracking-tight tabular-nums">
                     {formatRupiah(totalAmount)}
                   </p>
                   <p className="text-xs text-zinc-400 font-medium tabular-nums">
@@ -628,10 +628,10 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
                           <img
                             src={qrisDataUrl}
                             alt="Kode QRIS Pembayaran"
-                            className="w-40 h-40 sm:w-44 sm:h-44 object-contain block"
+                            className="w-36 h-36 xl:w-44 xl:h-44 object-contain block"
                           />
                         ) : (
-                          <div className="w-40 h-40 flex items-center justify-center text-zinc-400">
+                          <div className="w-36 h-36 xl:w-44 xl:h-44 flex items-center justify-center text-zinc-400">
                             <QrCode size={48} />
                           </div>
                         )}
@@ -688,10 +688,10 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6"
+              className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6"
             >
               {/* KIRI (7 KOLOM): HERO SAMBUTAN + ANIMASI GEOMETRIS STATIS + SHOWCASE MENU */}
-              <div className="lg:col-span-7 bg-white border border-[#E5E5E5] rounded-3xl p-6 sm:p-9 flex flex-col justify-between relative overflow-hidden cfd-dot-grid shadow-sm">
+              <div className="md:col-span-7 bg-white border border-[#E5E5E5] rounded-3xl p-5 sm:p-7 lg:p-9 flex flex-col justify-between relative min-h-0 overflow-y-auto overscroll-y-contain cfd-dot-grid shadow-sm">
                 {/* Cincin arsitektural statis berputar halus di sudut kanan atas */}
                 <div
                   className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 sm:w-96 sm:h-96 flex items-center justify-center opacity-80"
@@ -795,7 +795,7 @@ export default function CustomerDisplayView({ initialCode = '', initialStoreName
               </div>
 
               {/* KANAN (5 KOLOM): STATUS KONTER & METODE PEMBAYARAN */}
-              <div className="lg:col-span-5 bg-[#141414] text-white rounded-3xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-xl relative overflow-hidden">
+              <div className="md:col-span-5 bg-[#141414] text-white rounded-3xl p-5 sm:p-6 lg:p-8 flex flex-col justify-between gap-5 lg:gap-6 shadow-xl relative min-h-0 overflow-y-auto overscroll-y-contain">
                 <div className="space-y-4 relative z-10">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">

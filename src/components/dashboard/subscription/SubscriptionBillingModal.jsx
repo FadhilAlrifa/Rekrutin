@@ -140,15 +140,15 @@ export default function SubscriptionBillingModal({
 
   return (
     <div
-      className="fixed inset-0 z-[90] bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[90] bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white rounded-3xl border border-[#E5E5E5] shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+        className="w-full max-w-4xl bg-white rounded-t-3xl sm:rounded-3xl border-t sm:border border-[#E5E5E5] shadow-2xl overflow-hidden max-h-[94dvh] sm:max-h-[92dvh] flex flex-col"
       >
         {/* Header */}
-        <div className="px-5 sm:px-6 py-4 bg-[#141414] text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#141414] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#F59E0B] text-[#141414] flex items-center justify-center shrink-0">
               <CreditCard size={19} />
@@ -173,7 +173,7 @@ export default function SubscriptionBillingModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-6">
+        <div className="p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-y-contain space-y-5 sm:space-y-6">
           {/* Status Langganan Saat Ini */}
           <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">

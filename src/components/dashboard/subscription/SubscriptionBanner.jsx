@@ -75,7 +75,7 @@ export default function SubscriptionBanner({
               Sisa {subscriptionState.daysRemaining} hari
             </span>
           </div>
-          <p className="text-[11px] text-[#52525B] font-medium truncate">
+          <p className="text-[11px] text-[#52525B] font-medium sm:truncate leading-relaxed mt-0.5 sm:mt-0">
             {isUrgent
               ? `Masa aktif berakhir ${formatEndDate(subscriptionState.periodEndIso)}. Segera perpanjang agar akses operasional tidak terkunci.`
               : subscriptionState.isTrialing
@@ -85,7 +85,7 @@ export default function SubscriptionBanner({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
         {isSimulationMode && onSelectSimulationPreset && (
           <select
             aria-label="Uji skenario langganan demo"
@@ -99,7 +99,7 @@ export default function SubscriptionBanner({
                 : 'active_monthly'
             }
             onChange={(e) => onSelectSimulationPreset(e.target.value)}
-            className="bg-white border border-zinc-300 text-[#141414] text-[11px] font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-[#F59E0B] cursor-pointer"
+            className="bg-white border border-zinc-300 text-[#141414] text-[11px] font-bold rounded-xl px-2.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 focus:outline-none focus:border-[#F59E0B] cursor-pointer"
           >
             <option value="trial_14">Demo: Trial 14 Hari</option>
             <option value="trial_expiring">Demo: Hampir Habis (2 Hari)</option>
@@ -112,7 +112,7 @@ export default function SubscriptionBanner({
         <button
           type="button"
           onClick={onOpenBillingModal}
-          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+          className={`w-full sm:w-auto min-h-[38px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] whitespace-nowrap ${
             isUrgent
               ? 'bg-red-600 hover:bg-red-700 text-white'
               : 'bg-[#141414] hover:bg-zinc-800 text-[#F59E0B]'

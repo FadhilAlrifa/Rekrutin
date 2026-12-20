@@ -980,7 +980,7 @@ export default function MultiWarehouseModule({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full min-w-[680px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-zinc-200 font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
                     <th className="py-2.5 px-3">Nama {itemNoun} &amp; Batch FEFO</th>

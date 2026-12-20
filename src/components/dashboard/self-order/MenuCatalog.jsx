@@ -102,83 +102,92 @@ export default function MenuCatalog({
   return (
     <div className="flex flex-col flex-1 bg-[#FAFAFA]">
       {/* Sticky Minimalist Header (menempel tepat di bawah top bar mobile h-16) */}
-      <div className="sticky top-16 z-20 bg-white/95 backdrop-blur-md border-b border-[#E5E5E5] px-4 pt-3 pb-3 space-y-2.5">
-        {/* Baris Meja Aktif */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onChangeTable}
-            className="inline-flex items-center gap-1.5 bg-[#FAFAFA] hover:bg-[#FFFBEB] border border-[#E5E5E5] hover:border-[#F59E0B] rounded-xl px-2.5 py-1.5 transition-colors cursor-pointer max-w-[65%]"
-          >
-            <MapPin size={13} className="text-[#D97706] shrink-0" />
-            <span className="text-xs font-bold text-[#141414] truncate">
-              {tableLabel || 'Pilih Meja'}
+      <div className="sticky top-16 z-20 bg-white/95 backdrop-blur-md border-b border-[#E5E5E5]">
+        <div className="max-w-5xl w-full mx-auto px-3.5 sm:px-5 pt-3 pb-3 space-y-2.5">
+          {/* Baris Meja Aktif & Pencarian (1 baris di tablet/desktop, 2 baris di HP) */}
+          <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+            <div className="flex items-center justify-between gap-2 md:shrink-0">
+              <button
+                type="button"
+                onClick={onChangeTable}
+                className="inline-flex items-center gap-1.5 bg-[#FAFAFA] hover:bg-[#FFFBEB] border border-[#E5E5E5] hover:border-[#F59E0B] rounded-xl px-2.5 py-1.5 min-h-[36px] transition-colors cursor-pointer max-w-[68%] md:max-w-none"
+              >
+                <MapPin size={13} className="text-[#D97706] shrink-0" />
+                <span className="text-xs font-bold text-[#141414] truncate">
+                  {tableLabel || 'Pilih Meja'}
+                </span>
+                <span className="text-[10px] font-semibold text-[#52525B] shrink-0">• Ganti</span>
+              </button>
+
+              <span className="hidden min-[360px]:inline-flex md:hidden text-[11px] font-medium text-[#52525B] items-center gap-1 shrink-0">
+                <SlidersHorizontal size={11} className="text-[#D97706]" />
+                <span>Ketuk untuk add-on</span>
+              </span>
+            </div>
+
+            {/* Pencarian Minimalis */}
+            <div className="relative flex-1">
+              <Search
+                size={15}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+              />
+              <input
+                type="text"
+                placeholder="Cari menu makanan atau minuman..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-11 md:h-10 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-10 pr-9 text-xs font-medium text-[#141414] placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full hover:bg-zinc-200/70 text-zinc-500 flex items-center justify-center cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            <span className="hidden md:inline-flex text-[11px] font-medium text-[#52525B] items-center gap-1.5 shrink-0">
+              <SlidersHorizontal size={12} className="text-[#D97706]" />
+              <span>Ketuk menu untuk add-on</span>
             </span>
-            <span className="text-[10px] font-semibold text-[#52525B] shrink-0">• Ganti</span>
-          </button>
+          </div>
 
-          <span className="text-[11px] font-medium text-[#52525B] inline-flex items-center gap-1 shrink-0">
-            <SlidersHorizontal size={11} className="text-[#D97706]" />
-            <span>Ketuk untuk add-on</span>
-          </span>
-        </div>
-
-        {/* Pencarian Minimalis */}
-        <div className="relative">
-          <Search
-            size={15}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
-          />
-          <input
-            type="text"
-            placeholder="Cari menu makanan atau minuman..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-10 pr-9 text-xs font-medium text-[#141414] placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Hapus pencarian"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full hover:bg-zinc-200/70 text-zinc-500 flex items-center justify-center cursor-pointer"
-            >
-              <X size={13} />
-            </button>
+          {/* Filter Kategori Ringkas */}
+          {categories.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
+              {categories.map((cat) => {
+                const IconComponent = CATEGORY_ICONS[cat] || LayoutGrid;
+                const isActive = activeCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setActiveCategory(cat)}
+                    className={`h-8 sm:h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                      isActive
+                        ? 'bg-[#141414] text-white'
+                        : 'bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
+                    }`}
+                  >
+                    <IconComponent
+                      size={12}
+                      className={isActive ? 'text-[#F59E0B]' : 'text-zinc-400'}
+                    />
+                    <span>{cat}</span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
-
-        {/* Filter Kategori Ringkas */}
-        {categories.length > 1 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
-            {categories.map((cat) => {
-              const IconComponent = CATEGORY_ICONS[cat] || LayoutGrid;
-              const isActive = activeCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(cat)}
-                  className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
-                    isActive
-                      ? 'bg-[#141414] text-white'
-                      : 'bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
-                  }`}
-                >
-                  <IconComponent
-                    size={12}
-                    className={isActive ? 'text-[#F59E0B]' : 'text-zinc-400'}
-                  />
-                  <span>{cat}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
-      {/* Daftar Menu Minimalis Mobile-First */}
-      <div className="flex-1 px-4 pt-3.5 pb-28 max-w-2xl w-full mx-auto">
+      {/* Daftar Menu Responsif: 1 Kolom di HP, 2 Kolom di Tablet, 3 Kolom di Desktop */}
+      <div className="flex-1 px-3.5 sm:px-5 pt-4 pb-28 max-w-5xl w-full mx-auto">
         {filteredProducts.length === 0 ? (
           <div className="bg-white border border-[#E5E5E5] rounded-2xl p-10 text-center space-y-1.5">
             <p className="text-sm font-bold text-[#141414]">Menu tidak ditemukan</p>
@@ -207,9 +216,11 @@ export default function MenuCatalog({
                     </div>
                   )}
 
-                  <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                     {group.items.map((menu) => {
-              const stockStatus = evaluateMenuStockStatus(menu, ingredients);
+              const stockStatus = menu?.remoteStockStatus
+                ? menu.remoteStockStatus
+                : evaluateMenuStockStatus(menu, ingredients);
               const isAvailable = !stockStatus.isOutOfStock;
               const cartLines = cart.filter((item) => String(item.id) === String(menu.id));
               const totalQtyInCart = cartLines.reduce((sum, item) => sum + item.qty, 0);
@@ -238,7 +249,7 @@ export default function MenuCatalog({
                   }`}
                 >
                   {/* Thumbnail Menu */}
-                  <div className="relative w-[84px] h-[84px] rounded-xl overflow-hidden bg-[#FAFAFA] border border-[#E5E5E5] shrink-0 self-center">
+                  <div className="relative w-[76px] h-[76px] sm:w-[86px] sm:h-[86px] rounded-xl overflow-hidden bg-[#FAFAFA] border border-[#E5E5E5] shrink-0 self-center">
                     <img
                       src={menu.image || getProductFallbackImage(menu.name, menu.category)}
                       alt={menu.name}
@@ -302,8 +313,8 @@ export default function MenuCatalog({
                     </div>
 
                     {/* Baris Harga & Tombol */}
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="font-mono text-[13px] font-extrabold text-[#141414] tabular-nums">
+                    <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
+                      <span className="font-mono text-[13px] font-extrabold text-[#141414] tabular-nums whitespace-nowrap">
                         Rp {Number(menu.price || 0).toLocaleString('id-ID')}
                       </span>
 

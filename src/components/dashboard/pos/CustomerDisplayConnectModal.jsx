@@ -64,7 +64,7 @@ export default function CustomerDisplayConnectModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -74,17 +74,22 @@ export default function CustomerDisplayConnectModal({
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            initial={{ opacity: 0, scale: 0.96, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            exit={{ opacity: 0, scale: 0.96, y: 16 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cfd-connect-title"
-            className="relative z-10 w-full max-w-lg bg-white border border-[#E5E5E5] rounded-3xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
+            className="relative z-10 w-full max-w-lg bg-white border-t sm:border border-[#E5E5E5] rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[94dvh] sm:max-h-[92dvh] flex flex-col"
           >
+            {/* Mobile Drag Handle */}
+            <div className="sm:hidden shrink-0 pt-2.5 pb-1 bg-white flex justify-center">
+              <span className="w-10 h-1 rounded-full bg-zinc-300" />
+            </div>
+
             {/* Header */}
-            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 sm:px-6 pt-2 sm:pt-4 pb-3.5 sm:pb-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-[#141414] text-[#F59E0B] flex items-center justify-center shrink-0">
                   <Monitor size={18} />
@@ -110,7 +115,7 @@ export default function CustomerDisplayConnectModal({
             </div>
 
             {/* Body */}
-            <div className="p-6 overflow-y-auto space-y-5">
+            <div className="p-4 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-y-contain space-y-4 sm:space-y-5">
               {/* Status Koneksi */}
               <div
                 className={`rounded-2xl px-4 py-3 border flex items-center justify-between gap-3 ${

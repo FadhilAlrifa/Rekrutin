@@ -193,13 +193,13 @@ function SettleBillModalContent({ order, onClose, onConfirm }) {
                 />
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {quickCashOptions.map((opt) => (
                   <button
                     key={opt.label}
                     type="button"
                     onClick={() => setCashReceived(String(opt.amount))}
-                    className="py-2 px-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[11px] font-bold text-[#141414] cursor-pointer transition-colors"
+                    className="min-h-[38px] py-2 px-2 rounded-lg bg-[#FAFAFA] hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[11px] font-bold text-[#141414] cursor-pointer transition-colors tabular-nums"
                   >
                     {opt.label}
                   </button>
@@ -311,8 +311,8 @@ function SettleBillModalContent({ order, onClose, onConfirm }) {
           )}
         </div>
 
-        {/* Sticky Footer */}
-        <div className="px-5 py-4 border-t border-[#E5E5E5] bg-[#FAFAFA] flex flex-col-reverse sm:flex-row justify-end gap-2 shrink-0">
+        {/* Sticky Footer (+ Safe Area HP) */}
+        <div className="px-4 sm:px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#E5E5E5] bg-[#FAFAFA] flex flex-col-reverse sm:flex-row justify-end gap-2 shrink-0">
           <button
             type="button"
             disabled={submitting}

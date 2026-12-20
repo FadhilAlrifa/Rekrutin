@@ -116,7 +116,7 @@ export default function WelcomeScreen({
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-0.5 hide-scrollbar">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-0.5 hide-scrollbar">
                 {filteredTables.map((tbl) => {
                   const val = extractTableInputValue(tbl);
                   const isSelected =
@@ -180,7 +180,7 @@ export default function WelcomeScreen({
                   placeholder="Nama panggilan Anda..."
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full h-10 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 text-xs font-medium text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+                  className="w-full h-11 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl px-3.5 text-xs font-medium text-[#141414] focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
                 />
               </div>
             )}

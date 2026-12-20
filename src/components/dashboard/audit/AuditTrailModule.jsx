@@ -222,40 +222,40 @@ export default function AuditTrailModule({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full xl:w-auto max-w-full">
           {onRefresh && (
             <button
               type="button"
               onClick={onRefresh}
               disabled={isRefreshing}
-              className="bg-white hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="bg-white hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] font-bold text-xs px-3.5 py-2 min-h-[38px] rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
               Perbarui
             </button>
           )}
-          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl overflow-x-auto hide-scrollbar max-w-full">
+          <div className="grid grid-cols-2 sm:flex items-center bg-zinc-200/70 p-1 rounded-xl w-full sm:w-auto max-w-full">
           <button
             type="button"
             onClick={() => setActiveSubTab('audit')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeSubTab === 'audit'
                 ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
                 : 'text-[#52525B] hover:text-[#141414]'
             }`}
           >
-            <ClipboardList size={14} /> Catatan Aktivitas ({filteredAuditLogs.length})
+            <ClipboardList size={14} className="shrink-0" /> <span className="truncate">Aktivitas ({filteredAuditLogs.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('movements')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeSubTab === 'movements'
                 ? 'bg-[#141414] text-[#F59E0B] shadow-sm'
                 : 'text-[#52525B] hover:text-[#141414]'
             }`}
           >
-            <Package size={14} /> Keluar-Masuk Stok ({filteredMovements.length})
+            <Package size={14} className="shrink-0" /> <span className="truncate">Mutasi Stok ({filteredMovements.length})</span>
           </button>
           </div>
         </div>

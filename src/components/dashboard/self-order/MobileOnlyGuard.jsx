@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Smartphone, MonitorX, ArrowLeft } from 'lucide-react';
+import { Smartphone, MonitorX, ArrowLeft, QrCode } from 'lucide-react';
 
 const MOBILE_MAX_WIDTH = 768;
 
@@ -8,7 +8,7 @@ function checkIsMobileViewport() {
   return window.innerWidth <= MOBILE_MAX_WIDTH;
 }
 
-export default function MobileOnlyGuard({ onBackToDashboard, children }) {
+export default function MobileOnlyGuard({ onBackToDashboard, onOpenTableQrPrint, children }) {
   const [isMobileView, setIsMobileView] = useState(checkIsMobileViewport);
 
   useEffect(() => {
@@ -46,15 +46,26 @@ export default function MobileOnlyGuard({ onBackToDashboard, children }) {
             Gunakan perangkat ponsel atau ubah ukuran layar ke mode mobile (&le; 768px) untuk melihat tampilan pemesanan pelanggan.
           </div>
 
-          {onBackToDashboard && (
-            <button
-              type="button"
-              onClick={onBackToDashboard}
-              className="w-full h-11 px-5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
-            >
-              <ArrowLeft size={14} /> Kembali ke Kasir
-            </button>
-          )}
+          <div className="space-y-2.5">
+            {onOpenTableQrPrint && (
+              <button
+                type="button"
+                onClick={() => onOpenTableQrPrint('')}
+                className="w-full h-11 px-5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
+              >
+                <QrCode size={15} /> Cetak Poster QR Meja (A4)
+              </button>
+            )}
+            {onBackToDashboard && (
+              <button
+                type="button"
+                onClick={onBackToDashboard}
+                className="w-full h-11 px-5 rounded-xl bg-[#141414] hover:bg-zinc-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
+              >
+                <ArrowLeft size={14} /> Kembali ke Kasir
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );

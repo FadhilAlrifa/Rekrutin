@@ -27,7 +27,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
       {/* 1. Pendapatan Hari Ini (Dengan Tren) */}
       <motion.div 
         initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}
-        className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
+        className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center justify-between mb-2">
@@ -39,7 +39,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
             </span>
           </div>
           <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider pt-2">Pendapatan Kotor</p>
-          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#141414] font-mono tabular-nums tracking-tight break-all mt-1">
+          <h3 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-[#141414] font-mono tabular-nums tracking-tight break-words mt-1">
             Rp {metrics.revenue.toLocaleString('id-ID')}
           </h3>
         </div>
@@ -58,7 +58,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
       {/* 2. Total Pesanan (Dinamis sesuai Filter) */}
       <motion.div 
         initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.08 }}
-        className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
+        className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center justify-between mb-2">
@@ -82,7 +82,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
       {/* 3. Total Item / Porsi Terjual */}
       <motion.div 
         initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.16 }}
-        className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
+        className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center justify-between mb-2">
@@ -109,7 +109,7 @@ export default function ReportingMetrics({ metrics, businessType = 'fnb' }) {
       {/* 4. Rekap Metode Pembayaran (Nominal & Jumlah Transaksi Terrekonsiliasi) */}
       <motion.div 
         initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.24 }}
-        className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
+        className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 relative overflow-hidden flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center justify-between mb-2">

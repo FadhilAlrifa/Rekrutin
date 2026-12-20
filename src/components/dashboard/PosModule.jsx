@@ -50,6 +50,7 @@ export default function PosModule({
   unreadSelfOrders = [],
   onDismissSelfOrderAlert,
   onClearUnreadSelfOrders,
+  onOpenTableQrPrint,
   storeName = ''
 }) {
   const [cart, setCart] = useState([]);
@@ -979,6 +980,17 @@ export default function PosModule({
 
           {isStarter && (
             <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenTableQrPrint && !isRetailBusiness && !isTakeAwayOnlyFnb && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTableQrPrint('')}
+                  className="h-9 px-3 rounded-xl text-[11px] font-bold border bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                  title="Cetak Poster QR Meja (A4)"
+                >
+                  <QrCode size={14} className="text-[#D97706] shrink-0" />
+                  <span className="hidden sm:inline">QR Meja</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCfdModalOpen(true)}
@@ -1011,12 +1023,23 @@ export default function PosModule({
         </div>
 
         {!isStarter && (
-          <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 shrink-0">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between md:justify-end gap-2 shrink-0 w-full md:w-auto">
+            <div className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible hide-scrollbar">
+              {onOpenTableQrPrint && !isRetailBusiness && !isTakeAwayOnlyFnb && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTableQrPrint('')}
+                  className="h-9 px-2.5 sm:px-3 rounded-xl text-[11px] font-bold border bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  title="Cetak Poster QR Meja (A4)"
+                >
+                  <QrCode size={14} className="text-[#D97706] shrink-0" />
+                  <span>QR Meja</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCfdModalOpen(true)}
-                className={`h-9 px-3 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                className={`h-9 px-2.5 sm:px-3 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   isCfdConnected
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-white hover:bg-[#FAFAFA] text-[#141414] border-[#E5E5E5]'
@@ -1046,7 +1069,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setShiftModalOpen(true)}
-                    className={`h-9 px-2.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`h-9 px-2.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                       currentOperator?.shiftActive
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]'
@@ -1059,7 +1082,7 @@ export default function PosModule({
                   <button
                     type="button"
                     onClick={() => setWorkflowModalOpen(true)}
-                    className="h-9 px-2.5 rounded-xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                    className="h-9 px-2.5 rounded-xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   >
                     <SlidersHorizontal size={12} className="text-[#D97706] shrink-0" />
                     <span className="hidden xl:inline">
@@ -1078,14 +1101,14 @@ export default function PosModule({
                 </>
               ) : (
                 <>
-                  <span className="hidden sm:inline-flex h-9 px-2.5 rounded-xl text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 items-center gap-1.5 whitespace-nowrap">
+                  <span className="hidden sm:inline-flex h-9 px-2.5 rounded-xl text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 items-center gap-1.5 whitespace-nowrap shrink-0">
                     <UserCheck size={12} className="shrink-0" />
                     <span className="max-w-[100px] truncate">
                       {currentOperator?.name || 'Petugas Aktif'}
                     </span>
                   </span>
 
-                  <span className="hidden xl:inline-flex h-9 px-2.5 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] text-[11px] font-bold items-center gap-1.5 whitespace-nowrap">
+                  <span className="hidden xl:inline-flex h-9 px-2.5 rounded-xl bg-[#FAFAFA] border border-[#E5E5E5] text-[#52525B] text-[11px] font-bold items-center gap-1.5 whitespace-nowrap shrink-0">
                     {isRetailBusiness
                       ? `${modeLabel} • Bayar Langsung`
                       : `${modeLabel} • ${isPayLaterMode ? 'Bayar Nanti' : 'Bayar di Awal'}`}
@@ -1094,11 +1117,11 @@ export default function PosModule({
               )}
             </div>
 
-            <div className="h-9 flex items-center bg-zinc-100 border border-[#E5E5E5] p-0.5 rounded-xl shrink-0">
+            <div className="h-9 grid grid-cols-2 sm:flex items-center bg-zinc-100 border border-[#E5E5E5] p-0.5 rounded-xl shrink-0 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setPosView('catalog')}
-                className={`h-8 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                className={`h-8 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap text-center ${
                   posView === 'catalog'
                     ? 'bg-[#141414] text-[#F59E0B]'
                     : 'text-[#52525B] hover:text-[#141414]'
@@ -1112,7 +1135,7 @@ export default function PosModule({
                   setPosView('kitchen');
                   onClearUnreadSelfOrders?.();
                 }}
-                className={`h-8 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
+                className={`h-8 px-3 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
                   posView === 'kitchen'
                     ? 'bg-[#141414] text-[#F59E0B]'
                     : unreadSelfOrders.length > 0
@@ -1335,8 +1358,8 @@ export default function PosModule({
                         layout
                         className={
                           catalogViewMode === 'tiles'
-                            ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5'
-                            : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3'
+                            ? 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5'
+                            : 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(172px,1fr))] gap-2.5 sm:gap-3'
                         }
                       >
                         <AnimatePresence mode="popLayout">

@@ -462,7 +462,7 @@ export default function MenuManagementModule({
           </div>
         </div>
         {canEditMenu && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
             {!isRetail && onSaveAddonConfig && (
               <button
                 type="button"

@@ -41,6 +41,14 @@ export default function SuccessScreen({
 
         {orderSummary && (
           <div className="bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl p-3.5 space-y-1.5 text-xs">
+            {orderSummary.orderNumber && (
+              <div className="flex items-center justify-between text-[#52525B] pb-1 border-b border-[#E5E5E5]">
+                <span>Nomor Pesanan</span>
+                <span className="font-mono font-extrabold text-[#141414] tabular-nums">
+                  {orderSummary.orderNumber}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-[#52525B]">
               <span>Jumlah Pesanan</span>
               <span className="font-mono font-bold text-[#141414] tabular-nums">

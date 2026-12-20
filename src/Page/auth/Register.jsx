@@ -777,8 +777,8 @@ export default function Register({
           </div>
 
           {/* 4-Slide Stepper Bar */}
-          <div className="px-5 sm:px-9 pt-6 pb-5 bg-[#FAFAFA] border-b border-[#E5E5E5]">
-            <div className="grid grid-cols-4 gap-2 sm:gap-3">
+          <div className="px-3 sm:px-9 pt-5 sm:pt-6 pb-4 sm:pb-5 bg-[#FAFAFA] border-b border-[#E5E5E5]">
+            <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
               {REGISTER_STEPS.map((s) => {
                 const isDone = s.id < step || (s.id === 1 && verifiedUser && step > 1);
                 const isActive = s.id === step;
@@ -791,7 +791,7 @@ export default function Register({
                     type="button"
                     disabled={!canJump}
                     onClick={() => handleStepperJump(s.id)}
-                    className={`flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-2.5 p-2 sm:px-3 sm:py-2.5 rounded-2xl border text-center sm:text-left transition-all ${
+                    className={`flex flex-col sm:flex-row items-center gap-1 sm:gap-2.5 p-1.5 sm:px-3 sm:py-2.5 rounded-xl sm:rounded-2xl border text-center sm:text-left transition-all min-w-0 ${
                       isActive
                         ? 'bg-white border-[#F59E0B] shadow-sm'
                         : isDone
@@ -810,12 +810,12 @@ export default function Register({
                     >
                       {isDone ? <Check size={14} strokeWidth={3} /> : <StepIcon size={14} />}
                     </div>
-                    <div className="min-w-0">
-                      <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-[#52525B]">
+                    <div className="min-w-0 w-full">
+                      <span className="hidden sm:block font-mono text-[9px] font-bold uppercase tracking-wider text-[#52525B]">
                         Slide {s.id}
                       </span>
                       <span
-                        className={`block text-[11px] font-extrabold truncate ${
+                        className={`block text-[10px] sm:text-[11px] font-extrabold truncate ${
                           isActive || isDone ? 'text-[#141414]' : 'text-[#52525B]'
                         }`}
                       >
@@ -828,7 +828,7 @@ export default function Register({
             </div>
           </div>
 
-          <div className="p-6 sm:p-9">
+          <div className="p-4 sm:p-9">
             {/* Header Judul Slide */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-6 border-b border-zinc-100">
               <div>

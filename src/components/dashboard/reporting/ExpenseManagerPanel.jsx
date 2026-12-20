@@ -140,12 +140,12 @@ export default function ExpenseManagerPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           {onExportCsv && (
             <button
               type="button"
               onClick={onExportCsv}
-              className="px-3.5 py-2.5 rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 text-[#141414] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Download size={13} /> CSV Pengeluaran
             </button>
@@ -156,7 +156,7 @@ export default function ExpenseManagerPanel({
               if (editingId) resetForm();
               setIsFormOpen((v) => !v);
             }}
-            className="px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+            className="px-4 py-2.5 min-h-[40px] rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors whitespace-nowrap"
           >
             {isFormOpen && !editingId ? <X size={14} /> : <Plus size={14} />}
             <span>{isFormOpen && !editingId ? 'Tutup Form' : 'Tambah Pengeluaran'}</span>
@@ -174,7 +174,7 @@ export default function ExpenseManagerPanel({
             exit={{ opacity: 0, y: -10, scale: 0.99 }}
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             onSubmit={handleSubmit}
-            className="bg-white border-2 border-[#F59E0B]/40 rounded-2xl p-6 shadow-sm space-y-4"
+            className="bg-white border-2 border-[#F59E0B]/40 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4"
           >
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100">
               <div className="flex items-center gap-2">
@@ -193,7 +193,7 @@ export default function ExpenseManagerPanel({
               )}
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div>
                 <label className="block text-[11px] font-bold text-[#52525B] mb-1.5 flex items-center gap-1">
                   <Calendar size={12} className="text-[#D97706]" /> Tanggal <span className="text-red-600">*</span>

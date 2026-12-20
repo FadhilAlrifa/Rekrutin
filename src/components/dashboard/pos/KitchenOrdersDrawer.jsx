@@ -163,11 +163,11 @@ export default function KitchenOrdersDrawer({
               </button>
             )}
 
-            <div className="h-9 flex items-center bg-[#FAFAFA] border border-[#E5E5E5] p-0.5 rounded-xl">
+            <div className="h-9 grid grid-cols-2 sm:flex items-center bg-[#FAFAFA] border border-[#E5E5E5] p-0.5 rounded-xl w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setViewFilter('active')}
-                className={`h-full px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
+                className={`h-full px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums text-center ${
                   viewFilter === 'active'
                     ? 'bg-[#141414] text-[#F59E0B]'
                     : 'text-[#52525B] hover:text-[#141414]'
@@ -178,7 +178,7 @@ export default function KitchenOrdersDrawer({
               <button
                 type="button"
                 onClick={() => setViewFilter('cancelled')}
-                className={`h-full px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
+                className={`h-full px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums text-center ${
                   viewFilter === 'cancelled'
                     ? 'bg-[#141414] text-[#F59E0B]'
                     : 'text-[#52525B] hover:text-[#141414]'
@@ -271,7 +271,7 @@ export default function KitchenOrdersDrawer({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari meja, no. order, kasir, atau menu..."
-              className="w-full h-9 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-9 pr-8 text-xs font-medium text-[#141414] placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
+              className="w-full h-10 md:h-9 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl pl-9 pr-8 text-xs font-medium text-[#141414] placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20 transition-all"
             />
             {searchQuery && (
               <button

@@ -24,6 +24,7 @@ export default function SelfOrderModule({
   paymentFlow = 'pay_first',
   addonConfig = null,
   onCheckout,
+  onOpenTableQrPrint,
   setActiveTab
 }) {
   const [step, setStep] = useState(1);
@@ -177,7 +178,10 @@ export default function SelfOrderModule({
     : 99;
 
   return (
-    <MobileOnlyGuard onBackToDashboard={() => setActiveTab?.('pos')}>
+    <MobileOnlyGuard
+      onBackToDashboard={() => setActiveTab?.('pos')}
+      onOpenTableQrPrint={onOpenTableQrPrint}
+    >
       {/* TAMPILAN MOBILE ONLY (Layar Penuh HP <= 768px) */}
       <div className="w-full min-h-screen pt-16 bg-[#FAFAFA] relative flex flex-col">
         {step === 1 && (
@@ -204,11 +208,11 @@ export default function SelfOrderModule({
             />
 
             {cart.length > 0 && (
-              <div className="fixed bottom-4 left-4 right-4 z-20 max-w-md mx-auto">
+              <div className="fixed bottom-[max(0.875rem,env(safe-area-inset-bottom))] inset-x-3.5 sm:inset-x-5 z-20 max-w-lg mx-auto">
                 <button
                   type="button"
                   onClick={() => setIsCartOpen(true)}
-                  className="w-full bg-[#141414] hover:bg-zinc-900 text-white rounded-2xl px-4 py-3.5 shadow-xl border border-zinc-800 flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
+                  className="w-full min-h-[54px] bg-[#141414] hover:bg-zinc-900 text-white rounded-2xl px-4 py-3 shadow-xl border border-zinc-800 flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 bg-zinc-800 rounded-xl flex items-center justify-center relative shrink-0">

@@ -19,7 +19,8 @@ import {
   RotateCcw,
   Wallet,
   RefreshCw,
-  DoorOpen
+  DoorOpen,
+  QrCode
 } from 'lucide-react';
 import SettleBillModal from '../pos/SettleBillModal';
 import {
@@ -59,7 +60,8 @@ export default function TableQueueModule({
   onSettleOpenBill,
   lastSyncedAt = null,
   isSyncingTables = false,
-  onSyncTables
+  onSyncTables,
+  onOpenTableQrPrint
 }) {
   const { showConfirm, showToast } = useNotify();
   const isWaiter = userRole === 'waiter';
@@ -366,7 +368,7 @@ export default function TableQueueModule({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto shrink-0">
           {onSyncTables && (
             <button
               type="button"
@@ -380,19 +382,28 @@ export default function TableQueueModule({
                     })}`
                   : 'Perbarui data meja terbaru'
               }
-              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap"
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E5] text-[#141414] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw size={14} className={isSyncingTables ? 'animate-spin text-[#F59E0B]' : ''} />
               {isSyncingTables ? 'Memuat...' : 'Perbarui'}
+            </button>
+          )}
+          {onOpenTableQrPrint && !isWaiter && (
+            <button
+              type="button"
+              onClick={() => onOpenTableQrPrint('')}
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FFFBEB] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <QrCode size={15} className="text-[#D97706] shrink-0" /> Cetak QR Meja
             </button>
           )}
           {canManageLayout && onAddRoom && (
             <button
               type="button"
               onClick={() => setRoomModalOpen(true)}
-              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white hover:bg-[#FEF3C7] border border-[#E5E5E5] hover:border-[#F59E0B] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
-              <DoorOpen size={15} className="text-[#D97706]" /> Tambah Ruangan
+              <DoorOpen size={15} className="text-[#D97706] shrink-0" /> Tambah Ruangan
             </button>
           )}
           {canManageLayout && (
@@ -404,17 +415,17 @@ export default function TableQueueModule({
                   defaultArea: effectiveSelectedArea !== 'Semua' ? effectiveSelectedArea : areaNames[0] || 'Indoor'
                 })
               }
-              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-[#FAFAFA] hover:bg-zinc-100 border border-[#E5E5E5] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
-              <Plus size={15} /> Tambah Meja
+              <Plus size={15} className="shrink-0" /> Tambah Meja
             </button>
           )}
           <button
             type="button"
             onClick={() => setWaitlistModalOpen(true)}
-            className="px-4 py-2 min-h-[40px] rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
+            className="col-span-2 sm:col-span-1 px-4 py-2 min-h-[40px] rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
           >
-            <UserPlus size={15} /> Tambah Antrean
+            <UserPlus size={15} className="shrink-0" /> Tambah Antrean
           </button>
         </div>
       </div>
@@ -549,7 +560,7 @@ export default function TableQueueModule({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap hide-scrollbar w-full sm:w-auto pb-0.5 sm:pb-0">
           {[
             { id: 'all', label: 'Semua Status' },
             { id: 'available', label: 'Tersedia' },
@@ -561,7 +572,7 @@ export default function TableQueueModule({
               key={st.id}
               type="button"
               onClick={() => setStatusFilter(st.id)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 statusFilter === st.id
                   ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#141414]'
                   : 'bg-white border-[#E5E5E5] text-[#52525B] hover:text-[#141414]'
@@ -690,7 +701,7 @@ export default function TableQueueModule({
                         )}
                       </div>
                     ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 pt-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4 pt-1">
                       {areaTables.map((table) => {
                         const statusMeta =
                           TABLE_STATUS_META[table.status] || TABLE_STATUS_META.available;
