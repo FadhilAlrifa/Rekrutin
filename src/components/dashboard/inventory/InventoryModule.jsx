@@ -68,7 +68,8 @@ export default function InventoryModule({
   onOpenHolidayReminder,
   onDeleteVirtualIngredient,
   onSyncEnterpriseStockFromInventory,
-  onNavigateToWarehouse
+  onNavigateToWarehouse,
+  recentStockPulse = {}
 }) {
   const { showAlert, showConfirm, showToast } = useNotify();
   const [searchTerm, setSearchTerm] = useState('');
@@ -1563,6 +1564,7 @@ export default function InventoryModule({
           handleQuickStockIn={handleOpenQuickStockIn}
           handleOpenStockOut={(ing) => setStockOutItem(ing)}
           onDisposeExpiredBatch={handleDisposeExpiredBatch}
+          recentStockPulse={recentStockPulse}
         />
       </div>
 

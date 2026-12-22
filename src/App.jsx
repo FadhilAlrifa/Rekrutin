@@ -154,6 +154,10 @@ import {
   createQrOrderHost
 } from './utils/publicQrSelfOrderSync';
 import {
+  createRealtimeStockChannel,
+  mapMovementToStockLog
+} from './utils/realtimeStockSync';
+import {
   canRoleAccessTab,
   getDefaultTabForRole,
   getRoleLabel
@@ -272,6 +276,13 @@ function AppContent() {
     loadWorkspaceAddonConfig(getActiveCompanyId() || '')
   );
   const [tableSyncMeta, setTableSyncMeta] = useState({ syncing: false, lastSyncedAt: null });
+  const [recentStockPulse, setRecentStockPulse] = useState({});
+  const ingredientsRef = useRef(ingredients);
+  ingredientsRef.current = ingredients;
+  const stockRealtimeRef = useRef(null);
+  const stockPulseTimersRef = useRef(new Map());
+  const stockDbSyncTimerRef = useRef(null);
+  const isSyncingStockRef = useRef(false);
   const tablesRef = useRef(tables);
   const waitlistRef = useRef(waitlist);
   const tableRoomsRef = useRef(tableRooms);
@@ -1341,8 +1352,211 @@ function AppContent() {
         (isSimulationMode ? 'Cabang Utama - Makassar' : 'Utama')
       : activeOutlet;
 
+  const triggerStockPulse = useCallback((changedDeltas = {}, sourceLabel = '') => {
+    if (!changedDeltas || typeof changedDeltas !== 'object') return;
+    const entries = Object.entries(changedDeltas);
+    if (entries.length === 0) return;
+    const nowIso = new Date().toISOString();
+
+    setRecentStockPulse((prev) => {
+      const next = { ...prev };
+      entries.forEach(([idKey, info]) => {
+        if (!idKey) return;
+        const deltaLabel =
+          typeof info === 'string'
+            ? info
+            : String(info?.deltaLabel || '');
+        const isOut =
+          typeof info === 'object' && info !== null && typeof info.isOut === 'boolean'
+            ? info.isOut
+            : deltaLabel.startsWith('-');
+        next[String(idKey)] = {
+          deltaLabel,
+          isOut,
+          sourceLabel,
+          updatedAt: nowIso
+        };
+      });
+      return next;
+    });
+
+    entries.forEach(([idKey]) => {
+      const key = String(idKey);
+      const existingTimer = stockPulseTimersRef.current.get(key);
+      if (existingTimer) window.clearTimeout(existingTimer);
+      const timer = window.setTimeout(() => {
+        stockPulseTimersRef.current.delete(key);
+        setRecentStockPulse((prev) => {
+          if (!prev[key]) return prev;
+          const copy = { ...prev };
+          delete copy[key];
+          return copy;
+        });
+      }, 6500);
+      stockPulseTimersRef.current.set(key, timer);
+    });
+  }, []);
+
+  const syncLiveStockFromDb = useCallback(
+    async ({ silent = true } = {}) => {
+      if (isSimulationMode || isSyncingStockRef.current) return;
+      const cid = activeCompanyId || getActiveCompanyId();
+      if (!cid) return;
+      isSyncingStockRef.current = true;
+      try {
+        const [dbIngredients, dbProducts, dbMovements, dbAudits] = await Promise.all([
+          fetchIngredients(),
+          fetchProducts(),
+          fetchStockMovements(),
+          fetchAuditLogs()
+        ]);
+        if (Array.isArray(dbIngredients)) {
+          const prevMap = new Map(
+            (ingredientsRef.current || []).map((i) => [String(i.id), i])
+          );
+          const detectedDeltas = {};
+          dbIngredients.forEach((nextIng) => {
+            const prevIng = prevMap.get(String(nextIng.id));
+            if (prevIng) {
+              const diff = Number((Number(nextIng.stock || 0) - Number(prevIng.stock || 0)).toFixed(3));
+              if (diff !== 0) {
+                detectedDeltas[String(nextIng.id)] = {
+                  deltaLabel: `${diff > 0 ? `+${diff}` : diff} ${nextIng.unit || 'pcs'}`,
+                  isOut: diff < 0
+                };
+              }
+            }
+          });
+          setIngredients(dbIngredients);
+          if (Object.keys(detectedDeltas).length > 0) {
+            triggerStockPulse(detectedDeltas, 'Pembaruan Stok');
+          }
+        }
+        if (Array.isArray(dbProducts)) {
+          setProducts(
+            starterShowcaseAppliedRef.current
+              ? buildStarterShowcaseProducts(dbProducts)
+              : dbProducts
+          );
+        }
+        if (Array.isArray(dbMovements)) {
+          setStockMovements(dbMovements);
+          const hydratedLogs = dbMovements
+            .slice(0, 60)
+            .map(mapMovementToStockLog)
+            .filter(Boolean);
+          if (hydratedLogs.length > 0) {
+            setStockLogs((prev) => {
+              const existingKeys = new Set(
+                prev.map((l) => `${l.itemName}|${l.qty}|${String(l.timestamp || '').slice(0, 16)}`)
+              );
+              const merged = [...prev];
+              hydratedLogs.forEach((hLog) => {
+                const sig = `${hLog.itemName}|${hLog.qty}|${String(hLog.timestamp || '').slice(0, 16)}`;
+                if (!existingKeys.has(sig)) {
+                  existingKeys.add(sig);
+                  merged.push(hLog);
+                }
+              });
+              return merged
+                .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
+                .slice(0, 80);
+            });
+          }
+        }
+        if (Array.isArray(dbAudits)) {
+          setAuditLogs(dbAudits);
+        }
+        if (!silent) {
+          showToast({
+            title: 'Stok gudang diperbarui',
+            message: 'Data stok & mutasi terbaru sudah tersinkron dari server.',
+            variant: 'success'
+          });
+        }
+      } catch {
+        // Abaikan error sementara jaringan
+      } finally {
+        isSyncingStockRef.current = false;
+      }
+    },
+    [isSimulationMode, activeCompanyId, triggerStockPulse, showToast]
+  );
+
+  const handleSetIngredientsFromInventory = useCallback(
+    (updater) => {
+      const prevList = ingredientsRef.current || [];
+      const nextList = typeof updater === 'function' ? updater(prevList) : updater;
+      if (!Array.isArray(nextList)) {
+        setIngredients(updater);
+        return;
+      }
+      setIngredients(nextList);
+
+      if (isSimulationMode) return;
+      const prevById = new Map(prevList.map((i) => [String(i.id), i]));
+      const nextIds = new Set(nextList.map((i) => String(i.id)));
+      const changed = [];
+      const changedDeltas = {};
+
+      nextList.forEach((item) => {
+        const key = String(item?.id ?? '');
+        const old = prevById.get(key);
+        if (!old) {
+          changed.push(item);
+          if (Number(item?.stock) > 0) {
+            changedDeltas[key] = {
+              deltaLabel: `+${Number(item.stock)} ${item.unit || 'pcs'}`,
+              isOut: false
+            };
+          }
+          return;
+        }
+        const stockDiff = Number((Number(item.stock || 0) - Number(old.stock || 0)).toFixed(3));
+        const metaChanged =
+          stockDiff !== 0 ||
+          old.name !== item.name ||
+          old.expiryDate !== item.expiryDate ||
+          Number(old.minLimit ?? 0) !== Number(item.minLimit ?? 0) ||
+          Number(old.currentMarketPrice ?? old.unitPrice ?? 0) !==
+            Number(item.currentMarketPrice ?? item.unitPrice ?? 0) ||
+          (old.batches?.length || 0) !== (item.batches?.length || 0);
+
+        if (metaChanged) {
+          changed.push(item);
+          if (stockDiff !== 0) {
+            changedDeltas[key] = {
+              deltaLabel: `${stockDiff > 0 ? `+${stockDiff}` : stockDiff} ${item.unit || 'pcs'}`,
+              isOut: stockDiff < 0
+            };
+          }
+        }
+      });
+
+      const deletedIds = prevList
+        .filter((old) => !nextIds.has(String(old?.id ?? '')))
+        .map((old) => String(old.id));
+
+      if (changed.length > 0 || deletedIds.length > 0) {
+        stockRealtimeRef.current?.broadcastUpdate({
+          updatedIngredients: changed,
+          deletedIngredientIds: deletedIds,
+          changedDeltas,
+          sourceLabel: 'Pembaruan Stok Gudang'
+        });
+      }
+    },
+    [isSimulationMode]
+  );
+
   const handleAddStockLog = (newLog) => {
     setStockLogs((prev) => [newLog, ...prev]);
+    if (!isSimulationMode && newLog) {
+      stockRealtimeRef.current?.broadcastUpdate({
+        newLogs: [newLog],
+        sourceLabel: newLog.type || 'Mutasi Stok Gudang'
+      });
+    }
   };
 
   const handleRecordAudit = async (payload) => {
@@ -1388,6 +1602,18 @@ function AppContent() {
           }
         : await recordStockMovement(baseMov);
       setStockMovements((prev) => [mov, ...prev]);
+      if (!isSimulationMode) {
+        stockRealtimeRef.current?.broadcastUpdate({
+          newAudits: [auditRecord],
+          newMovements: [mov],
+          sourceLabel: payload.reason || payload.actionType || 'Mutasi Stok'
+        });
+      }
+    } else if (!isSimulationMode) {
+      stockRealtimeRef.current?.broadcastUpdate({
+        newAudits: [auditRecord],
+        sourceLabel: payload.reason || payload.actionType || 'Aktivitas'
+      });
     }
   };
 
@@ -1582,6 +1808,33 @@ function AppContent() {
     if (newLogs.length > 0) {
       setStockLogs((prev) => [...newLogs, ...prev]);
     }
+    if (!isSimulationMode) {
+      const changedIngs = [];
+      const changedDeltas = {};
+      deltas.forEach((d) => {
+        const matched = updatedIngredients.find(
+          (ing) => String(ing.id) === String(d.ingredientId)
+        );
+        if (matched) {
+          changedIngs.push(matched);
+          const signed = isAddition
+            ? Math.abs(Number(d.amount || 0))
+            : -Math.abs(Number(d.amount || 0));
+          changedDeltas[String(matched.id)] = {
+            deltaLabel: `${signed > 0 ? `+${signed}` : signed} ${matched.unit || 'pcs'}`,
+            isOut: signed < 0
+          };
+        }
+      });
+      if (changedIngs.length > 0 || newLogs.length > 0) {
+        stockRealtimeRef.current?.broadcastUpdate({
+          updatedIngredients: changedIngs,
+          changedDeltas,
+          newLogs,
+          sourceLabel: reason || logType || 'Transaksi Kasir (POS)'
+        });
+      }
+    }
     if (subscriptionPlan === 'enterprise' && locationStocks.length > 0) {
       const targetOutletLoc =
         enterpriseLocations.find((l) => l.id === activeLocationId && l.type === 'outlet') ||
@@ -1728,6 +1981,18 @@ function AppContent() {
     setProducts(updatedProducts);
     if (newLogs.length > 0) {
       setStockLogs((prev) => [...newLogs, ...prev]);
+    }
+    if (!isSimulationMode) {
+      const changedProds = deltas
+        .map((d) => updatedProducts.find((p) => String(p.id) === String(d.productId)))
+        .filter(Boolean);
+      if (changedProds.length > 0 || newLogs.length > 0) {
+        stockRealtimeRef.current?.broadcastUpdate({
+          updatedProducts: changedProds,
+          newLogs,
+          sourceLabel: reason || logType || 'Penjualan Ritel (POS)'
+        });
+      }
     }
     if (subscriptionPlan === 'enterprise' && locationStocks.length > 0) {
       const targetOutletLoc =
@@ -1927,7 +2192,8 @@ function AppContent() {
     setUnreadSelfOrders([]);
     setOrders(safeDbOrders);
     setAuditLogs(Array.isArray(dbAudit) ? dbAudit : []);
-    setStockMovements(Array.isArray(dbMovements) ? dbMovements : []);
+    const safeDbMovements = Array.isArray(dbMovements) ? dbMovements : [];
+    setStockMovements(safeDbMovements);
     setStaffProfiles(staffRes?.success && Array.isArray(staffRes.data) ? staffRes.data : []);
     setTransactions(Array.isArray(dbTransactions) ? dbTransactions : []);
     setExpenses(Array.isArray(dbExpenses) ? dbExpenses : []);
@@ -1956,7 +2222,12 @@ function AppContent() {
       lastSyncedAt: dbTableState?.updatedAt || new Date().toISOString()
     });
     setPosTableDraft('');
-    setStockLogs([]);
+    setStockLogs(
+      safeDbMovements
+        .slice(0, 60)
+        .map(mapMovementToStockLog)
+        .filter(Boolean)
+    );
     setCurrentOperator({
       id: profile.id,
       name: profile.fullName,
@@ -2177,7 +2448,15 @@ function AppContent() {
         setOrders(dbOrders);
       }
       if (Array.isArray(dbAudit)) setAuditLogs(dbAudit);
-      if (Array.isArray(dbMovements)) setStockMovements(dbMovements);
+      if (Array.isArray(dbMovements)) {
+        setStockMovements(dbMovements);
+        setStockLogs(
+          dbMovements
+            .slice(0, 60)
+            .map(mapMovementToStockLog)
+            .filter(Boolean)
+        );
+      }
       if (Array.isArray(dbEvents) && dbEvents.length > 0) setSeasonalEvents(dbEvents);
       if (staffRes?.success && Array.isArray(staffRes.data)) setStaffProfiles(staffRes.data);
       if (Array.isArray(dbTransactions)) setTransactions(dbTransactions);
@@ -2358,6 +2637,152 @@ function AppContent() {
     userRole,
     syncTablesAndOrders,
     detectIncomingSelfOrders
+  ]);
+
+  // Sinkronisasi Pergerakan Stok Real-Time Antar Perangkat (Kasir <-> Stocker <-> Admin)
+  useEffect(() => {
+    if (currentView !== 'app' || isSimulationMode || !activeCompanyId) {
+      stockRealtimeRef.current = null;
+      return undefined;
+    }
+
+    const scheduleDbRefresh = (delayMs = 950) => {
+      if (stockDbSyncTimerRef.current) {
+        window.clearTimeout(stockDbSyncTimerRef.current);
+      }
+      stockDbSyncTimerRef.current = window.setTimeout(() => {
+        stockDbSyncTimerRef.current = null;
+        syncLiveStockFromDb({ silent: true });
+      }, delayMs);
+    };
+
+    const channel = createRealtimeStockChannel(activeCompanyId, {
+      onStockEvent: (evt) => {
+        if (
+          (Array.isArray(evt.updatedIngredients) && evt.updatedIngredients.length > 0) ||
+          (Array.isArray(evt.deletedIngredientIds) && evt.deletedIngredientIds.length > 0)
+        ) {
+          const patchById = new Map(
+            (evt.updatedIngredients || []).map((item) => [String(item.id), item])
+          );
+          const deleteSet = new Set((evt.deletedIngredientIds || []).map((id) => String(id)));
+
+          setIngredients((prev) => {
+            const seen = new Set();
+            const updated = prev
+              .filter((ing) => !deleteSet.has(String(ing.id)))
+              .map((ing) => {
+                const key = String(ing.id);
+                seen.add(key);
+                const patch = patchById.get(key);
+                if (!patch) return ing;
+                return {
+                  ...ing,
+                  ...patch,
+                  batches:
+                    Array.isArray(patch.batches) && patch.batches.length > 0
+                      ? patch.batches
+                      : ing.batches
+                };
+              });
+
+            const newlyAdded = (evt.updatedIngredients || []).filter(
+              (item) => !seen.has(String(item.id)) && !deleteSet.has(String(item.id))
+            );
+            return newlyAdded.length > 0 ? [...newlyAdded, ...updated] : updated;
+          });
+        }
+
+        if (Array.isArray(evt.updatedProducts) && evt.updatedProducts.length > 0) {
+          const prodMap = new Map(
+            evt.updatedProducts.map((p) => [String(p.id), Number(p.stock ?? 0)])
+          );
+          setProducts((prev) =>
+            prev.map((prod) =>
+              prodMap.has(String(prod.id))
+                ? { ...prod, stock: prodMap.get(String(prod.id)) }
+                : prod
+            )
+          );
+        }
+
+        if (Array.isArray(evt.newLogs) && evt.newLogs.length > 0) {
+          setStockLogs((prev) => {
+            const existingIds = new Set(prev.map((l) => String(l.id)));
+            const fresh = evt.newLogs.filter((l) => l && !existingIds.has(String(l.id)));
+            if (fresh.length === 0) return prev;
+            return [...fresh, ...prev].slice(0, 80);
+          });
+        }
+
+        if (Array.isArray(evt.newMovements) && evt.newMovements.length > 0) {
+          setStockMovements((prev) => {
+            const existingIds = new Set(prev.map((m) => String(m.id)));
+            const fresh = evt.newMovements.filter((m) => m && !existingIds.has(String(m.id)));
+            if (fresh.length === 0) return prev;
+            return [...fresh, ...prev];
+          });
+        }
+
+        if (Array.isArray(evt.newAudits) && evt.newAudits.length > 0) {
+          setAuditLogs((prev) => {
+            const existingIds = new Set(prev.map((a) => String(a.id)));
+            const fresh = evt.newAudits.filter((a) => a && !existingIds.has(String(a.id)));
+            if (fresh.length === 0) return prev;
+            return [...fresh, ...prev];
+          });
+        }
+
+        const deltasCount = evt.changedDeltas ? Object.keys(evt.changedDeltas).length : 0;
+        if (deltasCount > 0) {
+          triggerStockPulse(evt.changedDeltas, evt.sourceLabel || 'Pembaruan Stok');
+        }
+
+        // Konfirmasi halus dengan database setelah ~1.2 detik agar selalu 100% sinkron
+        scheduleDbRefresh(1200);
+      },
+      onDbChange: () => {
+        scheduleDbRefresh(600);
+      }
+    });
+
+    stockRealtimeRef.current = channel;
+
+    const isStockWatchTab = ['inventory', 'alerts', 'audit-trail', 'pos', 'menu-management'].includes(
+      activeTab
+    );
+    const pollIntervalMs = isStockWatchTab ? 10000 : 25000;
+    const pollTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      syncLiveStockFromDb({ silent: true });
+    }, pollIntervalMs);
+
+    const handleVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncLiveStockFromDb({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisible);
+      window.clearInterval(pollTimer);
+      if (stockDbSyncTimerRef.current) {
+        window.clearTimeout(stockDbSyncTimerRef.current);
+        stockDbSyncTimerRef.current = null;
+      }
+      channel.destroy();
+      if (stockRealtimeRef.current === channel) {
+        stockRealtimeRef.current = null;
+      }
+    };
+  }, [
+    currentView,
+    isSimulationMode,
+    activeCompanyId,
+    activeTab,
+    syncLiveStockFromDb,
+    triggerStockPulse
   ]);
 
   const checkExpiryAlert = (dateString) => {
@@ -4133,6 +4558,12 @@ function AppContent() {
           if (!isSimulationMode && !String(t.id).startsWith('SIM-')) {
             await updateRetailProductStock(t.id, t.afterStock);
           }
+        }
+        if (!isSimulationMode && changedTargets.length > 0) {
+          stockRealtimeRef.current?.broadcastUpdate({
+            updatedProducts: changedTargets.map((t) => ({ id: t.id, stock: t.afterStock })),
+            sourceLabel: `Penjualan POS (${tableNumber})`
+          });
         }
       }
     } else {
@@ -6367,7 +6798,7 @@ function AppContent() {
                                 ? mapLocationStocksToIngredients(selectedTopEnterpriseLoc.id)
                                 : ingredients
                             }
-                            setIngredients={setIngredients}
+                            setIngredients={handleSetIngredientsFromInventory}
                             priceHistory={priceHistory}
                             onUpdateIngredientPrice={handleUpdateIngredientPrice}
                             onBatchFillMarketPrices={handleBatchFillMarketPrices}
@@ -6382,6 +6813,7 @@ function AppContent() {
                             holidayReminders={userRole === 'superadmin' ? activeHolidayReminders : []}
                             onOpenHolidayReminder={setSelectedReminderEvent}
                             onNavigateToWarehouse={() => setActiveTab('warehouse')}
+                            recentStockPulse={recentStockPulse}
                             onDeleteVirtualIngredient={async (itemId) => {
                               const matchingRows = locationStocks.filter(
                                 (s) => String(s.itemId) === String(itemId)

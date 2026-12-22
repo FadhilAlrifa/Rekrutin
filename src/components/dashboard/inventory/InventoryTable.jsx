@@ -36,7 +36,8 @@ export default function InventoryTable({
   handleOpenPriceModal,
   handleQuickStockIn,
   handleOpenStockOut,
-  onDisposeExpiredBatch
+  onDisposeExpiredBatch,
+  recentStockPulse = {}
 }) {
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -245,9 +246,11 @@ export default function InventoryTable({
               ? 0
               : Math.min(100, Math.max(6, Math.round((Number(usableStock) / ratioCap) * 100)));
           const priceInfo = computeIngredientPriceComparison(ing);
+          const livePulse = recentStockPulse?.[String(ing.id)] || null;
 
           let cardTone = 'bg-white border-[#E5E5E5]';
-          if (isExpired || isBelowMin) cardTone = 'bg-red-50/35 border-red-200';
+          if (livePulse) cardTone = 'bg-[#FFFBEB] border-[#F59E0B] ring-2 ring-[#F59E0B]/40';
+          else if (isExpired || isBelowMin) cardTone = 'bg-red-50/35 border-red-200';
           else if (isNearExpiry) cardTone = 'bg-[#FEF3C7]/25 border-[#FDE68A]';
 
           return (
@@ -316,11 +319,24 @@ export default function InventoryTable({
                   <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
                     Stok Siap Pakai
                   </span>
-                  <div className={`font-mono text-base font-extrabold leading-tight tabular-nums ${isBelowMin ? 'text-red-600' : 'text-[#141414]'}`}>
-                    {usableStock}{' '}
-                    <span className="text-xs font-semibold text-[#52525B]">{ing.unit}</span>
-                    {expiredStock > 0 && (
-                      <span className="ml-1 text-[10px] font-bold text-emerald-700">Layak</span>
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    <div className={`font-mono text-base font-extrabold leading-tight tabular-nums ${isBelowMin ? 'text-red-600' : 'text-[#141414]'}`}>
+                      {usableStock}{' '}
+                      <span className="text-xs font-semibold text-[#52525B]">{ing.unit}</span>
+                      {expiredStock > 0 && (
+                        <span className="ml-1 text-[10px] font-bold text-emerald-700">Layak</span>
+                      )}
+                    </div>
+                    {livePulse?.deltaLabel && (
+                      <span
+                        className={`font-mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-md tabular-nums ${
+                          livePulse.isOut
+                            ? 'bg-red-600 text-white'
+                            : 'bg-emerald-600 text-white'
+                        }`}
+                      >
+                        {livePulse.deltaLabel}
+                      </span>
                     )}
                   </div>
                   {expiredStock > 0 && (
@@ -551,8 +567,10 @@ export default function InventoryTable({
                   ? 0
                   : Math.min(100, Math.max(6, Math.round((Number(usableStock) / ratioCap) * 100)));
 
+              const livePulse = recentStockPulse?.[String(ing.id)] || null;
               let rowColor = 'hover:bg-[#FAFAFA]';
-              if (isExpired || isBelowMin) rowColor = 'bg-red-50/40 hover:bg-red-50/70';
+              if (livePulse) rowColor = 'bg-[#FFFBEB] hover:bg-[#FEF3C7]/70';
+              else if (isExpired || isBelowMin) rowColor = 'bg-red-50/40 hover:bg-red-50/70';
               else if (isNearExpiry) rowColor = 'bg-[#FEF3C7]/35 hover:bg-[#FEF3C7]/60';
 
               return (
@@ -592,10 +610,23 @@ export default function InventoryTable({
                   </td>
 
                   <td className="py-3 px-2.5 whitespace-nowrap">
-                    <div className={`font-mono font-bold text-[13px] tabular-nums ${isBelowMin ? 'text-red-600' : 'text-[#141414]'}`}>
-                      {usableStock} <span className="text-[11px] text-[#52525B] font-medium">{ing.unit}</span>
-                      {expiredStock > 0 && (
-                        <span className="ml-1 text-[10px] font-bold text-emerald-700">Layak</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className={`font-mono font-bold text-[13px] tabular-nums ${isBelowMin ? 'text-red-600' : 'text-[#141414]'}`}>
+                        {usableStock} <span className="text-[11px] text-[#52525B] font-medium">{ing.unit}</span>
+                        {expiredStock > 0 && (
+                          <span className="ml-1 text-[10px] font-bold text-emerald-700">Layak</span>
+                        )}
+                      </div>
+                      {livePulse?.deltaLabel && (
+                        <span
+                          className={`font-mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-md tabular-nums ${
+                            livePulse.isOut
+                              ? 'bg-red-600 text-white'
+                              : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {livePulse.deltaLabel}
+                        </span>
                       )}
                     </div>
                     {expiredStock > 0 && (
