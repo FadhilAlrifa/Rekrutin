@@ -18,10 +18,18 @@ import SettleBillModal from './pos/SettleBillModal';
 import MenuCustomizationModal from './pos/MenuCustomizationModal';
 import CustomerDisplayConnectModal from './pos/CustomerDisplayConnectModal';
 import ChangePaymentMethodModal from './reporting/ChangePaymentMethodModal';
+import {
+  printThermalReceipt58mm,
+  printEscPosViaSerial,
+  isDirectSerialSupported,
+  getConnectedDirectPrinterLabel,
+  resetCachedSerialPort,
+  normalizePaymentMethodLabel
+} from '../../utils/thermalReceiptPrinter';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShoppingCart, CheckCircle2, MessageSquare, 
-  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight, Monitor, Maximize2, Minimize2
+  Search, Trash2, Plus, Minus, CreditCard, Wallet, QrCode, AlertTriangle, ShieldAlert, TrendingUp, Receipt, SlidersHorizontal, UserCheck, X, LayoutGrid, Rows3, BellRing, ArrowRight, Monitor, Maximize2, Minimize2, Printer, HelpCircle
 } from 'lucide-react';
 
 export default function PosModule({
@@ -63,6 +71,9 @@ export default function PosModule({
   const [cashModalOpen, setCashModalOpen] = useState(false);
   const [cashReceived, setCashReceived] = useState('');
   const [receiptData, setReceiptData] = useState(null);
+  const [isDirectPrinting, setIsDirectPrinting] = useState(false);
+  const [printStatusMsg, setPrintStatusMsg] = useState(null); // { type: 'success' | 'error', text: string }
+  const [showPos58Guide, setShowPos58Guide] = useState(false);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
   const isSubmittingCheckoutRef = useRef(false);
   const prevOutletRef = useRef(activeOutlet);
@@ -2386,140 +2397,260 @@ export default function PosModule({
         )}
       </AnimatePresence>
 
-      {/* MODAL STRUK (RECEIPT) */}
+      {/* MODAL STRUK (RECEIPT) — DIOPTIMALKAN UNTUK THERMAL 58MM (EPPOS RPP02N-CE42 / POS-58) */}
       <AnimatePresence>
         {receiptData && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-zinc-900/60 backdrop-blur-sm cursor-pointer"></motion.div>
-            <motion.div initial={{ opacity: 0, scale: 0.95, y: 15 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 15 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="relative w-full max-w-sm bg-white rounded-[2rem] shadow-2xl border border-zinc-100 overflow-hidden flex flex-col max-h-[90vh]">
-              
-              <div id="receipt-content" className="p-6 bg-white overflow-y-auto no-scrollbar">
-                <div className="text-center space-y-1 border-b border-dashed border-zinc-300 pb-4 mb-4">
-                  <img src="/logo-stocko.png" alt="Stocko Logo" className="w-10 h-10 object-contain mx-auto mb-2 grayscale opacity-80" />
-                  <h2 className="font-black text-xl text-zinc-900 tracking-tight">STOCKO.</h2>
-                  <p className="text-[10px] text-zinc-500 font-medium">{receiptData.outlet || 'Sistem Kasir Pintar UMKM'}</p>
-                  <p className="text-[10px] text-zinc-400">{receiptData.date}</p>
-                  <p className="text-[10px] text-zinc-900 font-bold pt-1">
-                    Kasir: {receiptData.cashierName || currentOperator?.name || 'Kasir Aktif'}
-                  </p>
-                  {(receiptData.orderNumber || receiptData.orderChannelLabel) && (
-                    <p className="text-[10px] text-zinc-500 font-mono">
-                      {receiptData.orderNumber ? `${receiptData.orderNumber} • ` : ''}
-                      {receiptData.orderChannelLabel || 'Dine-In'}
-                    </p>
-                  )}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => {
+                setReceiptData(null);
+                setPrintStatusMsg(null);
+                setShowPos58Guide(false);
+              }}
+              className="absolute inset-0 bg-zinc-900/60 backdrop-blur-sm cursor-pointer"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 15 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 15 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="relative w-full max-w-[360px] bg-white rounded-[1.75rem] shadow-2xl border border-zinc-200 overflow-hidden flex flex-col max-h-[92vh]"
+            >
+              {/* Bar Info Format 58mm */}
+              <div className="px-4 py-2.5 bg-[#141414] text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Printer size={14} className="text-[#F59E0B] shrink-0" />
+                  <span className="text-[11px] font-mono font-bold tracking-tight truncate">
+                    Struk Thermal 58mm • POS-58
+                  </span>
                 </div>
-                
-                <div className="space-y-3 mb-4">
-                  {receiptData.cart.map((item, idx) => (
-                    <div key={idx} className="flex justify-between items-start text-xs font-medium text-zinc-700 gap-2">
-                      <div className="min-w-0">
-                        <p className="font-bold text-zinc-900">{item.name}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowPos58Guide((v) => !v)}
+                  className="text-[10px] font-bold text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  title="Panduan setting printer EPPOS RPP02N-CE42"
+                >
+                  <HelpCircle size={12} /> Tips POS-58
+                </button>
+              </div>
+
+              {/* Pratinjau Struk Thermal 58mm (Proporsi nyata 48mm printable / 32 kolom) */}
+              <div className="p-4 bg-[#F4F4F5] overflow-y-auto no-scrollbar flex flex-col items-center gap-3">
+                <div
+                  id="receipt-content"
+                  className="w-full max-w-[260px] bg-white text-black font-mono px-4 py-5 rounded-xl border border-zinc-200 shadow-sm"
+                >
+                  <div className="text-center border-b border-dashed border-black pb-3 mb-3 space-y-0.5">
+                    <h2 className="font-black text-lg text-black tracking-wide leading-tight">
+                      STOCKO.
+                    </h2>
+                    <p className="text-[10px] text-zinc-800 font-semibold leading-snug">
+                      {receiptData.outlet || 'Sistem Kasir Pintar UMKM'}
+                    </p>
+                    <p className="text-[10px] text-zinc-700 tabular-nums">{receiptData.date}</p>
+                    <p className="text-[10px] text-black font-bold pt-1">
+                      Kasir: {receiptData.cashierName || currentOperator?.name || 'Kasir Aktif'}
+                    </p>
+                    {(receiptData.orderNumber || receiptData.orderChannelLabel) && (
+                      <p className="text-[10px] text-zinc-800 font-semibold">
+                        {receiptData.orderNumber ? `${receiptData.orderNumber} • ` : ''}
+                        {receiptData.orderChannelLabel || 'Dine-In'}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5 mb-3">
+                    {receiptData.cart.map((item, idx) => (
+                      <div key={idx} className="text-[11px] leading-snug">
+                        <p className="font-bold text-black break-words">{item.name}</p>
                         {item.note && (
-                          <p className="text-[10px] text-zinc-600 italic leading-snug mt-0.5">
+                          <p className="text-[9.5px] text-zinc-700 italic mt-0.5 break-words">
                             * {item.note}
                           </p>
                         )}
-                        <p className="text-[10px] text-zinc-400 tabular-nums">{item.qty} x {item.price.toLocaleString('id-ID')}</p>
+                        <div className="flex justify-between items-baseline text-[10.5px] text-zinc-900 mt-0.5 tabular-nums">
+                          <span>
+                            {item.qty} x {Number(item.price || 0).toLocaleString('id-ID')}
+                          </span>
+                          <span className="font-bold">
+                            {(Number(item.qty || 1) * Number(item.price || 0)).toLocaleString('id-ID')}
+                          </span>
+                        </div>
                       </div>
-                      <p className="font-mono tabular-nums shrink-0">{(item.qty * item.price).toLocaleString('id-ID')}</p>
+                    ))}
+                  </div>
+
+                  <div className="border-t border-dashed border-black pt-2.5 space-y-1 text-[11px] tabular-nums">
+                    <div className="flex justify-between font-black text-black text-[13px]">
+                      <span>TOTAL</span>
+                      <span>Rp {Number(receiptData.total || 0).toLocaleString('id-ID')}</span>
                     </div>
-                  ))}
+                    <div className="flex justify-between text-zinc-900 font-semibold">
+                      <span>{normalizePaymentMethodLabel(receiptData.paymentMethod)}</span>
+                      <span>Rp {Number(receiptData.received || 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    {receiptData.paymentMethod === 'cash' && (
+                      <div className="flex justify-between text-zinc-900 font-semibold">
+                        <span>Kembalian</span>
+                        <span>Rp {Number(receiptData.change || 0).toLocaleString('id-ID')}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-center mt-4 pt-3 border-t border-dashed border-black space-y-0.5">
+                    <p className="text-[11px] font-extrabold text-black">Terima Kasih</p>
+                    <p className="text-[9.5px] text-zinc-700">Selamat menikmati!</p>
+                  </div>
                 </div>
 
-                <div className="border-t border-dashed border-zinc-300 pt-3 space-y-1 text-xs">
-                  <div className="flex justify-between font-black text-zinc-900 text-sm">
-                    <span>Total</span>
-                    <span className="font-mono">Rp {receiptData.total.toLocaleString('id-ID')}</span>
+                {/* Panel Tips Setting EPPOS RPP02N-CE42 (POS-58) */}
+                {showPos58Guide && (
+                  <div className="w-full bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-950 space-y-1.5 leading-relaxed">
+                    <p className="font-extrabold text-amber-900">
+                      Panduan Cepat EPPOS RPP02N-CE42 (POS-58):
+                    </p>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[10.5px]">
+                      <li>
+                        <strong>Cetak Struk Thermal (Rekomendasi):</strong> Pastikan printer
+                        menyala &amp; sudah ter-pair di Bluetooth, klik{' '}
+                        <strong>Cetak Struk Thermal</strong> lalu pilih{' '}
+                        <code className="font-mono font-bold">RPP02N-CE42 - Paired</code> (atau
+                        port USB/COM aktif) → <strong>Connect</strong>. Struk langsung keluar rapi
+                        58mm!
+                      </li>
+                      <li>
+                        <strong>Cetak via Browser / PDF (58mm):</strong> Alternatif lewat dialog
+                        print Windows/PDF — pilih <code className="font-mono font-bold">POS-58</code>,
+                        set <strong>Paper size: 58×210mm</strong>, <strong>Margins: None</strong>,
+                        dan <strong>Scale: Default</strong>.
+                      </li>
+                    </ul>
                   </div>
-                  <div className="flex justify-between text-zinc-600">
-                    <span className="uppercase text-[10px] font-black">{receiptData.paymentMethod}</span>
-                    <span className="font-mono">Rp {receiptData.received.toLocaleString('id-ID')}</span>
+                )}
+
+                {printStatusMsg && (
+                  <div
+                    className={`w-full rounded-xl px-3 py-2 text-[11px] font-bold border ${
+                      printStatusMsg.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-700'
+                    }`}
+                  >
+                    {printStatusMsg.text}
                   </div>
-                  {receiptData.paymentMethod === 'cash' && (
-                    <div className="flex justify-between text-zinc-600 pt-1">
-                      <span>Kembalian</span>
-                      <span className="font-mono">Rp {receiptData.change.toLocaleString('id-ID')}</span>
-                    </div>
+                )}
+              </div>
+
+              {/* Aksi Cetak (Utama: Direct ESC/POS Thermal RPP02N • Sekunder: Browser/PDF 58mm) */}
+              <div className="p-3.5 bg-white border-t border-zinc-200 space-y-2 shrink-0">
+                <div className="flex gap-2">
+                  {isDirectSerialSupported() ? (
+                    <button
+                      type="button"
+                      disabled={isDirectPrinting}
+                      onClick={async () => {
+                        setIsDirectPrinting(true);
+                        setPrintStatusMsg(null);
+                        try {
+                          await printEscPosViaSerial({
+                            ...receiptData,
+                            cashierName:
+                              receiptData.cashierName || currentOperator?.name || 'Kasir Aktif'
+                          });
+                          setPrintStatusMsg({
+                            type: 'success',
+                            text: 'Struk thermal 58mm berhasil dicetak ke EPPOS RPP02N.'
+                          });
+                        } catch (err) {
+                          if (err?.name !== 'NotFoundError') {
+                            setPrintStatusMsg({
+                              type: 'error',
+                              text: err?.message || 'Gagal mencetak ke printer thermal.'
+                            });
+                          }
+                        } finally {
+                          setIsDirectPrinting(false);
+                        }
+                      }}
+                      className="flex-1 bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold py-3 px-3 rounded-xl shadow-sm inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      title="Cetak langsung ESC/POS 58mm ke EPPOS RPP02N-CE42 (Bluetooth / USB)"
+                    >
+                      <Printer size={14} />
+                      {isDirectPrinting ? 'Mencetak...' : 'Cetak Struk Thermal'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isDirectPrinting}
+                      onClick={async () => {
+                        setPrintStatusMsg(null);
+                        await printThermalReceipt58mm({
+                          ...receiptData,
+                          cashierName:
+                            receiptData.cashierName || currentOperator?.name || 'Kasir Aktif'
+                        });
+                      }}
+                      className="flex-1 bg-[#141414] hover:bg-zinc-800 text-[#F59E0B] text-xs font-extrabold py-3 px-3 rounded-xl shadow-sm inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Printer size={14} /> Cetak Struk (58mm)
+                    </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReceiptData(null);
+                      setPrintStatusMsg(null);
+                      setShowPos58Guide(false);
+                    }}
+                    className="px-5 bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold py-3 rounded-xl shadow-sm cursor-pointer transition-colors"
+                  >
+                    Selesai
+                  </button>
                 </div>
 
-                <div className="text-center mt-6 pt-4 border-t border-dashed border-zinc-300">
-                  <p className="text-[10px] font-bold text-zinc-500">Terima Kasih</p>
-                </div>
+                {isDirectSerialSupported() && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isDirectPrinting}
+                      onClick={async () => {
+                        setPrintStatusMsg(null);
+                        await printThermalReceipt58mm({
+                          ...receiptData,
+                          cashierName:
+                            receiptData.cashierName || currentOperator?.name || 'Kasir Aktif'
+                        });
+                      }}
+                      className="flex-1 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-[11px] font-bold py-2 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Alternatif cetak lewat dialog Print Browser / Simpan PDF 58mm"
+                    >
+                      <Printer size={12} className="text-zinc-500 shrink-0" />
+                      <span>Cetak via Browser / PDF (58mm)</span>
+                    </button>
+                    {getConnectedDirectPrinterLabel() && (
+                      <button
+                        type="button"
+                        disabled={isDirectPrinting}
+                        onClick={() => {
+                          resetCachedSerialPort();
+                          setPrintStatusMsg({
+                            type: 'success',
+                            text: 'Koneksi printer direset. Klik "Cetak Struk Thermal" untuk memilih port lain.'
+                          });
+                        }}
+                        className="px-2.5 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-[10.5px] font-bold text-zinc-600 cursor-pointer shrink-0 transition-colors"
+                        title="Pilih ulang perangkat / port printer thermal"
+                      >
+                        Ganti Port
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-
-              <div className="p-4 bg-zinc-50 border-t border-zinc-100 flex gap-2">
-                <button 
-                  onClick={() => {
-                    const printContents = document.getElementById('receipt-content').innerHTML;
-                    const iframe = document.createElement('iframe');
-                    iframe.style.display = 'none';
-                    document.body.appendChild(iframe);
-                    
-                    iframe.contentWindow.document.open();
-                    iframe.contentWindow.document.write(`
-                      <html>
-                        <head>
-                          <style>
-                            body { font-family: 'Courier New', Courier, monospace; color: #000; padding: 10px; font-size: 12px; }
-                            .text-center { text-align: center; }
-                            .font-black { font-weight: bold; }
-                            .text-xl { font-size: 18px; }
-                            .text-sm { font-size: 14px; }
-                            .text-xs { font-size: 12px; }
-                            .text-\\[10px\\] { font-size: 10px; }
-                            .font-medium { font-weight: 500; }
-                            .font-mono { font-family: 'Courier New', Courier, monospace; }
-                            .flex { display: flex; }
-                            .justify-between { justify-content: space-between; }
-                            .items-start { align-items: flex-start; }
-                            .border-b { border-bottom: 1px dashed #000; }
-                            .border-t { border-top: 1px dashed #000; }
-                            .border-dashed { border-style: dashed; }
-                            .pb-4 { padding-bottom: 16px; }
-                            .mb-4 { margin-bottom: 16px; }
-                            .pt-3 { padding-top: 12px; }
-                            .pt-4 { padding-top: 16px; }
-                            .pt-1 { padding-top: 4px; }
-                            .space-y-1 > * + * { margin-top: 4px; }
-                            .space-y-3 > * + * { margin-top: 12px; }
-                            .mt-6 { margin-top: 24px; }
-                            .uppercase { text-transform: uppercase; }
-                            img { display: none; }
-                            p { margin: 0; }
-                            * { color: #000 !important; }
-                          </style>
-                        </head>
-                        <body>
-                          <div style="max-width: 300px; margin: 0 auto;">
-                            ${printContents}
-                          </div>
-                        </body>
-                      </html>
-                    `);
-                    iframe.contentWindow.document.close();
-                    
-                    setTimeout(() => {
-                      iframe.contentWindow.focus();
-                      iframe.contentWindow.print();
-                      setTimeout(() => {
-                        document.body.removeChild(iframe);
-                      }, 1000);
-                    }, 300);
-                  }} 
-                  className="flex-1 bg-white border border-zinc-200 text-zinc-700 text-xs font-black py-3 rounded-xl shadow-sm hover:bg-zinc-50 transition-colors cursor-pointer"
-                >
-                  Cetak Struk
-                </button>
-                <button 
-                  onClick={() => setReceiptData(null)} 
-                  className="flex-1 bg-[#F59E0B] hover:bg-[#D97706] text-[#141414] text-xs font-extrabold py-3 rounded-xl shadow-sm cursor-pointer transition-colors"
-                >
-                  Selesai
-                </button>
-              </div>
-
             </motion.div>
           </div>
         )}
