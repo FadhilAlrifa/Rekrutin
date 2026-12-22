@@ -287,15 +287,27 @@ export default function ReportingModule({
   const bestSellers = useMemo(() => {
     const productMap = {};
     filteredTransactions.forEach((tx) => {
-      if (tx.kitchen_status === 'cancelled_waste' || tx.payment_method === 'refund_waste') return;
+      const kStatus = String(tx.kitchen_status || '').toLowerCase();
+      const pStatus = String(tx.payment_status || '').toLowerCase();
+      if (
+        kStatus === 'cancelled' ||
+        kStatus === 'cancelled_waste' ||
+        pStatus === 'refunded' ||
+        tx.payment_method === 'refund_waste'
+      ) {
+        return;
+      }
       if (Array.isArray(tx.items)) {
         tx.items.forEach((item) => {
           const qty = Number(item.qty) || 0;
-          if (!productMap[item.name]) {
-            productMap[item.name] = { name: item.name, sold: 0, revenue: 0 };
+          if (qty <= 0) return;
+          const displayName = String(item.name || 'Menu POS').trim();
+          const key = displayName.toLowerCase();
+          if (!productMap[key]) {
+            productMap[key] = { name: displayName, sold: 0, revenue: 0 };
           }
-          productMap[item.name].sold += qty;
-          productMap[item.name].revenue += qty * (Number(item.price) || 0);
+          productMap[key].sold += qty;
+          productMap[key].revenue += Math.round(qty * (Number(item.price) || 0));
         });
       }
     });
